@@ -22,7 +22,7 @@ sed "s/^__version__ = .*/__version__ = \"$version\"/" src/peach/__init__.py >"$a
 rm -rf "$lib/site-packages" "$lib/test" "$lib/idlelib" "$lib/ensurepip" "$lib/turtledemo" \
     "$lib/pydoc_data" "$lib"/config-3.13* "$work/stage2/include" "$work/stage2/share"
 uv pip install --python "$work/stage2/bin/python3" --target "$lib/site-packages" -r requirements.lock
-echo ../../../../app/src >"$lib/site-packages/peach.pth"
+echo ../../../app/src >"$lib/site-packages/peach.pth"
 find "$work/stage2" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 mkdir -p dist
