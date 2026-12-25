@@ -22,12 +22,21 @@ async def test_public_recipe_to_sealed_capture(tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     recipe_path = tmp_path / "recipe.json"
-    recipe_path.write_text(json.dumps({
-        "version": 1, "authorized": True, "target": f"http://127.0.0.1:{server.server_address[1]}/",
-        "allow_hosts": ["127.0.0.1"], "allow_local": True, "screenshot": False,
-        "browser_executable": str(CHROME), "output": str(tmp_path / "captures"),
-        "budget": {"dwell_seconds": 0.5, "command_seconds": 5},
-    }))
+    recipe_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "authorized": True,
+                "target": f"http://127.0.0.1:{server.server_address[1]}/",
+                "allow_hosts": ["127.0.0.1"],
+                "allow_local": True,
+                "screenshot": False,
+                "browser_executable": str(CHROME),
+                "output": str(tmp_path / "captures"),
+                "budget": {"dwell_seconds": 0.5, "command_seconds": 5},
+            }
+        )
+    )
     try:
         result = await execute_recipe(recipe_path)
         capture = result["captures"][0]["capture"]
@@ -36,7 +45,10 @@ async def test_public_recipe_to_sealed_capture(tmp_path):
         report = analyze(Path(capture), tmp_path / "report")
         assert (tmp_path / "report" / "analysis.html").is_file()
         assert report["native_trace_coverage"] is False
-        assert not any(item.get("method") == "Runtime.enable" for item in json.loads((capture and Path(capture) / "cdp-commands.json").read_text()))
+        assert not any(
+            item.get("method") == "Runtime.enable"
+            for item in json.loads((capture and Path(capture) / "cdp-commands.json").read_text())
+        )
     finally:
         server.shutdown()
         server.server_close()
@@ -45,7 +57,16 @@ async def test_public_recipe_to_sealed_capture(tmp_path):
 
 @pytest.mark.asyncio
 async def test_firefox_requires_a_real_direct_bidi_executable(tmp_path):
-    recipe = ClientRecipe(version=1, authorized=True, target="http://127.0.0.1/", allow_hosts=["127.0.0.1"], allow_local=True, screenshot=False, output=str(tmp_path), budget=Budget(dwell_seconds=0.1))
+    recipe = ClientRecipe(
+        version=1,
+        authorized=True,
+        target="http://127.0.0.1/",
+        allow_hosts=["127.0.0.1"],
+        allow_local=True,
+        screenshot=False,
+        output=str(tmp_path),
+        budget=Budget(dwell_seconds=0.1),
+    )
     with pytest.raises(EngineUnavailable):
         await capture_binary(tmp_path / "missing-firefox", recipe, recipe.target)
 
@@ -53,11 +74,12 @@ async def test_firefox_requires_a_real_direct_bidi_executable(tmp_path):
 def test_engine_comparison(tmp_path):
     from peach.models import new_run_id
     from peach.storage import Store
-    outputs=[]
+
+    outputs = []
     for family in ("chromium", "firefox"):
-        store=Store(tmp_path, new_run_id())
+        store = Store(tmp_path, new_run_id())
         store.json("network.json", [])
-        store.finish({"mode":"client", "status":"captured", "engine":{"family":family}})
+        store.finish({"mode": "client", "status": "captured", "engine": {"family": family}})
         outputs.append(store.directory)
     assert compare(outputs[0], outputs[1])["engine_family_mismatch"]
     assert not compare(outputs[0], outputs[0])["engine_family_mismatch"]

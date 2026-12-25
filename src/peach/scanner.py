@@ -1,4 +1,5 @@
 """Native VisibleV8 Docker scanning, strict preflight, and immutable import."""
+
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +20,9 @@ from .models import Budget, new_run_id
 from .storage import Store
 
 FORBIDDEN_COMMANDS = {
-    "Runtime.enable", "Debugger.enable", "Runtime.evaluate",
+    "Runtime.enable",
+    "Debugger.enable",
+    "Runtime.evaluate",
     "Page.addScriptToEvaluateOnNewDocument",
 }
 
@@ -37,10 +40,16 @@ def check_robots(url: str):
     except urllib.error.HTTPError as error:
         return {"allowed": error.code in {404, 410}, "status": error.code, "url": policy_url}
     except (OSError, ValueError, urllib.error.URLError) as error:
-        raise ConfigurationError(f"Could not resolve target robots policy: {type(error).__name__}") from error
+        raise ConfigurationError(
+            f"Could not resolve target robots policy: {type(error).__name__}"
+        ) from error
     parser = urllib.robotparser.RobotFileParser()
     parser.parse(data.decode("utf-8", errors="replace").splitlines())
-    return {"allowed": bool(parser.can_fetch("PeachResearchBrowser/0.1", url)), "status": 200, "url": policy_url}
+    return {
+        "allowed": bool(parser.can_fetch("PeachResearchBrowser/0.1", url)),
+        "status": 200,
+        "url": policy_url,
+    }
 
 
 def execute(options, image: str, context: str = ""):
@@ -56,8 +65,12 @@ def execute(options, image: str, context: str = ""):
         raise ConfigurationError("Robots policy disallows this target")
     if lab:
         if context or os.getenv("PEACH_ALLOW_CONTAINER_LOCAL") != "1":
-            raise ConfigurationError("Loopback container capture requires local Docker and PEACH_ALLOW_CONTAINER_LOCAL=1")
-        target = origin._replace(netloc=f"host.docker.internal:{origin.port or (443 if origin.scheme == 'https' else 80)}").geturl()
+            raise ConfigurationError(
+                "Loopback container capture requires local Docker and PEACH_ALLOW_CONTAINER_LOCAL=1"
+            )
+        target = origin._replace(
+            netloc=f"host.docker.internal:{origin.port or (443 if origin.scheme == 'https' else 80)}"
+        ).geturl()
         hostnames = [*options.allow_hosts, "host.docker.internal"]
     else:
         target = requested
@@ -69,25 +82,49 @@ def execute(options, image: str, context: str = ""):
         root.chmod(0o777)
         (root / "profile").chmod(0o777)
         budget = {name: getattr(options.budget, name) for name in Budget.__dataclass_fields__}
-        (root / "job.json").write_text(json.dumps({
-            "version": 1, "authorized": options.authorized, "target": target,
-            "allow_hosts": hostnames, "allow_local": options.allow_local,
-            "budget": budget, "screenshot": options.screenshot,
-            "executable": "/opt/chromium.org/chromium/chrome",
-        }))
+        (root / "job.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "authorized": options.authorized,
+                    "target": target,
+                    "allow_hosts": hostnames,
+                    "allow_local": options.allow_local,
+                    "budget": budget,
+                    "screenshot": options.screenshot,
+                    "executable": "/opt/chromium.org/chromium/chrome",
+                }
+            )
+        )
         command = engine.arguments(root, lab)
         completed = subprocess.run(command, timeout=options.budget.dwell_seconds + 180, check=False)
         if completed.returncode:
-            raise EngineUnavailable(f"Native scanner container returned exit status {completed.returncode}")
+            raise EngineUnavailable(
+                f"Native scanner container returned exit status {completed.returncode}"
+            )
         source = engine_directory(root)
-        copied = import_bundle(source, internal_store := Store(options.output, new_run_id()), options.budget)
+        internal_store = Store(options.output, new_run_id())
+        copied = import_bundle(source, internal_store, options.budget)
         native_manifest = json.loads((source / "manifest.json").read_text())
     native_manifest["native_engine"] = {
-        **provenance, "robots": robots, "native_log_count": copied["native_log_count"],
-        "residual_detection_surfaces": ["VV8 C++ patch metadata", "headed Linux/GPU context", "CDP control channel", "TLS/network/hardware/history", "navigation cadence"],
+        **provenance,
+        "robots": robots,
+        "native_log_count": copied["native_log_count"],
+        "residual_detection_surfaces": [
+            "VV8 C++ patch metadata",
+            "headed Linux/GPU context",
+            "CDP control channel",
+            "TLS/network/hardware/history",
+            "navigation cadence",
+        ],
     }
     internal_store.finish(native_manifest)
-    return {"capture": str(internal_store.directory), "mode": "scan", "status": native_manifest["status"], "engine": native_manifest["native_engine"]}
+    return {
+        "capture": str(internal_store.directory),
+        "mode": "scan",
+        "status": native_manifest["status"],
+        "engine": native_manifest["native_engine"],
+    }
 
 
 def engine_directory(root: Path):
@@ -104,13 +141,16 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
     if not starter.is_file() or starter.is_symlink() or starter.stat().st_size > 1_048_576:
         raise EngineUnavailable("Native artifact manifest missing or unbounded")
     manifest = json.loads(starter.read_text())
-    if manifest.get("schema_version") != SCHEMA_VERSION or manifest.get("mode") != "scan" or manifest.get("status") not in {"captured", "blocked"}:
+    if (
+        manifest.get("schema_version") != SCHEMA_VERSION
+        or manifest.get("mode") != "scan"
+        or manifest.get("status") not in {"captured", "blocked"}
+    ):
         raise EngineUnavailable("Native artifact manifest does not describe a scan")
     inventory = json.loads((root / "artifacts.json").read_text())
     if not isinstance(inventory, list) or len(inventory) > 1000:
         raise EngineUnavailable("Native artifact inventory missing or too large")
     paths = set()
-    copied = 0
     native_logs = 0
     total = 0
     for entry in inventory:
@@ -130,8 +170,20 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
         if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
             raise EngineUnavailable("Capture hash mismatch")
         is_body = relative.startswith("bodies/") and len(file.parts) == 2
-        is_trace = relative.startswith("traces/") and file.suffix in {".log", ".txt"} and len(file.parts) == 2
-        exact = relative in {"page.html", "page.png", "page.json", "network.json", "capture-warnings.json", "cdp-commands.json", "native-provenance.json"}
+        is_trace = (
+            relative.startswith("traces/")
+            and file.suffix in {".log", ".txt"}
+            and len(file.parts) == 2
+        )
+        exact = relative in {
+            "page.html",
+            "page.png",
+            "page.json",
+            "network.json",
+            "capture-warnings.json",
+            "cdp-commands.json",
+            "native-provenance.json",
+        }
         if not (is_trace or exact) and not is_body:
             raise EngineUnavailable("Unexpected file in native capture")
         if is_body and len(data) > budget.max_body_bytes:
@@ -142,12 +194,20 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
         if total > budget.max_total_bytes + budget.max_trace_bytes:
             raise EngineUnavailable("Native bundle exceeds aggregate budget")
         destination.bytes(relative, data)
-    for needed in ("network.json", "page.json", "cdp-commands.json", "native-provenance.json", "page.html"):
+    for needed in (
+        "network.json",
+        "page.json",
+        "cdp-commands.json",
+        "native-provenance.json",
+        "page.html",
+    ):
         if needed not in paths:
             raise EngineUnavailable(f"Native output lacks required {needed}")
     if not native_logs:
         raise EngineUnavailable("Refusing native-scanner output with no VV8 trace evidence")
     commands = json.loads((root / "cdp-commands.json").read_text())
     if any(item.get("method") in FORBIDDEN_COMMANDS for item in commands if isinstance(item, dict)):
-        raise EngineUnavailable("Forbidden browser runtime instrument appears in native command audit")
+        raise EngineUnavailable(
+            "Forbidden browser runtime instrument appears in native command audit"
+        )
     return {"native_log_count": native_logs, "artifact_files": len(paths), "bytes_returned": total}

@@ -1,0 +1,16 @@
+version: 1
+authorized: true
+target: http://127.0.0.1:8765/
+allow_hosts: [127.0.0.1]
+allow_local: true
+engine_family: chromium
+browser_executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+screenshot: false
+output: captures
+budget:
+  dwell_seconds: 2
+  command_seconds: 20
+  max_requests: 150
+  max_body_bytes: 1048576
+  max_total_bytes: 16777216
+  max_trace_bytes: 67108864

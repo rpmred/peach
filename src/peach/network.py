@@ -81,12 +81,16 @@ class Network:
                 self.response_meta(identity, redirect)
             request = params.get("request", {})
             url = request.get("url", "")
-            if params.get("type") == "Document" and not navigation_allowed(url, self.hosts, self.local):
+            if params.get("type") == "Document" and not navigation_allowed(
+                url, self.hosts, self.local
+            ):
                 raise CDPError("Navigation is outside authorized target hosts")
             if identity not in self.requests:
                 if len(self.requests) >= self.budget.max_requests:
                     raise CDPError("Request metadata budget exceeded")
-                self.requests[identity] = NetworkRecord(identity, url, params.get("type", ""), request.get("method", ""))
+                self.requests[identity] = NetworkRecord(
+                    identity, url, params.get("type", ""), request.get("method", "")
+                )
             self.requests[identity].url = url
         elif kind == "Network.responseReceived":
             self.response_meta(identity, params.get("response", {}))
@@ -107,53 +111,127 @@ class Network:
         store.json("capture-warnings.json", self.warnings)
 
 
-async def capture(endpoint: str, target: str, store: Store, hosts: list[str], local: bool,
-                  budget: Budget, screenshot: bool, *, client: bool = False):
+async def capture(
+    endpoint: str,
+    target: str,
+    store: Store,
+    hosts: list[str],
+    local: bool,
+    budget: Budget,
+    screenshot: bool,
+    *,
+    client: bool = False,
+):
     allowed = BASELINE | METHODS | (frozenset({"Runtime.evaluate"}) if client else frozenset())
     async with JSONSocket(endpoint, allowed, budget.command_seconds) as socket:
         network = Network(budget, hosts, local)
+
         async def handler(message):
             network.event(message)
+
         socket.handler = handler
         await socket.call("Page.enable")
-        await socket.call("Network.enable", {"maxTotalBufferSize": budget.max_total_bytes, "maxResourceBufferSize": budget.max_body_bytes, "maxPostDataSize": 0})
+        await socket.call(
+            "Network.enable",
+            {
+                "maxTotalBufferSize": budget.max_total_bytes,
+                "maxResourceBufferSize": budget.max_body_bytes,
+                "maxPostDataSize": 0,
+            },
+        )
         navigation = await socket.call("Page.navigate", {"url": target})
         if navigation.get("errorText"):
             raise CDPError(navigation["errorText"])
         await asyncio.sleep(budget.dwell_seconds)
-        tree = await socket.call("Page.getResourceTree")
         bodies = {}
+        for identity in network.finished:
+            record = network.requests.get(identity)
+            if record is None or record.resource_type == "Document":
+                continue
+            try:
+                result = await socket.call(
+                    "Network.getResponseBody",
+                    {"requestId": identity},
+                    timeout=min(2, budget.command_seconds),
+                )
+                text = result.get("body", "")
+                data = (
+                    base64.b64decode(text, validate=True)
+                    if result.get("base64Encoded")
+                    else text.encode()
+                )
+                if (
+                    len(data) > budget.max_body_bytes
+                    or network.total + len(data) > budget.max_total_bytes
+                ):
+                    raise CDPError("Response body cap exceeded")
+                bodies[record.url] = data
+                network.total += len(data)
+            except (CDPError, ValueError) as error:
+                network.warnings.append(
+                    {"request_id": identity, "body_error": type(error).__name__}
+                )
+        tree = await socket.call("Page.getResourceTree")
         frames = []
 
         def frame_tree(node):
             frames.append(node)
             for child in node.get("childFrames", []):
                 frame_tree(child)
+
         frame_tree(tree["frameTree"])
         for frame in frames:
             for resource in frame.get("resources", []):
-                if resource.get("contentSize", 0) > budget.max_body_bytes or network.total >= budget.max_total_bytes:
-                    network.warnings.append({"resource": resource["url"], "body_error": "byte budget exceeded"})
+                if resource["url"] in bodies:
+                    continue
+                if (
+                    resource.get("contentSize", 0) > budget.max_body_bytes
+                    or network.total >= budget.max_total_bytes
+                ):
+                    network.warnings.append(
+                        {"resource": resource["url"], "body_error": "byte budget exceeded"}
+                    )
                     continue
                 try:
-                    item = await socket.call("Page.getResourceContent", {"frameId": frame["frame"]["id"], "url": resource["url"]})
-                    content = base64.b64decode(item["content"]) if item.get("base64Encoded") else item.get("content", "").encode()
-                    if len(content) > budget.max_body_bytes or network.total + len(content) > budget.max_total_bytes:
+                    item = await socket.call(
+                        "Page.getResourceContent",
+                        {"frameId": frame["frame"]["id"], "url": resource["url"]},
+                    )
+                    content = (
+                        base64.b64decode(item["content"])
+                        if item.get("base64Encoded")
+                        else item.get("content", "").encode()
+                    )
+                    if (
+                        len(content) > budget.max_body_bytes
+                        or network.total + len(content) > budget.max_total_bytes
+                    ):
                         raise CDPError("Script resource body exceeds limit")
                     bodies[resource["url"]] = content
                     network.total += len(content)
                 except (CDPError, ValueError) as error:
-                    network.warnings.append({"resource": resource["url"], "body_error": type(error).__name__})
+                    network.warnings.append(
+                        {"resource": resource["url"], "body_error": type(error).__name__}
+                    )
         root = await socket.call("DOM.getDocument", {"depth": 1})
-        html = (await socket.call("DOM.getOuterHTML", {"nodeId": root["root"]["nodeId"]})).get("outerHTML", "")
+        html = (await socket.call("DOM.getOuterHTML", {"nodeId": root["root"]["nodeId"]})).get(
+            "outerHTML", ""
+        )
         if len(html.encode()) > budget.max_body_bytes:
             raise CDPError("Final DOM exceeds byte limit")
         store.bytes("page.html", html.encode())
         document = ParsedDocument()
         document.feed(html)
-        page = {"title": document.title, "text": " ".join(" ".join(document.text_parts).split()), "links": document.links[:10000], "webdriver": None}
+        page = {
+            "title": document.title,
+            "text": " ".join(" ".join(document.text_parts).split()),
+            "links": document.links[:10000],
+            "webdriver": None,
+        }
         if client:
-            answer = await socket.call("Runtime.evaluate", {"expression": "navigator.webdriver", "returnByValue": True})
+            answer = await socket.call(
+                "Runtime.evaluate", {"expression": "navigator.webdriver", "returnByValue": True}
+            )
             page["webdriver"] = answer.get("result", {}).get("value")
         if screenshot:
             try:
@@ -161,8 +239,15 @@ async def capture(endpoint: str, target: str, store: Store, hosts: list[str], lo
                 photo = base64.b64decode(raw_frame["data"], validate=True)
                 store.bytes("page.png", photo)
             except (CDPError, ValueError) as error:
-                network.warnings.append({"artifact": "page.png", "screenshot_error": type(error).__name__})
+                network.warnings.append(
+                    {"artifact": "page.png", "screenshot_error": type(error).__name__}
+                )
         network.storage(store, bodies)
         store.json("page.json", page)
         store.json("cdp-commands.json", socket.audit())
-        return {"network_requests": len(network.requests), "blocked": any(item.status in {401, 403, 429} for item in network.requests.values()), "body_bytes": network.total, "body_capture_warnings": len(network.warnings)}
+        return {
+            "network_requests": len(network.requests),
+            "blocked": any(item.status in {401, 403, 429} for item in network.requests.values()),
+            "body_bytes": network.total,
+            "body_capture_warnings": len(network.warnings),
+        }

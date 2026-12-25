@@ -5,7 +5,7 @@ from peach.vv8 import TraceReader
 
 def test_native_id_parent_chain_and_hash(tmp_path):
     log = tmp_path / "native.log"
-    log.write_text('''$1:http\\://lab.test/loader.js:navigator.userAgent
+    log.write_text("""$1:http\\://lab.test/loader.js:navigator.userAgent
 !s1
 g0:navigator:webdriver
 $2:1:eval('document.cookie')
@@ -14,7 +14,7 @@ c0:fetch:window
 $3:2:new Function(navigator.userAgent)
 !s3
 g0:navigator:userAgent
-''')
+""")
     scripts = TraceReader().read(log)
     assert len(scripts) == 3
     assert scripts[0].url == "http://lab.test/loader.js"

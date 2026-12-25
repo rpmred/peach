@@ -42,7 +42,12 @@ def host_name(url: str) -> str:
         parts.port
     except ValueError as exc:
         raise ConfigurationError("Invalid URL port") from exc
-    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.hostname
+        or parts.username
+        or parts.password
+    ):
         raise ConfigurationError("Only absolute HTTP(S) URLs without credentials are allowed")
     return parts.hostname.lower().rstrip(".")
 
@@ -81,7 +86,10 @@ class CaptureOptions:
         if not self.authorized:
             raise ConfigurationError("--authorized is required for live navigation")
         host = host_name(self.target)
-        if host not in {h.lower().rstrip(".") for h in self.allow_hosts} and host != "host.docker.internal":
+        if (
+            host not in {h.lower().rstrip(".") for h in self.allow_hosts}
+            and host != "host.docker.internal"
+        ):
             raise ConfigurationError("Target must be allowlisted")
         if local_host(host) and not self.allow_local:
             raise ConfigurationError("--allow-local is necessary for a local lab")
@@ -110,7 +118,11 @@ def load_recipe(path: Path) -> ClientRecipe:
     text = path.read_text(encoding="utf-8")
     data = json.loads(text) if path.suffix.lower() == ".json" else yaml.safe_load(text)
     expected = set(ClientRecipe.__dataclass_fields__)
-    if not isinstance(data, dict) or set(data) - expected or not {"version", "authorized", "target", "allow_hosts"} <= set(data):
+    if (
+        not isinstance(data, dict)
+        or set(data) - expected
+        or not {"version", "authorized", "target", "allow_hosts"} <= set(data)
+    ):
         raise ConfigurationError("Invalid or unknown recipe fields")
     for name in ("target", "browser_executable", "output"):
         if name in data and not isinstance(data[name], str):
@@ -118,19 +130,26 @@ def load_recipe(path: Path) -> ClientRecipe:
     for name in ("authorized", "allow_local", "screenshot"):
         if not isinstance(data.get(name, False), bool):
             raise ConfigurationError(f"{name} must be a boolean")
-    allowed_types = isinstance(data.get("visits", []), list) and all(isinstance(url, str) for url in data.get("visits", []))
+    allowed_types = isinstance(data.get("visits", []), list) and all(
+        isinstance(url, str) for url in data.get("visits", [])
+    )
     if not allowed_types:
         raise ConfigurationError("Visits are explicit string URLs")
-    if not isinstance(data["allow_hosts"], list) or not all(isinstance(host, str) for host in data["allow_hosts"]):
+    if not isinstance(data["allow_hosts"], list) or not all(
+        isinstance(host, str) for host in data["allow_hosts"]
+    ):
         raise ConfigurationError("allow_hosts must be a string list")
-    if isinstance(data.get("version"), bool) or not isinstance(data.get("version"), int) or data["version"] != 1:
+    if (
+        isinstance(data.get("version"), bool)
+        or not isinstance(data.get("version"), int)
+        or data["version"] != 1
+    ):
         raise ConfigurationError("The recipe must use version 1")
     if "budget" in data and not isinstance(data["budget"], dict):
         raise ConfigurationError("budget must be an object")
     fields = dict(data)
     budget = Budget(**fields.get("budget", {}))
     fields["budget"] = budget
-    fields.get("visits", [])
 
     if data.get("engine_family", "chromium") not in {"chromium", "firefox"}:
         raise ConfigurationError("Chromium or Firefox only")
@@ -144,7 +163,6 @@ def load_recipe(path: Path) -> ClientRecipe:
         if not navigation_allowed(url, hostlist, data.get("allow_local", False)):
             raise ConfigurationError(f"Target not permitted: {url}")
     return ClientRecipe(**fields)
-
 
 
 def new_run_id() -> str:

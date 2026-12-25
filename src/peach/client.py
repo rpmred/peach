@@ -21,7 +21,12 @@ def chromium_executable(recipe):
         if not path.is_file():
             raise EngineUnavailable("Requested browser executable not present")
         return path.resolve()
-    choices = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", shutil.which("chromium"), shutil.which("google-chrome")]
+    choices = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        shutil.which("chromium"),
+        shutil.which("google-chrome"),
+    ]
     return next((Path(item) for item in choices if item and Path(item).is_file()), None)
 
 
@@ -38,21 +43,51 @@ async def capture_chromium(recipe, target: str):
         await process.start()
         try:
             endpoint = await wait_discovery(port, process, recipe.budget.command_seconds)
-            async with asyncio.timeout(recipe.budget.dwell_seconds + max(40, recipe.budget.command_seconds * 4)):
-                result = await capture(endpoint, target, store, recipe.allow_hosts, recipe.allow_local, recipe.budget, recipe.screenshot, client=True)
-                page = __import__('json').loads((store.directory / "page.json").read_text())
+            async with asyncio.timeout(
+                recipe.budget.dwell_seconds + max(40, recipe.budget.command_seconds * 4)
+            ):
+                result = await capture(
+                    endpoint,
+                    target,
+                    store,
+                    recipe.allow_hosts,
+                    recipe.allow_local,
+                    recipe.budget,
+                    recipe.screenshot,
+                    client=True,
+                )
+                page = __import__("json").loads((store.directory / "page.json").read_text())
                 store.json("window.json", page)
-                store.json("engine.json", {
-                    "family": "chromium", "driver": "raw-cdp", "visiblev8": False,
-                    "browser_executable": str(binary), "system_headless_disclosed": True,
-                    "Runtime_evaluation_dwell_boundary_after_collection": True,
-                    "webdriver_after_dwell": page.get("webdriver"),
-                    "fingerprint_substitution": [],
-                    "residual_surfaces": ["Chrome release/hardware behavior", "TLS/transport/network reputation", "protocol channel", "headless browser context"],
-                })
+                store.json(
+                    "engine.json",
+                    {
+                        "family": "chromium",
+                        "driver": "raw-cdp",
+                        "visiblev8": False,
+                        "browser_executable": str(binary),
+                        "system_headless_disclosed": True,
+                        "Runtime_evaluation_dwell_boundary_after_collection": True,
+                        "webdriver_after_dwell": page.get("webdriver"),
+                        "fingerprint_substitution": [],
+                        "residual_surfaces": [
+                            "Chrome release/hardware behavior",
+                            "TLS/transport/network reputation",
+                            "protocol channel",
+                            "headless browser context",
+                        ],
+                    },
+                )
         finally:
             await process.close()
-    store.finish({"mode": "client", "status": "blocked" if result["blocked"] else "captured", "target": target, "engine": {"family": "chromium"}, "result": result})
+    store.finish(
+        {
+            "mode": "client",
+            "status": "blocked" if result["blocked"] else "captured",
+            "target": target,
+            "engine": {"family": "chromium"},
+            "result": result,
+        }
+    )
     return {"capture": str(store.directory), "family": "chromium", "result": result}
 
 
@@ -61,10 +96,20 @@ async def execute_recipe(path: Path):
     outputs = []
     if recipe.engine_family == "firefox":
         if not recipe.browser_executable:
-            raise EngineUnavailable("Firefox BiDi requires an explicit Firefox executable; no installed Firefox detected")
+            raise EngineUnavailable(
+                "Firefox BiDi requires an explicit Firefox executable; no installed Firefox detected"
+            )
         from .bidi import capture_binary
+
         for target in recipe.visits or [recipe.target]:
-            outputs.append({"capture": await capture_binary(Path(recipe.browser_executable).resolve(), recipe, target), "family": "firefox"})
+            outputs.append(
+                {
+                    "capture": await capture_binary(
+                        Path(recipe.browser_executable).resolve(), recipe, target
+                    ),
+                    "family": "firefox",
+                }
+            )
     else:
         for target in recipe.visits or [recipe.target]:
             outputs.append(await capture_chromium(recipe, target))

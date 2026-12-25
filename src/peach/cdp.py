@@ -10,12 +10,25 @@ import websockets
 
 from .errors import CDPError, EngineUnavailable
 
-BASELINE = frozenset({
-    "Page.enable", "Network.enable", "Network.setCacheDisabled", "Page.navigate",
-    "Network.getResponseBody", "DOM.getDocument", "DOM.getOuterHTML", "Page.captureScreenshot",
-})
+BASELINE = frozenset(
+    {
+        "Page.enable",
+        "Network.enable",
+        "Network.setCacheDisabled",
+        "Page.navigate",
+        "Network.getResponseBody",
+        "DOM.getDocument",
+        "DOM.getOuterHTML",
+        "Page.captureScreenshot",
+    }
+)
 CLIENT = BASELINE | {"Runtime.evaluate"}
-FORBIDDEN = {"Runtime.enable", "Debugger.enable", "Runtime.evaluate", "Page.addScriptToEvaluateOnNewDocument"}
+FORBIDDEN = {
+    "Runtime.enable",
+    "Debugger.enable",
+    "Runtime.evaluate",
+    "Page.addScriptToEvaluateOnNewDocument",
+}
 
 
 class JSONSocket:
@@ -37,9 +50,17 @@ class JSONSocket:
 
     async def __aenter__(self):
         try:
-            self.socket = await websockets.connect(self.endpoint, max_size=67_108_864, origin="http://localhost", open_timeout=10, close_timeout=2)
+            self.socket = await websockets.connect(
+                self.endpoint,
+                max_size=67_108_864,
+                origin="http://localhost",
+                open_timeout=10,
+                close_timeout=2,
+            )
         except Exception as error:
-            raise CDPError(f"Could not attach to the chosen local browser: {type(error).__name__}") from error
+            raise CDPError(
+                f"Could not attach to the chosen local browser: {type(error).__name__}"
+            ) from error
         self.receiver = asyncio.create_task(self.read_loop())
         self.wrapper = None
         return self
@@ -57,7 +78,9 @@ class JSONSocket:
             self.receiver = None
         self.socket = None
 
-    async def call(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
+    async def call(
+        self, method: str, params: dict | None = None, timeout: float | None = None
+    ) -> dict:
         if method not in self.allowed:
             raise CDPError(f"Method forbidden by selected baseline: {method}")
         if self.socket is None or self.closed:
@@ -79,7 +102,7 @@ class JSONSocket:
             async with asyncio.timeout(timeout):
                 result = await future
             entry["success"] = True
-            if not isinstance(result, dict) or 'result' not in result:
+            if not isinstance(result, dict) or "result" not in result:
                 raise CDPError("Malformed browser response")
             return result["result"]
         except TimeoutError as error:
@@ -110,7 +133,9 @@ class JSONSocket:
         except (websockets.ConnectionClosed, OSError):
             pass
         except Exception as error:
-            failure = CDPError(f"Browser collection failed: {type(error).__name__}: {str(error)[:300]}")
+            failure = CDPError(
+                f"Browser collection failed: {type(error).__name__}: {str(error)[:300]}"
+            )
         for future in self.responses.values():
             if not future.done():
                 future.set_exception(failure or CDPError("Browser connection closed"))
@@ -123,7 +148,15 @@ class JSONSocket:
 
 
 class BrowserProcess:
-    def __init__(self, executable: Path, profile: Path, port: int, *, headed: bool = False, native: bool = False):
+    def __init__(
+        self,
+        executable: Path,
+        profile: Path,
+        port: int,
+        *,
+        headed: bool = False,
+        native: bool = False,
+    ):
         path = executable.expanduser().resolve()
         if not path.is_file():
             raise EngineUnavailable(f"No browser executable: {path}")
@@ -132,10 +165,17 @@ class BrowserProcess:
         if path.name.lower().startswith("firefox"):
             raise CDPError("Use the Firefox BiDi adapter, not the Chromium CDP adapter")
         self.arguments = [
-            str(path), "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={port}",
-            f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-            "--disable-dev-shm-usage", "--window-size=1920,1080", "--remote-allow-origins=http://localhost",
-            "--no-service-autorun", "about:blank",
+            str(path),
+            "--remote-debugging-address=127.0.0.1",
+            f"--remote-debugging-port={port}",
+            f"--user-data-dir={profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-dev-shm-usage",
+            "--window-size=1920,1080",
+            "--remote-allow-origins=http://localhost",
+            "--no-service-autorun",
+            "about:blank",
         ]
         if not headed:
             self.arguments.append("--headless=new")
@@ -145,13 +185,17 @@ class BrowserProcess:
 
     async def start(self):
         self.process = await asyncio.create_subprocess_exec(
-            *self.arguments, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
+            *self.arguments,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
         )
 
     async def close(self):
         if self.process and self.process.returncode is None:
             import signal
+
             os.killpg(self.process.pid, signal.SIGTERM)
             try:
                 await asyncio.wait_for(self.process.wait(), 5)
@@ -162,6 +206,7 @@ class BrowserProcess:
 
 def discovery(port: int) -> str:
     import urllib.request
+
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1) as response:
         targets = json.loads(response.read(65_536))
     for target in targets:
@@ -174,6 +219,7 @@ def discovery(port: int) -> str:
 
 async def wait_discovery(port: int, process: BrowserProcess, timeout: float = 10) -> str:
     import asyncio
+
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if process.process and process.process.returncode:

@@ -1,4 +1,5 @@
 """Offline analysis of a self-contained capture directory. No network access."""
+
 from __future__ import annotations
 
 import hashlib
@@ -25,7 +26,11 @@ VENDORS = {
 def load_capture(path: Path):
     root = path.resolve()
     manifest_path = root / "manifest.json"
-    if not manifest_path.is_file() or manifest_path.is_symlink() or manifest_path.stat().st_size > 1_048_576:
+    if (
+        not manifest_path.is_file()
+        or manifest_path.is_symlink()
+        or manifest_path.stat().st_size > 1_048_576
+    ):
         raise AnalysisError("A regular manifest.json under 1 MiB is required")
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("schema_version") != SCHEMA_VERSION:
@@ -57,9 +62,6 @@ def extract_evidence(network, scripts):
     for script in scripts:
         if script.url:
             source_urls.add(script.url)
-        for root_id in script.parent_chain:
-            if root_id in []:
-                continue
     for record in network:
         for vendor, tokens in VENDORS.items():
             if any(token in record["url"].lower() for token in tokens):
@@ -77,16 +79,24 @@ def extract_evidence(network, scripts):
                 continue
             status = "suspected"
             confidence = "low"
-        trace_ids = [script.script_id for script in scripts if script.url in urls and script.active_lines]
+        trace_ids = [
+            script.script_id for script in scripts if script.url in urls and script.active_lines
+        ]
         if trace_ids:
             status = "executed"
             confidence = "high"
-        reports.append({
-            "detector": vendor, "status": status, "confidence": confidence,
-            "evidence": urls, "native_executed_script_ids": trace_ids,
-            "source_hashes": [script.source_sha256 for script in scripts if script.url in urls],
-            "inferred_block": False, "vendor_verdict_known": False,
-        })
+        reports.append(
+            {
+                "detector": vendor,
+                "status": status,
+                "confidence": confidence,
+                "evidence": urls,
+                "native_executed_script_ids": trace_ids,
+                "source_hashes": [script.source_sha256 for script in scripts if script.url in urls],
+                "inferred_block": False,
+                "vendor_verdict_known": False,
+            }
+        )
     return reports
 
 
@@ -112,12 +122,18 @@ def analyze(path: Path, output: Path | None = None):
     findings = extract_evidence(network, traces)
     blocked = any(record.get("status") in {401, 403, 429} for record in network)
     report = {
-        "schema_version": SCHEMA_VERSION, "mode": "offline-analysis", "input_manifest": manifest,
-        "findings": findings, "network_count": len(network),
+        "schema_version": SCHEMA_VERSION,
+        "mode": "offline-analysis",
+        "input_manifest": manifest,
+        "findings": findings,
+        "network_count": len(network),
         "access_outcome": "explicit-denial" if blocked else "not-inferred",
-        "native_trace_coverage": bool(traces), "native_trace_records": len(traces),
+        "native_trace_coverage": bool(traces),
+        "native_trace_records": len(traces),
         "dynamic_scripts": [asdict(script) for script in traces if script.parent_chain],
-        "unattributed_scripts": [script.script_id for script in traces if not script.url and not script.parent_chain],
+        "unattributed_scripts": [
+            script.script_id for script in traces if not script.url and not script.parent_chain
+        ],
         "warnings": warnings,
         "not_inferred": [
             "script loading is not proof of execution or of a vendor verdict",
@@ -128,7 +144,7 @@ def analyze(path: Path, output: Path | None = None):
     if output:
         output.mkdir(exist_ok=True, parents=True)
         (output / "analysis.json").write_text(json.dumps(report, indent=2) + "\n")
-        (output / "analysis.html").write_text(html.findings if False else render_report(report))
+        (output / "analysis.html").write_text(render_report(report))
     return report
 
 
@@ -136,8 +152,14 @@ def render_report(report):
     entries = []
     for item in report["findings"]:
         evidence = "".join(f"<li>{html.escape(v)}</li>" for v in item["evidence"])
-        entries.append(f"<article><h2>{html.escape(item['detector'])}</h2><p><b>{html.escape(item['status'])}</b> · confidence {html.escape(item['confidence'])}</p><ul>{evidence}</ul></article>")
-    return "<!doctype html><html lang='en'><meta charset='utf-8'><title>Peach evidence report</title><style>body{max-width:960px;margin:3rem auto;font:16px/1.5 system-ui;background:#f6f7fb;color:#172034}article{background:white;padding:1rem 1.5rem;border-radius:1rem;margin:1rem 0;border:1px solid #dce1ed}h1{color:#15234a}</style><h1>Offline acquisition evidence</h1><p>Script names and recorded execution are not vendor verdicts. This report makes no claim of undetectability.</p>" + "".join(entries) + "</html>"
+        entries.append(
+            f"<article><h2>{html.escape(item['detector'])}</h2><p><b>{html.escape(item['status'])}</b> · confidence {html.escape(item['confidence'])}</p><ul>{evidence}</ul></article>"
+        )
+    return (
+        "<!doctype html><html lang='en'><meta charset='utf-8'><title>Peach evidence report</title><style>body{max-width:960px;margin:3rem auto;font:16px/1.5 system-ui;background:#f6f7fb;color:#172034}article{background:white;padding:1rem 1.5rem;border-radius:1rem;margin:1rem 0;border:1px solid #dce1ed}h1{color:#15234a}</style><h1>Offline acquisition evidence</h1><p>Script names and recorded execution are not vendor verdicts. This report makes no claim of undetectability.</p>"
+        + "".join(entries)
+        + "</html>"
+    )
 
 
 def compare(left: Path, right: Path, output: Path | None = None):
@@ -155,14 +177,18 @@ def compare(left: Path, right: Path, output: Path | None = None):
     else:
         right_family_name = "chromium"
     result = {
-        "schema_version": SCHEMA_VERSION, "left_capture": str(left_root), "right_capture": str(right_root),
-        "engine_family_mismatch": mismatch, "left_engine": left_family_name, "right_engine": right_family_name,
-        "note": "Comparing VV8 Chromium and Firefox is not an apples-to-apples baseline" if mismatch else "Same engine family, not proof of equivalent environment",
+        "schema_version": SCHEMA_VERSION,
+        "left_capture": str(left_root),
+        "right_capture": str(right_root),
+        "engine_family_mismatch": mismatch,
+        "left_engine": left_family_name,
+        "right_engine": right_family_name,
+        "note": "Comparing VV8 Chromium and Firefox is not an apples-to-apples baseline"
+        if mismatch
+        else "Same engine family, not proof of equivalent environment",
         "measurement_mode": "local laboratory comparison only",
     }
     if output:
         output.mkdir(exist_ok=True, parents=True)
         (output / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
-
-

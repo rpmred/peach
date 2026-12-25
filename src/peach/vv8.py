@@ -5,6 +5,7 @@ script switches, and operation lines for host-boundary API reads/calls. Build
 the provenance graph from recovered bytes. Text-log source hashes are computed
 independently and are never confused with upstream-assigned script hashes.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -86,9 +87,12 @@ class TraceReader:
         if self.total_source_bytes > 4_194_304:
             raise AnalysisError("Native script source exceeds 4 MiB")
         self.scripts[script_id] = Script(
-            script_id, url="" if anonymous else name, parent_id=parent,
+            script_id,
+            url="" if anonymous else name,
+            parent_id=parent,
             source_sha256=hashlib.sha256(source.encode()).hexdigest(),
-            source_complete=complete, source_size=len(source.encode()),
+            source_complete=complete,
+            source_size=len(source.encode()),
         )
 
     def _set_active(self, field, line):
@@ -101,12 +105,17 @@ class TraceReader:
     def _link(self):
         for script in self.scripts.values():
             parent = script.parent_id
-            while parent in self.scripts and parent != script.script_id and parent not in script.parent_chain:
+            while (
+                parent in self.scripts
+                and parent != script.script_id
+                and parent not in script.parent_chain
+            ):
                 script.parent_chain.append(parent)
                 parent = self.scripts[parent].parent_id
 
     def serialize(self):
         from dataclasses import asdict
+
         result = [asdict(script) for script in self.scripts.values()]
         for record in result:
             chain = record.pop("parent_chain")

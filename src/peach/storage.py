@@ -12,6 +12,7 @@ from . import SCHEMA_VERSION
 
 class Store:
     """A new, task-owned artifact directory with an integrity inventory."""
+
     def __init__(self, parent: Path, run_id: str):
         if not re.fullmatch(r"run-[a-f0-9]{16}", run_id):
             raise ValueError("Generated run identity required")
@@ -49,5 +50,11 @@ class Store:
         for path in sorted(self.directory.rglob("*")):
             if not path.is_symlink() and path.is_file() and path.name != "artifacts.json":
                 content = path.read_bytes()
-                files.append({"path": path.relative_to(self.directory).as_posix(), "sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content)})
+                files.append(
+                    {
+                        "path": path.relative_to(self.directory).as_posix(),
+                        "sha256": hashlib.sha256(content).hexdigest(),
+                        "bytes": len(content),
+                    }
+                )
         self.json("artifacts.json", files)
