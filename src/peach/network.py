@@ -5,10 +5,12 @@ import base64
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
 
+from . import __version__
 from .cdp import BASELINE, JSONSocket
 from .errors import CDPError
 from .models import Budget, navigation_allowed
 from .storage import Store
+from .thumbnail import METHODS as THUMBNAIL_METHODS
 
 METHODS = frozenset({"Page.getResourceTree", "Page.getResourceContent"})
 
@@ -140,7 +142,7 @@ class Network:
             {
                 "log": {
                     "version": "1.2",
-                    "creator": {"name": "peach", "version": "0.1.0"},
+                    "creator": {"name": "peach", "version": __version__},
                     "entries": [
                         {
                             "request": {
@@ -190,13 +192,19 @@ async def capture(
     screenshot: bool,
     *,
     client: bool = False,
+    thumbnail=None,
 ):
     allowed = BASELINE | METHODS | (frozenset({"Runtime.evaluate"}) if client else frozenset())
+    if thumbnail:
+        allowed |= THUMBNAIL_METHODS
     async with JSONSocket(endpoint, allowed, budget.command_seconds) as socket:
         network = Network(budget, hosts, local)
 
         async def handler(message):
-            network.event(message)
+            if thumbnail and message.get("method") == "Page.screencastFrame":
+                thumbnail.events.put_nowait(message["params"])
+            else:
+                network.event(message)
 
         socket.handler = handler
         await socket.call("Page.enable")
@@ -208,6 +216,8 @@ async def capture(
                 "maxPostDataSize": min(budget.max_body_bytes, 1_048_576),
             },
         )
+        if thumbnail:
+            await thumbnail.attach(socket)
         navigation = await socket.call("Page.navigate", {"url": target})
         if navigation.get("errorText"):
             raise CDPError(navigation["errorText"])

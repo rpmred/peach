@@ -12,6 +12,7 @@ from .errors import EngineUnavailable
 from .models import load_recipe, new_run_id
 from .network import capture
 from .storage import Store
+from .thumbnail import Thumbnail
 
 
 def chromium_executable(recipe):
@@ -30,7 +31,7 @@ def chromium_executable(recipe):
     return next((Path(item) for item in choices if item and Path(item).is_file()), None)
 
 
-async def capture_chromium(recipe, target: str):
+async def capture_chromium(recipe, target: str, thumbnail=None):
     binary = chromium_executable(recipe)
     if binary is None:
         raise EngineUnavailable("Use an installed Chrome executable via browser_executable")
@@ -55,6 +56,7 @@ async def capture_chromium(recipe, target: str):
                     recipe.budget,
                     recipe.screenshot,
                     client=True,
+                    thumbnail=thumbnail,
                 )
                 page = __import__("json").loads((store.directory / "page.json").read_text())
                 store.json("window.json", page)
@@ -91,10 +93,13 @@ async def capture_chromium(recipe, target: str):
     return {"capture": str(store.directory), "family": "chromium", "result": result}
 
 
-async def execute_recipe(path: Path):
+async def execute_recipe(path: Path, thumbnail: bool = False):
     recipe = load_recipe(path)
     outputs = []
+    shown = None
     if recipe.engine_family == "firefox":
+        if thumbnail:
+            raise EngineUnavailable("--thumbnail uses the Chromium screencast; not Firefox BiDi")
         if not recipe.browser_executable:
             raise EngineUnavailable(
                 "Firefox BiDi requires an explicit Firefox executable; no installed Firefox detected"
@@ -110,7 +115,15 @@ async def execute_recipe(path: Path):
                     "family": "firefox",
                 }
             )
+    elif thumbnail:
+        async with Thumbnail() as window:
+            for target in recipe.visits or [recipe.target]:
+                outputs.append(await capture_chromium(recipe, target, window))
+        shown = window.shown
     else:
         for target in recipe.visits or [recipe.target]:
             outputs.append(await capture_chromium(recipe, target))
-    return {"captures": outputs, "count": len(outputs), "authorized_recipe": path.name}
+    result = {"captures": outputs, "count": len(outputs), "authorized_recipe": path.name}
+    if shown is not None:
+        result["thumbnail_frames_shown"] = shown
+    return result

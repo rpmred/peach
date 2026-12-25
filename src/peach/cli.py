@@ -21,6 +21,11 @@ def build_parser():
         "client", help="Authorized read-only native browser snapshot recipe"
     )
     client.add_argument("recipe", type=Path)
+    client.add_argument(
+        "--thumbnail",
+        action="store_true",
+        help="Float a tiny live view of the page while it loads (Chromium only)",
+    )
     scan = commands.add_parser(
         "scan", help="Native VisibleV8 scan in strictly native Linux/amd64 Docker"
     )
@@ -64,7 +69,7 @@ def main(argv=None):
         if args.command == "client":
             from .client import execute_recipe
 
-            result = asyncio.run(execute_recipe(args.recipe))
+            result = asyncio.run(execute_recipe(args.recipe, args.thumbnail))
         elif args.command == "scan":
             from .scanner import execute
 
