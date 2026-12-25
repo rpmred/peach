@@ -50,7 +50,7 @@ async def main() -> None:
     all_logs = []
     for directory in (Path("/work/output"), Path("/work/traces")):
         if directory.is_dir():
-            all_logs.extend(directory.iterdir())
+            all_logs.extend(directory.rglob("*"))
     logs = []
     total_log_bytes = 0
     for log in all_logs:
@@ -65,8 +65,7 @@ async def main() -> None:
             "No visibleV8 native trace files were produced; refusing generic Chrome scan"
         )
     for log in logs:
-        if log.name.startswith("_"):
-            continue
+        # Preserve per-isolate filenames, not guessed semantic coverage.
         store.bytes(f"traces/{log.name}", log.read_bytes())
     store.json(
         "native-provenance.json",

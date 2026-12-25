@@ -39,7 +39,11 @@ def check_robots(url: str):
             raise ConfigurationError("Robots document exceeds the authorization check limit")
     except urllib.error.HTTPError as error:
         return {"allowed": error.code in {404, 410}, "status": error.code, "url": policy_url}
-    except (OSError, ValueError, urllib.error.URLError) as error:
+    except urllib.error.URLError as error:
+        raise ConfigurationError(
+            "Robots policy was inaccessible; authorization cannot be inferred"
+        ) from error
+    except (OSError, ValueError) as error:
         raise ConfigurationError(
             f"Could not resolve target robots policy: {type(error).__name__}"
         ) from error
@@ -152,7 +156,11 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
         raise EngineUnavailable("Native artifact inventory missing or too large")
     paths = set()
     native_logs = 0
+    native_bytes = 0
     total = 0
+    data_file = root / "cdp-commands.json"
+    if not data_file.is_file() or data_file.stat().st_size > 2_097_152:
+        raise EngineUnavailable("Unbounded/invalid native command log")
     for entry in inventory:
         if not isinstance(entry, dict) or set(entry) != {"path", "sha256", "bytes"}:
             raise EngineUnavailable("Malformed sealed artifact entity")
@@ -173,7 +181,7 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
         is_trace = (
             relative.startswith("traces/")
             and file.suffix in {".log", ".txt"}
-            and len(file.parts) == 2
+            and len(file.parts) >= 2
         )
         exact = relative in {
             "page.html",
@@ -190,6 +198,9 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
             raise EngineUnavailable("Individual captured response exceeds byte budget")
         if is_trace:
             native_logs += 1
+            native_bytes += len(data)
+            if native_bytes > budget.max_trace_bytes:
+                raise EngineUnavailable("Combined native trace data exceeds budget")
         total += len(data)
         if total > budget.max_total_bytes + budget.max_trace_bytes:
             raise EngineUnavailable("Native bundle exceeds aggregate budget")

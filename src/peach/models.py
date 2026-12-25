@@ -39,7 +39,9 @@ class Budget:
 def host_name(url: str) -> str:
     parts = urlsplit(url)
     try:
-        parts.port
+        port = parts.port
+        if port is not None and not 1 <= port <= 65_535:
+            raise ConfigurationError("Endpoint port is outside valid range")
     except ValueError as exc:
         raise ConfigurationError("Invalid URL port") from exc
     if (

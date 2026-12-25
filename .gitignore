@@ -11,3 +11,5 @@ build/
 captures/
 *.tmp
 .DS_Store
+.zcode/
+.captures/

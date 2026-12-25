@@ -1,0 +1,3 @@
+--index-url https://pypi.org/simple
+websockets==15.0.1
+PyYAML==6.0.3

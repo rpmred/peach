@@ -126,7 +126,7 @@ async def run_binary(binary: Path, recipe, target: str):
                 store.json("page.json", details)
                 store.json("network.json", [])
                 store.json("cdp-commands.json", [])
-                store.json("bidi-commands.json", socket.audit())
+                store.json("bidi-commands.json", ws_bidi.audit())
                 if recipe.screenshot:
                     photo = base64.b64decode(
                         (

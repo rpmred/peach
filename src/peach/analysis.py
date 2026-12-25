@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-from dataclasses import asdict
 from pathlib import Path
 
 from . import SCHEMA_VERSION
@@ -109,8 +108,10 @@ def analyze(path: Path, output: Path | None = None):
     warnings = []
     trace_dir = root / "traces"
     if trace_dir.exists():
-        for record in sorted(trace_dir.iterdir()):
-            if not record.is_file() or record.is_symlink() or record.suffix != ".log":
+        for record in sorted(trace_dir.rglob("*")):
+            if record.is_dir():
+                continue
+            if not record.is_file() or record.is_symlink() or record.suffix not in {".log", ".txt"}:
                 raise AnalysisError("Unexpected native trace file")
             reader = TraceReader()
             traces += reader.read(record)
@@ -130,7 +131,23 @@ def analyze(path: Path, output: Path | None = None):
         "access_outcome": "explicit-denial" if blocked else "not-inferred",
         "native_trace_coverage": bool(traces),
         "native_trace_records": len(traces),
-        "dynamic_scripts": [asdict(script) for script in traces if script.parent_chain],
+        "dynamic_scripts": [
+            {
+                "script_id": script.script_id,
+                "url": script.url,
+                "parent_id": script.parent_id,
+                "parent_chain": script.parent_chain,
+                "loader_url": next(
+                    (root.url for root in traces if root.script_id == script.parent_chain[0]),
+                    "",
+                ),
+                "source_sha256": script.source_sha256,
+                "source_complete": script.source_complete,
+                "active_script_executions": len(script.active_lines),
+            }
+            for script in traces
+            if script.parent_chain
+        ],
         "unattributed_scripts": [
             script.script_id for script in traces if not script.url and not script.parent_chain
         ],
@@ -167,24 +184,24 @@ def compare(left: Path, right: Path, output: Path | None = None):
     right_root, b = load_capture(right)
     left_engine = a.get("engine", {}).get("family", a.get("family", "unknown"))
     right_engine = b.get("engine", {}).get("family", b.get("family", "unknown"))
-    mismatch = left_engine != right_engine
     if left_engine.startswith("firefox") or left_engine.startswith("webdriver-bidi"):
         left_family_name = "firefox"
     else:
-        left_family_name = "chromium"
+        left_family_name = "chromium" if left_engine.startswith("chromium") else left_engine
     if right_engine.startswith("firefox") or right_engine.startswith("webdriver-bidi"):
         right_family_name = "firefox"
     else:
-        right_family_name = "chromium"
+        right_family_name = right_engine
     result = {
         "schema_version": SCHEMA_VERSION,
         "left_capture": str(left_root),
+        "engine_family_mismatch": left_family_name != right_family_name,
         "right_capture": str(right_root),
-        "engine_family_mismatch": mismatch,
+        "engine_family_mismatch": left_family_name != right_family_name,
         "left_engine": left_family_name,
         "right_engine": right_family_name,
         "note": "Comparing VV8 Chromium and Firefox is not an apples-to-apples baseline"
-        if mismatch
+        if left_family_name != right_family_name
         else "Same engine family, not proof of equivalent environment",
         "measurement_mode": "local laboratory comparison only",
     }
