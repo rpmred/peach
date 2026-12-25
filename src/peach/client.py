@@ -99,7 +99,7 @@ async def execute_recipe(path: Path, thumbnail: bool = False):
     shown = None
     if recipe.engine_family == "firefox":
         if thumbnail:
-            raise EngineUnavailable("--thumbnail uses the Chromium screencast; not Firefox BiDi")
+            raise EngineUnavailable("--thumbnail works with Chromium only")
         if not recipe.browser_executable:
             raise EngineUnavailable(
                 "Firefox BiDi requires an explicit Firefox executable; no installed Firefox detected"

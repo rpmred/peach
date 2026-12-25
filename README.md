@@ -12,6 +12,19 @@ Browser resource bodies come from a post-load `Page.getResourceContent` fallback
 
 Live sites require `--authorized`, an explicit hostname allowlist, robots consultation (scanner) and private/loopback opt-in. Recipes are finite and visit only explicit URLs; they don't chase arbitrary links, log into accounts, solve challenges, or bypass 401/403/429 responses. Observed HTTP/challenge statuses are logged rather than retried aggressively. Service Worker/probe detection, server-side response differences, native network and behavioral signals are not guarantees of a measurable oracle.
 
+## Install
+
+For Apple Silicon macOS and x86_64 Linux:
+
+```sh
+curl -fLO https://github.com/rpmred/peach/releases/latest/download/peach && chmod +x peach
+./peach --version
+```
+
+`peach` is a first stage of about 600 bytes. On first run it downloads the second stage from the same GitHub release, checks it against the SHA-256 built into the first stage, unpacks it under `~/.cache/peach/<version>` and runs it. The second stage holds Python, Tk, Peach and its dependencies; Chrome is not included.
+
+Every push to `main` runs [`release.yml`](.github/workflows/release.yml), which builds the next version (0.11, 0.12, …), runs it on both systems, uploads it as a prerelease, then downloads and runs the uploaded files before marking the release as latest.
+
 ## Develop and test
 
 Python >= 3.11:
@@ -58,6 +71,8 @@ Serve the synthetic lab deliberately:
 .venv/bin/peach client examples/lab.yaml
 .venv/bin/peach analyze captures/<run-id> --output reports/lab
 ```
+
+Add `--thumbnail` to `peach client` to float a tiny always-on-top view of the page while it loads. It relays Chrome's own `Page.startScreencast` frames, and those commands are listed in `cdp-commands.json`. Closing the window does not stop the capture. It works with Chromium recipes only, not Firefox or `scan`, and needs a Python with `tkinter`, which the released build includes.
 
 ### In-band hook / clean-realm lab (Hyperion-style A/B control)
 
