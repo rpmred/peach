@@ -33,7 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --python 3.13 --extra test pytest
+      - if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+      - run: uv run --managed-python --python 3.13 --extra test pytest
       - run: loader/build-stage2.sh "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v7
         with:
@@ -62,10 +66,7 @@ jobs:
     needs: [version, stage1]
     strategy:
       matrix:
-        include:
-          - os: macos-latest
-          - os: ubuntu-latest
-            display: xvfb-run -a
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -73,10 +74,13 @@ jobs:
         with:
           name: release
           path: dist
+      - if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
       - run: |
           chmod +x dist/peach
-          PEACH_URL="file://$PWD/dist" ${{ matrix.display }} \
-            python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.version.outputs.version }}"
+          PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.version.outputs.version }}"
 
   # Published as a prerelease until the same check passes on the files GitHub serves.
   publish:
@@ -100,18 +104,19 @@ jobs:
     needs: [version, publish]
     strategy:
       matrix:
-        include:
-          - os: macos-latest
-          - os: ubuntu-latest
-            display: xvfb-run -a
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
       - run: |
           version="${{ needs.version.outputs.version }}"
           curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/peach"
           chmod +x peach
-          ${{ matrix.display }} python3 loader/smoke.py "$PWD/peach" "$version"
+          python3 loader/smoke.py "$PWD/peach" "$version"
 
   promote:
     needs: [version, verify-release]
