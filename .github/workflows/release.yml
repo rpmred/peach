@@ -37,6 +37,8 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
+          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - run: uv run --managed-python --python 3.13 --extra test pytest
       - run: loader/build-stage2.sh "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@v7
@@ -78,6 +80,8 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
+          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - run: |
           chmod +x dist/peach
           PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.version.outputs.version }}"
@@ -112,6 +116,8 @@ jobs:
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
+          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - run: |
           version="${{ needs.version.outputs.version }}"
           curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/peach"
