@@ -188,6 +188,7 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
             "page.png",
             "page.json",
             "network.json",
+            "har.json",
             "capture-warnings.json",
             "cdp-commands.json",
             "native-provenance.json",

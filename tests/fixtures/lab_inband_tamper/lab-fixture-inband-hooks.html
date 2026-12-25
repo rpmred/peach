@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Peach Lab - Hyperion-Style In-Band Hook Ground Truth</title>
+</head>
+<body>
+  <h1>In-Band Hook / Clean-Realm Lab Fixture</h1>
+  <p>Both controls load the exact same <code>/lab/lab-sensor.js</code>. All traffic is loopback-only.</p>
+  <ul>
+    <li><a href="/lab/collector-clean.html">Negative tamper control (clean realm)</a></li>
+    <li><a href="/lab/collector-inband-hooked.html">Positive tamper control (Hyperion-style in-band wrappers)</a></li>
+  </ul>
+  <p>The sensor reports its result in <code>data-sensor-result</code> and POSTs it to <code>/lab/beacon</code>.</p>
+</body>
+</html>

@@ -7,7 +7,8 @@ Test task environment supplies:
 - native installed Google Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, only on authorized loopback pages, with bounded ephemeral profiles.
 - raw stdlib/Python asynchronous CDP WebSockets. No Playwright, Puppeteer, Selenium, or Marionette dependency.
 - actual correct script response and offline text/links extraction and requests; remote Runtime activation is forbidden in scanner allowlist.
-- a synthetic VV8 raw-record fixture with script IDs, parent IDs, independently computed source hashes and safe attribution of nested functions/eval children. It is not a native VV8 Chromium build and not a production-defense result.
+- a synthetic VV8 raw-record fixture with official `~` isolate, `@` origin, `$` script, `!` active-script and `g/s/c/n` operation records; parent chains, independently computed source hashes, multi-isolate attribution and origin context. It is not a native VV8 Chromium build and not a production-defense result.
+- real local Chrome A/B lab run: clean `/lab/collector-clean.html` produced `tampered:false`, no tamper signals, completed Canvas/Worker fingerprint phase, and captured beacon; hooked `/lab/collector-inband-hooked.html` produced all four expected tamper signals, `fingerprintStage.executed:false`, and captured beacon. These are loopback synthetic controls, not a production bot-defense verdict.
 - authorized unsuccessful processes (bad browser executable, BiDi timeout) fail explicitly without successful measurements being emitted for a later attempted target.
 
 **Unverified/needs operator provisioned engine:**

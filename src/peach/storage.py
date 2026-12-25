@@ -39,7 +39,15 @@ class Store:
     def body(self, content: bytes, kind: str = "") -> dict:
         self.serial += 1
         digest = hashlib.sha256(content).hexdigest()
-        extension = "js" if "javascript" in kind else "html" if "html" in kind else "bin"
+        extension = (
+            "js"
+            if "javascript" in kind
+            else "html"
+            if "html" in kind
+            else "json"
+            if "json" in kind
+            else "bin"
+        )
         relative = f"bodies/{self.serial:04}-{digest[:16]}.{extension}"
         self.bytes(relative, content)
         return {"path": relative, "sha256": digest, "bytes": len(content)}

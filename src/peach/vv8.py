@@ -1,9 +1,14 @@
-"""A conservative parser for visibleV8 native logs.
+"""Conservative parser for VisibleV8 raw text traces.
 
-Upstream's common raw grammar emits $script-id:script-name:source, !sID active
-script switches, and operation lines for host-boundary API reads/calls. Build
-the provenance graph from recovered bytes. Text-log source hashes are computed
-independently and are never confused with upstream-assigned script hashes.
+The official raw format uses:
+  ~<isolate-pointer>
+  @<origin>:<security-token>   (or @?)
+  $<script-id>:<parent-id-or-name>:<source>
+  !<script-id>                 (or !?)
+  g/s/c/n<call-site>:<fields>
+
+Script IDs are scoped by isolate and trace file. Source hashes are computed
+from the bytes recovered from the trace, not claimed as upstream values.
 """
 
 from __future__ import annotations
@@ -23,22 +28,32 @@ class Script:
     source_sha256: str
     source_complete: bool
     source_size: int
+    trace_file: str = ""
+    isolate_id: str = ""
+    origin: str = ""
     parent_chain: list[int] = field(default_factory=list)
     active_lines: list[int] = field(default_factory=list)
     observed_properties: list[str] = field(default_factory=list)
+    operations: list[dict] = field(default_factory=list)
 
 
 class TraceReader:
     def __init__(self):
-        self.scripts = {}
-        self.active_id = None
-        self.origin = ""
-        self.warnings = []
+        self.scripts: dict[tuple[str, str, int], Script] = {}
+        self.active_key: tuple[str, str, int] | None = None
+        self.active_id: int | None = None
+        self.current_isolate = ""
+        self.current_origin = ""
+        self.trace_file = ""
+        self.isolates: list[str] = []
+        self.origins: list[str] = []
+        self.warnings: list[dict] = []
         self.total_source_bytes = 0
 
     def read(self, path: Path):
         if path.stat().st_size > 67_108_864:
             raise AnalysisError("Native trace exceeds 64 MiB")
+        self.trace_file = path.name
         with path.open(encoding="utf-8", errors="replace") as stream:
             for number, raw in enumerate(stream, 1):
                 line = raw.rstrip("\n")
@@ -47,18 +62,43 @@ class TraceReader:
                 if not line:
                     continue
                 tag = line[0]
-                if tag == "$":
-                    self._script(number, line[1:])
-                elif line.startswith("!s"):
-                    self._set_active(line[2:].strip(), number)
-                elif line == "!":
+                if tag == "~":
+                    self.current_isolate = line[1:].strip()[:256]
+                    self.current_origin = ""
+                    self.active_key = None
                     self.active_id = None
+                    if self.current_isolate and self.current_isolate not in self.isolates:
+                        self.isolates.append(self.current_isolate)
+                    elif not self.current_isolate:
+                        self.warnings.append({"kind": "missing-isolate-id", "line": number})
                 elif tag == "@":
-                    self.origin = line[1:][:2048]
-                elif tag in {"g", "s", "c", "n"} and self.active_id in self.scripts:
-                    script = self.scripts[self.active_id]
+                    self.current_origin = _parse_origin(line[1:])
+                    if self.current_origin and self.current_origin not in self.origins:
+                        self.origins.append(self.current_origin)
+                elif tag == "$":
+                    self._script(number, line[1:])
+                elif line.startswith("!"):
+                    self._set_active(line[1:].strip(), number)
+                elif tag in {"g", "s", "c", "n"}:
+                    script = self.scripts.get(self.active_key) if self.active_key else None
+                    if script is None:
+                        self.warnings.append(
+                            {"kind": "operation-without-active-script", "line": number}
+                        )
+                        continue
+                    fields = _split(line[1:])
+                    operation = {
+                        "kind": tag,
+                        "line": number,
+                        "trace_file": self.trace_file,
+                        "isolate_id": self.current_isolate or "unknown",
+                        "origin": self.current_origin or "unknown",
+                        "script_id": script.script_id,
+                        "fields": [part[:4096] for part in fields[:32]],
+                    }
                     script.active_lines.append(number)
                     script.observed_properties.append(line[1:4096])
+                    script.operations.append(operation)
                 else:
                     self.warnings.append({"kind": "native-format-unhandled", "line": number})
         self._link()
@@ -74,9 +114,16 @@ class TraceReader:
         except ValueError:
             self.warnings.append({"kind": "invalid-script-id", "line": line_no})
             return
-        name = _unescape(fields[1])
-        parent = int(name) if name.isdigit() else None
-        anonymous = name.startswith("#") or not name
+        name_field = _decode_token(fields[1])
+        if name_field.isdigit():
+            parent = int(name_field)
+            name = ""
+        elif name_field in {"#?", "?"}:
+            parent = None
+            name = ""
+        else:
+            parent = None
+            name = name_field
         source = _unescape(":".join(fields[2:]))
         if source.startswith("[VV8"):
             self.warnings.append({"kind": "source-truncated", "script_id": script_id})
@@ -86,32 +133,55 @@ class TraceReader:
         self.total_source_bytes += len(source.encode())
         if self.total_source_bytes > 4_194_304:
             raise AnalysisError("Native script source exceeds 4 MiB")
-        self.scripts[script_id] = Script(
-            script_id,
-            url="" if anonymous else name,
+        key = (self.trace_file, self.current_isolate, script_id)
+        self.scripts[key] = Script(
+            script_id=script_id,
+            url="" if name.startswith("#") else name,
             parent_id=parent,
             source_sha256=hashlib.sha256(source.encode()).hexdigest(),
             source_complete=complete,
             source_size=len(source.encode()),
+            trace_file=self.trace_file,
+            isolate_id=self.current_isolate,
+            origin=self.current_origin,
         )
+        if self.active_id == script_id:
+            self.active_key = key
 
     def _set_active(self, field, line):
+        if field in {"?", ""}:
+            self.active_key = None
+            self.active_id = None
+            return
+        # Official VV8 emits !<id>. Accept !s<id> only for older test fixtures.
+        if field.startswith("s"):
+            field = field[1:]
         try:
-            self.active_id = int(field)
+            script_id = int(field)
         except ValueError:
+            self.active_key = None
             self.active_id = None
             self.warnings.append({"kind": "unattributed-active-record", "line": line})
+            return
+        self.active_id = script_id
+        key = (self.trace_file, self.current_isolate, script_id)
+        self.active_key = key if key in self.scripts else None
+        if self.active_key is None:
+            self.warnings.append(
+                {"kind": "active-script-not-yet-seen", "line": line, "script_id": script_id}
+            )
 
     def _link(self):
         for script in self.scripts.values():
             parent = script.parent_id
-            while (
-                parent in self.scripts
-                and parent != script.script_id
-                and parent not in script.parent_chain
-            ):
+            seen: set[int] = set()
+            while parent is not None and parent not in seen and parent != script.script_id:
+                seen.add(parent)
+                parent_script = self.scripts.get((script.trace_file, script.isolate_id, parent))
+                if parent_script is None:
+                    break
                 script.parent_chain.append(parent)
-                parent = self.scripts[parent].parent_id
+                parent = parent_script.parent_id
 
     def serialize(self):
         from dataclasses import asdict
@@ -121,16 +191,36 @@ class TraceReader:
             chain = record.pop("parent_chain")
             if chain:
                 record["loader_script_id"] = chain[0]
-                record["loader_url"] = self.scripts[chain[-1]].url
+                loader = self.scripts.get((record["trace_file"], record["isolate_id"], chain[-1]))
+                record["loader_url"] = loader.url if loader else ""
         return result
 
 
-def _split(line):
-    parts = []
-    current = []
+def _parse_origin(raw: str) -> str:
+    value = raw.strip()
+    if not value or value == "?":
+        return "?"
+    if value.startswith('"'):
+        index = 1
+        escaped = False
+        while index < len(value):
+            char = value[index]
+            if char == '"' and not escaped:
+                return _unescape(value[1:index])[:2048]
+            escaped = char == "\\" and not escaped
+            if char != "\\":
+                escaped = False
+            index += 1
+    first = _split(value, max_parts=1)[0]
+    return _unescape(first)[:2048]
+
+
+def _split(line: str, max_parts: int | None = None) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
     escaped = False
     for char in line:
-        if char == ":" and not escaped:
+        if char == ":" and not escaped and (max_parts is None or len(parts) < max_parts):
             parts.append("".join(current))
             current = []
         else:
@@ -140,15 +230,37 @@ def _split(line):
     return parts
 
 
-def _unescape(value):
+def _decode_token(value: str) -> str:
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        value = value[1:-1]
+    return _unescape(value)
+
+
+def _unescape(value: str) -> str:
     index = 0
-    result = []
+    result: list[str] = []
     while index < len(value):
-        if value[index] == "\\" and index + 1 < len(value):
-            char = value[index + 1]
-            result.append({"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}.get(char, char))
-            index += 2
-        else:
+        if value[index] != "\\" or index + 1 >= len(value):
             result.append(value[index])
             index += 1
+            continue
+        following = value[index + 1]
+        if following == "x" and index + 4 <= len(value):
+            try:
+                result.append(chr(int(value[index + 2 : index + 4], 16)))
+                index += 4
+                continue
+            except ValueError:
+                pass
+        if following == "u" and index + 6 <= len(value):
+            try:
+                result.append(chr(int(value[index + 2 : index + 6], 16)))
+                index += 6
+                continue
+            except ValueError:
+                pass
+        result.append(
+            {"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}.get(following, following)
+        )
+        index += 2
     return "".join(result)

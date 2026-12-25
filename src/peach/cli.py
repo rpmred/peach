@@ -42,6 +42,12 @@ def build_parser():
     comparison.add_argument("left", type=Path)
     comparison.add_argument("right", type=Path)
     comparison.add_argument("--output", type=Path)
+    diff = commands.add_parser(
+        "differential", help="Compare clean and hooked loopback lab captures"
+    )
+    diff.add_argument("left", type=Path)
+    diff.add_argument("right", type=Path)
+    diff.add_argument("--output", type=Path)
     lab = commands.add_parser("lab", help="Explicitly exposed authorized loopback pages")
     lab.add_argument("--port", type=int, default=8765)
     doctor = commands.add_parser(
@@ -84,6 +90,10 @@ def main(argv=None):
             from .analysis import compare
 
             result = compare(args.left, args.right, args.output)
+        elif args.command == "differential":
+            from .analysis import differential
+
+            result = differential(args.left, args.right, args.output)
         elif args.command == "lab":
             if not 0 < args.port < 65536:
                 raise ValueError("Lab port 1..65535")

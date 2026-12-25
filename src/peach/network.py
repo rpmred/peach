@@ -54,6 +54,7 @@ class NetworkRecord:
     error: str = ""
     body: dict | None = None
     body_error: str = ""
+    request_body: dict | None = None
 
 
 class Network:
@@ -85,13 +86,32 @@ class Network:
                 url, self.hosts, self.local
             ):
                 raise CDPError("Navigation is outside authorized target hosts")
-            if identity not in self.requests:
+            is_new = identity not in self.requests
+            if is_new:
                 if len(self.requests) >= self.budget.max_requests:
                     raise CDPError("Request metadata budget exceeded")
                 self.requests[identity] = NetworkRecord(
                     identity, url, params.get("type", ""), request.get("method", "")
                 )
-            self.requests[identity].url = url
+            record = self.requests[identity]
+            record.url = url
+            post_data = request.get("postData")
+            if (
+                record.request_body is None
+                and request.get("hasPostData")
+                and isinstance(post_data, str)
+            ):
+                encoded = post_data.encode("utf-8")
+                if (
+                    len(encoded) <= self.budget.max_body_bytes
+                    and self.total + len(encoded) <= self.budget.max_total_bytes
+                ):
+                    record.request_body = {"content": post_data}
+                    self.total += len(encoded)
+                else:
+                    self.warnings.append(
+                        {"request_id": identity, "request_body_error": "byte budget exceeded"}
+                    )
         elif kind == "Network.responseReceived":
             self.response_meta(identity, params.get("response", {}))
         elif kind == "Network.loadingFailed" and identity in self.requests:
@@ -102,6 +122,12 @@ class Network:
     def storage(self, store, bodies):
         result = []
         for record in self.requests.values():
+            if isinstance(record.request_body, dict) and isinstance(
+                record.request_body.get("content"), str
+            ):
+                record.request_body = store.body(
+                    record.request_body["content"].encode("utf-8"), "application/json"
+                )
             if record.url in bodies:
                 record.body = store.body(bodies[record.url], record.mime_type)
             elif record.resource_type == "Script" and record.url not in bodies:
@@ -109,6 +135,49 @@ class Network:
             result.append(asdict(record))
         store.json("network.json", result)
         store.json("capture-warnings.json", self.warnings)
+        store.json(
+            "har.json",
+            {
+                "log": {
+                    "version": "1.2",
+                    "creator": {"name": "peach", "version": "0.1.0"},
+                    "entries": [
+                        {
+                            "request": {
+                                "method": record["method"],
+                                "url": record["url"],
+                                "postData": _har_post_data(record.get("request_body"), store),
+                            },
+                            "response": {
+                                "status": record["status"],
+                                "content": _har_content(record.get("body")),
+                            },
+                        }
+                        for record in result
+                    ],
+                }
+            },
+        )
+
+
+def _har_post_data(artifact, store):
+    if not artifact or not artifact.get("path"):
+        return None
+    try:
+        text = (store.directory / artifact["path"]).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        text = "[sealed binary body artifact]"
+    return {
+        "mimeType": "application/json",
+        "text": text,
+        "artifact": artifact,
+    }
+
+
+def _har_content(artifact):
+    if not artifact or not artifact.get("path"):
+        return {"size": 0}
+    return {"artifact": artifact, "size": artifact.get("bytes", 0)}
 
 
 async def capture(
@@ -136,7 +205,7 @@ async def capture(
             {
                 "maxTotalBufferSize": budget.max_total_bytes,
                 "maxResourceBufferSize": budget.max_body_bytes,
-                "maxPostDataSize": 0,
+                "maxPostDataSize": min(budget.max_body_bytes, 1_048_576),
             },
         )
         navigation = await socket.call("Page.navigate", {"url": target})

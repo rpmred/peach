@@ -59,6 +59,23 @@ Serve the synthetic lab deliberately:
 .venv/bin/peach analyze captures/<run-id> --output reports/lab
 ```
 
+### In-band hook / clean-realm lab (Hyperion-style A/B control)
+
+The loopback lab exposes `/lab/lab-fixture-inband-hooks.html`, which links the two matched controls below. Both load the exact same `/lab/lab-sensor.js`; only the hooked page loads `/lab/inband-aspect-hook.js` first:
+
+- `/lab/collector-clean.html` — clean-realm negative control. No wrappers. The sensor must report `tampered: false`, `tamperSignals: []`, run its Canvas/Web Worker fingerprint phase, and send the normal `/lab/beacon` POST.
+- `/lab/collector-inband-hooked.html` — positive-control in-band aspect/descriptor wrapper modeled on Hyperion’s prototype interception pattern (self-contained, no npm dependency). The sensor must detect descriptor/toString/stack tampering, bail out before Phase 2, and send the truncated beacon.
+
+`collector-inband-hooked.html` wraps `Navigator.prototype` getters, `HTMLCanvasElement.prototype.toDataURL`, and `Document.prototype.createElement` in the main realm. A same-origin `about:blank` iframe gives the sensor a clean child realm, so the sensor’s cross-realm `Function.prototype.toString` check defeats the main-window `WeakMap` cloak. The Blob Worker probe runs in another isolate.
+
+`peach analyze` reads the captured POST body from the sealed `request_body` artifact and emits `sensor` summaries. Use the differential command to assert the clean/hooked contrast explicitly:
+
+```sh
+.venv/bin/peach differential captures/<clean-run-id> captures/<hooked-run-id> --output reports/diff
+```
+
+The differential report reports `clean_baseline_detected` / `hooked_early_bailout_detected`. When native VV8 traces from the real scanner are available, it also reports isolate IDs, origin values, host-operation counts by origin, and `to_data_url` operation presence. It deliberately does not claim that Chrome header/CDP behavior is undetectable; these controls test the lab scripts and the scanner’s observable evidence trail, not a production bot-defense verdict.
+
 Outputs are per-run, schema-versioned and hashed: `manifest.json`, `artifacts.json`, `cdp-commands.json`, `network.json`, `page.html`, `page.json`, and return bodies. `analyze` never visits a remote site and validates hash/path integrity first. It distinguishes loaded and executed native trace evidence and may directly show capabilities; ordinary Chrome cannot be given invented native VV8 coverage.
 
 Firefox accepts only `engine_family: firefox` with an explicit Firefox executable. It opens a direct BiDi endpoint and its probe uses `browsingContext.navigate` and `script.evaluate` after dwell. That protocol family is retained in provenance; no Selenium/Marionette fallback exists.
@@ -83,7 +100,7 @@ The launcher rejects mismatched host/daemon/image architectures and absent/diffe
 
 A complete visibleV8 log emission/post-processing adapter must match your selected engine version; Peach will reject scans with zero trace logs and mark unsupported output rather than fabricate results. The two-loopback gateway for native lab smoke tests requires **local Docker and exact `PEACH_ALLOW_CONTAINER_LOCAL=1`**, never a remote context.
 
-The raw grammar supported by the analyzer reads common `$script-id:script-name:source`, `!sScript-ID` active switches and `g/s/c/n` host-boundary events. There is **no** upstream source hash claim. Hashes are independently calculated from recovered text; source truncation, active-script unknown IDs, dynamic parent IDs and native-format unknowns stay explicit. Current upstream raw source permits parent ID for eval but `crate/variant` concerns ad hoc ignored entire postprocessor intermediates. Comparing an engine-generated bundle requires native integration, not test assumptions.
+The raw grammar supported by the analyzer follows the official VisibleV8 writer: `~isolate-pointer`, `@origin:security-token`, `$script-id:parent-id-or-name:source`, `!script-id` active-script switches (not `!s`), and `g/s/c/n` host-boundary events. There is **no** upstream source hash claim. Hashes are independently calculated from recovered source bytes; source truncation, active-script unknown IDs, dynamic parent IDs and native-format unknowns stay explicit. Script IDs are scoped per isolate and trace file, and each operation retains its isolate/origin context. Current upstream raw source permits parent ID for eval but `crate/variant` concerns ad hoc ignored entire postprocessor intermediates. Comparing an engine-generated bundle requires native integration, not test assumptions.
 
 ## Compare and limits
 

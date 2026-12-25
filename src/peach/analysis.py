@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import SCHEMA_VERSION
 from .errors import AnalysisError
+from .beacons import candidate_payloads, sensor_summary
 from .vv8 import TraceReader
 
 VENDORS = {
@@ -121,6 +122,11 @@ def analyze(path: Path, output: Path | None = None):
     elif manifest["mode"] == "scan":
         warnings.append({"kind": "no-native-visiblev8-trace-available", "inference": "not_known"})
     findings = extract_evidence(network, traces)
+    beacons = candidate_payloads(network, root)
+    sensor = sensor_summary(beacons)
+    isolate_ids = sorted({script.isolate_id for script in traces if script.isolate_id})
+    origin_values = sorted({script.origin for script in traces if script.origin})
+    host_ops = [op for script in traces for op in script.operations]
     blocked = any(record.get("status") in {401, 403, 429} for record in network)
     report = {
         "schema_version": SCHEMA_VERSION,
@@ -131,6 +137,25 @@ def analyze(path: Path, output: Path | None = None):
         "access_outcome": "explicit-denial" if blocked else "not-inferred",
         "native_trace_coverage": bool(traces),
         "native_trace_records": len(traces),
+        "isolate_ids": isolate_ids,
+        "origin_values": origin_values,
+        "host_operation_count": len(host_ops),
+        "host_operations_by_origin": {
+            origin: sum(1 for op in host_ops if op.get("origin") == origin)
+            for origin in sorted({op.get("origin", "unknown") for op in host_ops})
+        },
+        "fingerprint_operations_observed": {
+            "to_data_url": sum(
+                1 for op in host_ops if any("toDataURL" in field for field in op.get("fields", []))
+            ),
+            "worker_hardware_concurrency": sum(
+                1
+                for op in host_ops
+                if any("hardwareConcurrency" in field for field in op.get("fields", []))
+            ),
+        },
+        "beacons": beacons,
+        "sensor": sensor,
         "dynamic_scripts": [
             {
                 "script_id": script.script_id,
@@ -138,7 +163,13 @@ def analyze(path: Path, output: Path | None = None):
                 "parent_id": script.parent_id,
                 "parent_chain": script.parent_chain,
                 "loader_url": next(
-                    (root.url for root in traces if root.script_id == script.parent_chain[0]),
+                    (
+                        parent.url
+                        for parent in traces
+                        if parent.script_id == script.parent_chain[0]
+                        and parent.isolate_id == script.isolate_id
+                        and parent.trace_file == script.trace_file
+                    ),
                     "",
                 ),
                 "source_sha256": script.source_sha256,
@@ -163,6 +194,65 @@ def analyze(path: Path, output: Path | None = None):
         (output / "analysis.json").write_text(json.dumps(report, indent=2) + "\n")
         (output / "analysis.html").write_text(render_report(report))
     return report
+
+
+def differential(left: Path, right: Path, output: Path | None = None):
+    """Compare two completed captures using immutable ground-truth fields.
+
+    Intended for loopback lab clean-vs-hooked comparisons. This does not infer
+    vendor verdicts or general site behavior from differing captures.
+    """
+    left_root, left_manifest = load_capture(left)
+    right_root, right_manifest = load_capture(right)
+    left_report = analyze(left_root)
+    right_report = analyze(right_root)
+    left_sensor = left_report.get("sensor", [])
+    right_sensor = right_report.get("sensor", [])
+
+    def flattened(sensors):
+        return {
+            "count": len(sensors),
+            "tampered": [bool(item.get("tampered")) for item in sensors],
+            "tamper_signals": [
+                signal for item in sensors for signal in (item.get("tamperSignals") or [])
+            ],
+            "fingerprint_executed": [bool(item.get("fingerprint_executed")) for item in sensors],
+            "inband_hook_events": [int(item.get("inband_hook_events", 0)) for item in sensors],
+            "inband_hook_targets": [
+                target for item in sensors for target in (item.get("inband_hook_targets") or [])
+            ],
+            "worker_probe_present": [bool(item.get("worker_probe_present")) for item in sensors],
+        }
+
+    result = {
+        "schema_version": SCHEMA_VERSION,
+        "mode": "lab-differential",
+        "native_early_bailout_detected": (
+            left_report.get("fingerprint_operations_observed", {}).get("to_data_url", 0) > 0
+            and right_report.get("fingerprint_operations_observed", {}).get("to_data_url", 0) == 0
+        )
+        if left_report.get("native_trace_coverage") and right_report.get("native_trace_coverage")
+        else None,
+        "left_capture": str(left_root),
+        "right_capture": str(right_root),
+        "left_sensor": flattened(left_sensor),
+        "right_sensor": flattened(right_sensor),
+        "clean_baseline_detected": bool(left_sensor)
+        and all(
+            not item.get("tampered") and item.get("fingerprint_executed") for item in left_sensor
+        ),
+        "hooked_early_bailout_detected": bool(right_sensor)
+        and all(
+            item.get("tampered") and not item.get("fingerprint_executed") for item in right_sensor
+        ),
+        "left_native_isolates": left_report.get("isolate_ids", []),
+        "right_native_isolates": right_report.get("isolate_ids", []),
+        "caveat": "Difference demonstrated only for these loopback fixture pages; not a production anti-bot or stealth verdict",
+    }
+    if output:
+        output.mkdir(exist_ok=True, parents=True)
+        (output / "differential.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
 
 
 def render_report(report):

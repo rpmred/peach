@@ -29,3 +29,44 @@ def test_missing_src_records_have_explicit_warning(tmp_path):
     reader = TraceReader()
     assert reader.read(path) == []
     assert reader.warnings
+
+
+def test_official_isolate_origin_records_keep_same_script_id_separate(tmp_path):
+    log = tmp_path / "native.log"
+    log.write_text(
+        "~0xaaa\n"
+        '@"http\\://lab.test/":tokenA\n'
+        '$1:"http\\://lab.test/main.js":navigator.userAgent\n'
+        "!1\n"
+        "g0:Navigator:userAgent\n"
+        "~0xbbb\n"
+        '@"blob\\:http\\://lab.test/worker":tokenB\n'
+        '$1:"blob\\:http\\://lab.test/worker":self.navigator.platform\n'
+        "!1\n"
+        "g0:WorkerNavigator:hardwareConcurrency\n"
+    )
+    reader = TraceReader()
+    scripts = reader.read(log)
+    assert len(scripts) == 2
+    assert reader.isolates == ["0xaaa", "0xbbb"]
+    assert {script.isolate_id for script in scripts} == {"0xaaa", "0xbbb"}
+    assert {script.url for script in scripts} == {
+        "http://lab.test/main.js",
+        "blob:http://lab.test/worker",
+    }
+    assert all(script.source_sha256 for script in scripts)
+    origins = {script.origin for script in scripts}
+    assert "http://lab.test/" in origins
+    assert "blob:http://lab.test/worker" in origins
+    operations = [op for s in scripts for op in s.operations]
+    assert len(operations) == 2
+    assert {op["isolate_id"] for op in operations} == {"0xaaa", "0xbbb"}
+
+
+def test_origin_question_mark_is_explicit_not_fabricated(tmp_path):
+    log = tmp_path / "native.log"
+    log.write_text('~0x1\n@?\n$1:"/a.js":navigator.userAgent\n!1\ng1:navigator:userAgent\n')
+    reader = TraceReader()
+    scripts = reader.read(log)
+    assert scripts[0].origin == "?"
+    assert scripts[0].operations[0]["origin"] == "?"
