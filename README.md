@@ -1,3 +1,5 @@
+<p align="center"><img src="src/peach/icon.png" width="160" alt="Peach"></p>
+
 # Peach
 
 Peach is a **research browser detector measurement and read-only snapshot project**. It is deliberately **not** an undetectability guarantee, a CAPTCHA solver, or a production-scraping evasion toolkit. It separates network/loaded-script observations from native V8 execution evidence, and always records protocol and engine provenance.

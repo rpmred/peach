@@ -111,11 +111,18 @@ def _stay_in_background():
 
 
 def window():
+    import pathlib
     import queue
     import threading
     import tkinter
 
     root = tkinter.Tk(className="peach")
+    icon = pathlib.Path(__file__).resolve().with_name("icon.png")
+    if icon.is_file():
+        try:
+            root.iconphoto(True, tkinter.PhotoImage(file=str(icon)))
+        except tkinter.TclError:
+            pass  # The preview opens without its icon if this Tk cannot show one.
     root.withdraw()
     root.title("peach")
     root.resizable(False, False)
