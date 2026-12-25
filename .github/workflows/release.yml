@@ -1,12 +1,12 @@
-name: release
+name: release-dry-run
 
 on:
   push:
-    branches: [main]
+    branches: [ci/release-dry-run-2]
 
 # One release at a time, in order, so each push gets the next version and none is dropped.
 concurrency:
-  group: release
+  group: release-dry-run
   queue: max
 
 permissions:
@@ -43,7 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, ubuntu-latest]
+        os: [macos-26-intel]
+        copy: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -59,49 +60,8 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
           echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - run: uv run --managed-python --python 3.13 --extra test pytest
+      - run: uv run --managed-python --python 3.13 --extra test pytest --durations=6
       - run: |
           chmod +x dist/peach
           PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
 
-  # A prerelease until release-apple-silicon.yml has added the last archive.
-  publish:
-    needs: [build, verify-build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release
-          path: dist
-      - run: |
-          gh release create "v${{ needs.build.outputs.version }}" \
-            dist/peach dist/peach-Darwin-x86_64.tgz dist/peach-Linux-x86_64.tgz \
-            --target "$GITHUB_SHA" --generate-notes --prerelease
-
-  # Run what GitHub serves, and check every file is byte for byte the one that was run.
-  verify-release:
-    needs: [build, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: release
-          path: dist
-      - run: |
-          Xvfb :99 -screen 0 1280x800x24 &
-          version="${{ needs.build.outputs.version }}"
-          for asset in peach peach-Darwin-x86_64.tgz peach-Linux-x86_64.tgz; do
-            curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$asset"
-            cmp "$asset" "dist/$asset"
-          done
-          chmod +x peach
-          DISPLAY=:99 PEACH_CHROMIUM=/usr/bin/google-chrome python3 loader/smoke.py "$PWD/peach" "$version"
