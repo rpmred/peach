@@ -14,16 +14,22 @@ Live sites require `--authorized`, an explicit hostname allowlist, robots consul
 
 ## Install
 
-For Apple Silicon macOS and x86_64 Linux:
+For macOS (Apple Silicon and Intel) and x86_64 Linux:
 
 ```sh
 curl -fLO https://github.com/rpmred/peach/releases/latest/download/peach && chmod +x peach
 ./peach --version
 ```
 
-`peach` is a first stage of about 600 bytes. On first run it downloads the second stage from the same GitHub release, checks it against the SHA-256 built into the first stage, unpacks it under `~/.cache/peach/<version>` and runs it. The second stage holds Python, Tk, Peach and its dependencies; Chrome is not included.
+`peach` is a first stage of about 700 bytes. On first run it downloads the second stage from the same GitHub release, checks it against the SHA-256 built into the first stage, unpacks it under `~/.cache/peach/<version>` and runs it. The second stage holds Python, Tk, Peach and its dependencies; Chrome is not included.
 
-Every push to `main` runs [`release.yml`](.github/workflows/release.yml), which builds the next version (0.11, 0.12, …), runs it on both systems, uploads it as a prerelease, then downloads and runs the uploaded files before marking the release as latest.
+Every push to `main` runs [`release.yml`](.github/workflows/release.yml). It builds the next version (0.11, 0.12, …), runs it on Linux and an Intel Mac, uploads it as a prerelease, then downloads and runs the uploaded files.
+
+GitHub often has no Apple Silicon runner free, so that archive goes out separately: [`release-apple-silicon.yml`](.github/workflows/release-apple-silicon.yml) runs it on an Apple Silicon Mac, uploads it and marks the release as latest. It tries after each release and every six hours. To do the same from your own Apple Silicon Mac, without waiting for GitHub:
+
+```sh
+loader/ship-apple-silicon.sh $(loader/awaiting-apple-silicon.sh)
+```
 
 ## Develop and test
 

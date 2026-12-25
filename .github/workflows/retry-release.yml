@@ -1,10 +1,8 @@
 name: retry-release
 
-# The macOS arm64 pool that public repositories use cancels jobs that sit in
-# the queue about 15 minutes without a runner. On a busy day that silently
-# drops the release for the push, so when the release workflow finishes with
-# any jobs that never started, rerun those, bounded, until one attempt gets
-# through or something fails for a reason retries cannot fix.
+# GitHub cancels a job that waits about 15 minutes without getting a runner. Rerun a
+# release that lost a job that way, up to five attempts in all. The attempt number belongs
+# to the release run, so it cannot start over. Real failures are left alone.
 
 on:
   workflow_run:
@@ -14,41 +12,19 @@ on:
 permissions:
   actions: write
 
-concurrency:
-  group: retry-${{ github.event.workflow_run.id }}
-  cancel-in-progress: true
-
 jobs:
   retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'failure'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.event.workflow_run.id }}
-        run: |
-          set -eu
-          attempts=6
-          for attempt in $(seq 1 "$attempts"); do
-            # Only platform-queue cancels are retried: completed jobs with no
-            # steps. A genuine test or build failure never matches this filter.
-            rerun=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '
-              [.jobs[] | select(.status == "completed" and .conclusion == "cancelled"
-                and (.steps | length) == 0)] | length')
-            if [ "$rerun" -eq 0 ]; then
-              echo "Nothing left that was queue-cancelled; leaving the run as it is."
-              exit 0
-            fi
-            echo "Attempt $attempt/$attempts: rerunning $rerun queue-cancelled job(s)."
-            gh run rerun "$RUN" --failed
-            while [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq -r .status)" != completed ]; do
-              sleep 60
-            done
-            if [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq -r .conclusion)" = success ]; then
-              echo "The release run is green."
-              exit 0
-            fi
-          done
-          echo "Still not green after $attempts attempts; leaving the run failed."
-          exit 1
+      - run: |
+          dropped=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '
+            (.jobs | any(.conclusion == "cancelled" and (.steps | length) == 0))
+            and (.jobs | all(.conclusion != "failure"))')
+          if [ "$dropped" = true ]; then gh run rerun "$RUN" --failed; fi

@@ -13,26 +13,46 @@ permissions:
   contents: read
 
 jobs:
-  version:
+  # Everything is built on Linux, so a Mac is needed only to run the result.
+  build:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.next.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       - id: next
         run: |
           version=$(loader/next-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: |
+          for platform in Darwin-arm64 Darwin-x86_64 Linux-x86_64; do
+            loader/build-stage2.sh "${{ steps.next.outputs.version }}" "$platform"
+          done
+          loader/build-stage1.sh "${{ steps.next.outputs.version }}" "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
 
-  stage2:
-    needs: version
+  # GitHub rarely has a free Apple Silicon runner, so that archive is run and uploaded
+  # separately by release-apple-silicon.yml and never holds this workflow up.
+  verify-build:
+    needs: build
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-26-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
       - if: runner.os == 'Linux'
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
@@ -40,55 +60,13 @@ jobs:
           # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
           echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - run: uv run --managed-python --python 3.13 --extra test pytest
-      - run: loader/build-stage2.sh "${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: stage2-${{ matrix.os }}
-          path: dist/peach-*.tgz
-          if-no-files-found: error
-
-  stage1:
-    needs: [version, stage2]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: stage2-*
-          path: dist
-          merge-multiple: true
-      - run: loader/build-stage1.sh "${{ needs.version.outputs.version }}" "$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release
-          path: dist
-          if-no-files-found: error
-
-  verify-build:
-    needs: [version, stage1]
-    strategy:
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: release
-          path: dist
-      - if: runner.os == 'Linux'
-        run: |
-          Xvfb :99 -screen 0 1280x800x24 &
-          echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
-          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
       - run: |
           chmod +x dist/peach
-          PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.version.outputs.version }}"
+          PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
 
-  # Published as a prerelease until the same check passes on the files GitHub serves.
+  # A prerelease until release-apple-silicon.yml has added the last archive.
   publish:
-    needs: [version, verify-build]
+    needs: [build, verify-build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -101,36 +79,29 @@ jobs:
           name: release
           path: dist
       - run: |
-          gh release create "v${{ needs.version.outputs.version }}" dist/peach dist/peach-*.tgz \
+          gh release create "v${{ needs.build.outputs.version }}" \
+            dist/peach dist/peach-Darwin-x86_64.tgz dist/peach-Linux-x86_64.tgz \
             --target "$GITHUB_SHA" --generate-notes --prerelease
 
+  # Run what GitHub serves, and check every file is byte for byte the one that was run.
   verify-release:
-    needs: [version, publish]
-    strategy:
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - if: runner.os == 'Linux'
-        run: |
-          Xvfb :99 -screen 0 1280x800x24 &
-          echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
-          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - run: |
-          version="${{ needs.version.outputs.version }}"
-          curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/peach"
-          chmod +x peach
-          python3 loader/smoke.py "$PWD/peach" "$version"
-
-  promote:
-    needs: [version, verify-release]
+    needs: [build, publish]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - run: gh release edit "v${{ needs.version.outputs.version }}" --prerelease=false --latest
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          version="${{ needs.build.outputs.version }}"
+          for asset in peach peach-Darwin-x86_64.tgz peach-Linux-x86_64.tgz; do
+            curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$asset"
+            cmp "$asset" "dist/$asset"
+          done
+          chmod +x peach
+          DISPLAY=:99 PEACH_CHROMIUM=/usr/bin/google-chrome python3 loader/smoke.py "$PWD/peach" "$version"
