@@ -223,7 +223,8 @@ async def capture(
             raise CDPError(navigation["errorText"])
         await asyncio.sleep(budget.dwell_seconds)
         bodies = {}
-        for identity in network.finished:
+        # Later requests may finish while this awaits; keep to those done within the dwell.
+        for identity in list(network.finished):
             record = network.requests.get(identity)
             if record is None or record.resource_type == "Document":
                 continue
