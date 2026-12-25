@@ -14,6 +14,9 @@ from .network import capture
 from .storage import Store
 from .thumbnail import Thumbnail
 
+# A first launch can take far longer than any single browser command.
+STARTUP_SECONDS = 60
+
 
 def chromium_executable(recipe):
     explicit = recipe.browser_executable or os.getenv("PEACH_CHROMIUM", "")
@@ -43,7 +46,7 @@ async def capture_chromium(recipe, target: str, thumbnail=None):
         process = BrowserProcess(binary, Path(profile), port, headed=False)
         await process.start()
         try:
-            endpoint = await wait_discovery(port, process, recipe.budget.command_seconds)
+            endpoint = await wait_discovery(port, process, STARTUP_SECONDS)
             async with asyncio.timeout(
                 recipe.budget.dwell_seconds + max(40, recipe.budget.command_seconds * 4)
             ):
