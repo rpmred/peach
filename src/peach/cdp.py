@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import websockets
+
+from .errors import CDPError, EngineUnavailable
+
+BASELINE = frozenset({
+    "Page.enable", "Network.enable", "Network.setCacheDisabled", "Page.navigate",
+    "Network.getResponseBody", "DOM.getDocument", "DOM.getOuterHTML", "Page.captureScreenshot",
+})
+CLIENT = BASELINE | {"Runtime.evaluate"}
+FORBIDDEN = {"Runtime.enable", "Debugger.enable", "Runtime.evaluate", "Page.addScriptToEvaluateOnNewDocument"}
+
+
+class JSONSocket:
+    def __init__(self, endpoint: str, allowed: frozenset[str], timeout: float = 20):
+        parts = urlsplit(endpoint)
+        if parts.scheme not in {"ws", "wss"} or parts.hostname not in {"127.0.0.1", "localhost"}:
+            raise CDPError("Only explicit localhost browser sockets are supported")
+        self.endpoint = endpoint
+        self.timeout = timeout
+        self.allowed = allowed
+        self.socket = None
+        self.receiver = None
+        self.outbound = asyncio.Lock()
+        self.responses = {}
+        self.serial = 0
+        self.handler = None
+        self.commands = []
+        self.closed = False
+
+    async def __aenter__(self):
+        try:
+            self.socket = await websockets.connect(self.endpoint, max_size=67_108_864, origin="http://localhost", open_timeout=10, close_timeout=2)
+        except Exception as error:
+            raise CDPError(f"Could not attach to the chosen local browser: {type(error).__name__}") from error
+        self.receiver = asyncio.create_task(self.read_loop())
+        self.wrapper = None
+        return self
+
+    async def __aexit__(self, error_type, error, traceback):
+        self.closed = True
+        if self.socket:
+            try:
+                await asyncio.wait_for(self.socket.close(), 2)
+            except (TimeoutError, OSError):
+                pass
+        if self.receiver:
+            self.receiver.cancel()
+            await asyncio.gather(self.receiver, return_exceptions=True)
+            self.receiver = None
+        self.socket = None
+
+    async def call(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
+        if method not in self.allowed:
+            raise CDPError(f"Method forbidden by selected baseline: {method}")
+        if self.socket is None or self.closed:
+            raise CDPError("Socket closed")
+        self.serial += 1
+        identity = self.serial
+        future = asyncio.get_running_loop().create_future()
+        self.responses[identity] = future
+        packet = {"id": identity, "method": method, "params": params or {}}
+        timeout = self.timeout if timeout is None else timeout
+        entry = {"method": method, "sequence": identity, "success": False}
+        self.commands.append(entry)
+        try:
+            data = json.dumps(packet, separators=(",", ":"))
+            if len(data) > 1_048_576:
+                raise CDPError("Protocol request exceeds 1 MiB")
+            async with self.outbound:
+                await self.socket.send(data)
+            async with asyncio.timeout(timeout):
+                result = await future
+            entry["success"] = True
+            if not isinstance(result, dict) or 'result' not in result:
+                raise CDPError("Malformed browser response")
+            return result["result"]
+        except TimeoutError as error:
+            entry["error"] = "timeout"
+            raise CDPError(f"Browser command timed out: {method}") from error
+        except CDPError as error:
+            entry["error"] = str(error)[:500]
+            raise
+        finally:
+            self.responses.pop(identity, None)
+
+    async def read_loop(self):
+        failure = None
+        try:
+            async for incoming in self.socket:
+                message = json.loads(incoming)
+                identity = message.get("id") if isinstance(message, dict) else None
+                if identity is not None:
+                    future = self.responses.get(identity)
+                    if not future or future.done():
+                        continue
+                    if "error" in message:
+                        future.set_exception(CDPError(str(message["error"])[:400]))
+                    else:
+                        future.set_result(message)
+                elif self.handler:
+                    await self.handler(message)
+        except (websockets.ConnectionClosed, OSError):
+            pass
+        except Exception as error:
+            failure = CDPError(f"Browser collection failed: {type(error).__name__}: {str(error)[:300]}")
+        for future in self.responses.values():
+            if not future.done():
+                future.set_exception(failure or CDPError("Browser connection closed"))
+        self.closed = True
+
+    def audit(self) -> list[dict]:
+        if self.allowed == BASELINE:
+            assert all(item["method"] not in FORBIDDEN for item in self.commands)
+        return self.commands
+
+
+class BrowserProcess:
+    def __init__(self, executable: Path, profile: Path, port: int, *, headed: bool = False, native: bool = False):
+        path = executable.expanduser().resolve()
+        if not path.is_file():
+            raise EngineUnavailable(f"No browser executable: {path}")
+        if not os.access(path, os.X_OK):
+            raise EngineUnavailable("The chosen executable lacks execute permission")
+        if path.name.lower().startswith("firefox"):
+            raise CDPError("Use the Firefox BiDi adapter, not the Chromium CDP adapter")
+        self.arguments = [
+            str(path), "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={port}",
+            f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+            "--disable-dev-shm-usage", "--window-size=1920,1080", "--remote-allow-origins=http://localhost",
+            "--no-service-autorun", "about:blank",
+        ]
+        if not headed:
+            self.arguments.append("--headless=new")
+        if native:
+            self.arguments.append("--no-sandbox")
+        self.process = None
+
+    async def start(self):
+        self.process = await asyncio.create_subprocess_exec(
+            *self.arguments, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
+        )
+
+    async def close(self):
+        if self.process and self.process.returncode is None:
+            import signal
+            os.killpg(self.process.pid, signal.SIGTERM)
+            try:
+                await asyncio.wait_for(self.process.wait(), 5)
+            except TimeoutError:
+                os.killpg(self.process.pid, signal.SIGKILL)
+                await self.process.wait()
+
+
+def discovery(port: int) -> str:
+    import urllib.request
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1) as response:
+        targets = json.loads(response.read(65_536))
+    for target in targets:
+        if target.get("type") == "page":
+            endpoint = urlsplit(target["webSocketDebuggerUrl"])
+            if endpoint.hostname == "127.0.0.1" and endpoint.port == port:
+                return target["webSocketDebuggerUrl"]
+    raise CDPError("No browser page target")
+
+
+async def wait_discovery(port: int, process: BrowserProcess, timeout: float = 10) -> str:
+    import asyncio
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        if process.process and process.process.returncode:
+            raise CDPError("Browser exited before protocol became ready")
+        try:
+            return await asyncio.to_thread(discovery, port)
+        except (OSError, ValueError, TimeoutError, CDPError):
+            await asyncio.sleep(0.1)
+    raise CDPError("Browser did not expose loopback protocol before readiness deadline")

@@ -1,0 +1,56 @@
+"""Strict native Linux/amd64 engine verification and isolated Docker command."""
+from __future__ import annotations
+
+import json
+import platform
+import re
+import subprocess
+from pathlib import Path
+
+from .errors import EngineUnavailable
+
+IMAGE_RE = re.compile(r"^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$")
+
+
+def validate_architecture(host: str, daemon: str, image: str, os_name: str):
+    if not {host.lower(), daemon.lower(), image.lower()} <= {"amd64", "x86_64"}:
+        raise EngineUnavailable("Scanning is native-x86_64 only; no Rosetta/QEMU fallback")
+    if os_name.lower() != "linux":
+        raise EngineUnavailable("Scanning requires a native Linux Docker engine")
+
+
+class NativeDocker:
+    def __init__(self, image: str, context: str = ""):
+        if not IMAGE_RE.fullmatch(image):
+            raise EngineUnavailable("Require image-reference@sha256:<64-hex-characters>, not a mutable tag")
+        if context and (context.startswith("-") or any(character.isspace() for character in context)):
+            raise EngineUnavailable("Docker context must be one literal valid name")
+        self.image = image
+        self.context = context
+
+    def docker(self, *extra):
+        return ["docker", *( ["--context", self.context] if self.context else []), *extra]
+
+    def preflight(self):
+        try:
+            info = json.loads(self.docker_result("info", "--format", "{{json .}}"))
+            image_info = json.loads(self.docker_result("image", "inspect", self.image))[0]
+            if self.image not in image_info["RepoDigests"]:
+                raise EngineUnavailable("The locally installed engine image does not match requested immutable digest")
+            validate_architecture(platform.machine(), info["Architecture"], image_info["Architecture"], info["OSType"])
+            return {"family": "chromium", "visiblev8": True, "image_digest": self.image, "host_machine": platform.machine(), "daemon_architecture": info["Architecture"], "container_architecture": image_info["Architecture"], "os": info["OSType"], "emulation": False, "remote_docker_context": self.context}
+        except (FileNotFoundError, subprocess.SubprocessError, KeyError, IndexError, json.JSONDecodeError) as exc:
+            raise EngineUnavailable(f"Native VV8 preflight failed: {type(exc).__name__}") from exc
+
+    def docker_result(self, *args):
+        result = subprocess.run(self.docker(*args), capture_output=True, text=True, timeout=20, check=True)
+        return result.stdout
+
+    def arguments(self, job: Path, gateway: bool = False):
+        if gateway and self.context:
+            raise EngineUnavailable("Local host-gateway exception not available via remote Docker")
+        source = str(Path(__file__).resolve().parent)
+        args = self.docker("run", "--rm", "--platform=linux/amd64", "--network=bridge", "--shm-size=2g", "--memory=2g", "--cpus=1.5", "--pids-limit=256", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534", "--workdir=/work/output", "-v", f"{job.resolve()}:/work", "-v", f"{source}:/opt/peach-runner/peach:ro", "-e", f"PEACH_IMAGE_DIGEST={self.image}", "-e", "PYTHONPATH=/opt/peach-runner")
+        if gateway:
+            args += ["--add-host=host.docker.internal:host-gateway", "-e", "PEACH_ALLOW_CONTAINER_LOCAL=1"]
+        return args + [self.image, "/opt/peach/entrypoint.sh"]
