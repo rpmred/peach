@@ -1,9 +1,8 @@
 import json
-from pathlib import Path
 
 import pytest
 
-from peach.models import Budget, host_name, load_recipe, navigation_allowed
+from peach.models import Budget, load_recipe, navigation_allowed
 from peach.errors import ConfigurationError
 
 

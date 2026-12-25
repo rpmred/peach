@@ -8,7 +8,6 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import SCHEMA_VERSION
-from .errors import ConfigurationError
 
 
 class Store:
