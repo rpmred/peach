@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
@@ -221,7 +220,7 @@ async def capture(
         navigation = await socket.call("Page.navigate", {"url": target})
         if navigation.get("errorText"):
             raise CDPError(navigation["errorText"])
-        await asyncio.sleep(budget.dwell_seconds)
+        await socket.dwell(budget.dwell_seconds)
         bodies = {}
         # Later requests may finish while this awaits; keep to those done within the dwell.
         for identity in list(network.finished):

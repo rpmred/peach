@@ -47,6 +47,8 @@ class JSONSocket:
         self.handler = None
         self.commands = []
         self.closed = False
+        self.failure = None
+        self.ended = asyncio.Event()
 
     async def __aenter__(self):
         try:
@@ -84,7 +86,7 @@ class JSONSocket:
         if method not in self.allowed:
             raise CDPError(f"Method forbidden by selected baseline: {method}")
         if self.socket is None or self.closed:
-            raise CDPError("Socket closed")
+            raise self._lost()
         self.serial += 1
         identity = self.serial
         future = asyncio.get_running_loop().create_future()
@@ -132,14 +134,31 @@ class JSONSocket:
                     await self.handler(message)
         except (websockets.ConnectionClosed, OSError):
             pass
+        except CDPError as error:
+            failure = error
         except Exception as error:
             failure = CDPError(
                 f"Browser collection failed: {type(error).__name__}: {str(error)[:300]}"
             )
+        # Kept so that whoever asks next is told why, not only that the socket is closed.
+        self.failure = failure or CDPError("Browser connection closed")
         for future in self.responses.values():
             if not future.done():
-                future.set_exception(failure or CDPError("Browser connection closed"))
+                future.set_exception(self._lost())
         self.closed = True
+        self.ended.set()
+
+    def _lost(self) -> CDPError:
+        return CDPError(str(self.failure)) if self.failure else CDPError("Socket closed")
+
+    async def dwell(self, seconds: float) -> None:
+        """Wait out the dwell, or stop at once if the browser connection is lost."""
+        try:
+            async with asyncio.timeout(seconds):
+                await self.ended.wait()
+        except TimeoutError:
+            return
+        raise self._lost()
 
     def audit(self) -> list[dict]:
         if self.allowed == BASELINE:

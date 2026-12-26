@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 from peach import network
@@ -34,6 +35,9 @@ class LateTraffic:
             "DOM.getDocument": {"root": {"nodeId": 1}},
             "DOM.getOuterHTML": {"outerHTML": "<title>page</title>"},
         }.get(method, {})
+
+    async def dwell(self, seconds):
+        await asyncio.sleep(seconds)
 
     def audit(self):
         return []
