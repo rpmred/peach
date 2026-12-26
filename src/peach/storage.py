@@ -12,6 +12,13 @@ from pathlib import Path
 from . import SCHEMA_VERSION
 
 
+def file_digest(path: Path) -> tuple[str, int]:
+    """SHA-256 and size of a file, read in pieces so a large one is never held whole."""
+    with path.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256")
+        return digest.hexdigest(), file.tell()
+
+
 def scratch(prefix: str) -> tempfile.TemporaryDirectory:
     """A working directory whose removal cannot fail the work that was done in it."""
     return tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)

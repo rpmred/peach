@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import html
 import json
 from collections import Counter
@@ -11,6 +10,7 @@ from pathlib import Path
 from . import SCHEMA_VERSION
 from .errors import AnalysisError
 from .beacons import candidate_payloads, sensor_summary
+from .storage import file_digest
 from .vv8 import TraceReader
 
 VENDORS = {
@@ -72,8 +72,7 @@ def load_capture(path: Path):
             raise AnalysisError(f"Artifact is reached through a symlink: {relative}")
         if not artifact.is_file():
             raise AnalysisError(f"Artifact missing: {relative}")
-        data = artifact.read_bytes()
-        if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        if file_digest(artifact) != (entry["sha256"], entry["bytes"]):
             raise AnalysisError(f"Integrity failure: {relative}")
     if "manifest.json" not in listed:
         raise AnalysisError("The inventory does not cover manifest.json")
