@@ -21,6 +21,28 @@ from pathlib import Path
 from .errors import AnalysisError
 
 
+@dataclass(slots=True)
+class Operation:
+    """One g/s/c/n record. Reads like the dict it used to be, at a quarter of the size."""
+
+    kind: str
+    line: int
+    trace_file: str
+    isolate_id: str
+    origin: str
+    script_id: int
+    fields: tuple[str, ...]
+
+    def __getitem__(self, name: str):
+        try:
+            return getattr(self, name)
+        except AttributeError:
+            raise KeyError(name) from None
+
+    def get(self, name: str, default=None):
+        return getattr(self, name, default)
+
+
 @dataclass
 class Script:
     script_id: int
@@ -35,7 +57,7 @@ class Script:
     parent_chain: list[int] = field(default_factory=list)
     active_lines: list[int] = field(default_factory=list)
     observed_properties: list[str] = field(default_factory=list)
-    operations: list[dict] = field(default_factory=list)
+    operations: list[Operation] = field(default_factory=list)
 
 
 class TraceReader:
@@ -50,6 +72,9 @@ class TraceReader:
         self.origins: list[str] = []
         self.warnings: list[dict] = []
         self.total_source_bytes = 0
+        # Records already seen in this trace. A page repeats the same few thousand
+        # operations, so each distinct one is split and stored once.
+        self._records: dict[str, tuple[str, tuple[str, ...]]] = {}
 
     def read(self, path: Path):
         if path.stat().st_size > 67_108_864:
@@ -87,19 +112,26 @@ class TraceReader:
                             {"kind": "operation-without-active-script", "line": number}
                         )
                         continue
-                    fields = _split(line[1:])
-                    operation = {
-                        "kind": tag,
-                        "line": number,
-                        "trace_file": self.trace_file,
-                        "isolate_id": self.current_isolate or "unknown",
-                        "origin": self.current_origin or "unknown",
-                        "script_id": script.script_id,
-                        "fields": [part[:4096] for part in fields[:32]],
-                    }
+                    record = line[1:]
+                    seen = self._records.get(record)
+                    if seen is None:
+                        fields = tuple(part[:4096] for part in _split(record)[:32])
+                        seen = (record[:4095], fields)
+                        if len(self._records) < RECORD_CACHE:
+                            self._records[record] = seen
                     script.active_lines.append(number)
-                    script.observed_properties.append(line[1:4096])
-                    script.operations.append(operation)
+                    script.observed_properties.append(seen[0])
+                    script.operations.append(
+                        Operation(
+                            tag,
+                            number,
+                            self.trace_file,
+                            self.current_isolate or "unknown",
+                            self.current_origin or "unknown",
+                            script.script_id,
+                            seen[1],
+                        )
+                    )
                 else:
                     self.warnings.append({"kind": "native-format-unhandled", "line": number})
         self._link()
@@ -219,6 +251,8 @@ def _parse_origin(raw: str) -> str:
     return _unescape(first)[:2048]
 
 
+# Distinct operation records remembered per trace.
+RECORD_CACHE = 200_000
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}
 # A backslash and the character it escapes, or a separator.
 _TOKEN = re.compile(r"\\.|:", re.DOTALL)

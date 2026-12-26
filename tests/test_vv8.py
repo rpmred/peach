@@ -70,3 +70,24 @@ def test_origin_question_mark_is_explicit_not_fabricated(tmp_path):
     scripts = reader.read(log)
     assert scripts[0].origin == "?"
     assert scripts[0].operations[0]["origin"] == "?"
+
+
+def test_operations_read_as_before_and_repeats_share_their_text(tmp_path):
+    log = tmp_path / "native.log"
+    log.write_text(
+        '~0x1\n@"http\\://lab.test/":tok\n$1:"http\\://lab.test/a.js":x\n!1\n'
+        + 'g7:{Navigator}:"userAgent"\n' * 3
+        + 'c9:{Canvas}:"toDataURL"\n'
+    )
+    reader = TraceReader()
+    (script,) = reader.read(log)
+    first, second, third, last = script.operations
+    assert first["kind"] == "g" and first["line"] == 5 and first.get("origin") == "http://lab.test/"
+    assert list(first["fields"]) == ["7", "{Navigator}", '"userAgent"']
+    assert first.get("missing", "default") == "default"
+    assert second["fields"] is first["fields"] is third["fields"]
+    assert script.observed_properties[0] is script.observed_properties[2]
+    assert [op["line"] for op in script.operations] == [5, 6, 7, 8]
+    assert list(last["fields"]) == ["9", "{Canvas}", '"toDataURL"']
+    serialized = reader.serialize()[0]["operations"][0]
+    assert serialized["isolate_id"] == "0x1" and list(serialized["fields"])[1] == "{Navigator}"
