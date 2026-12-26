@@ -299,3 +299,11 @@ def test_a_capture_says_which_browser_made_it_and_when(lab_capture):
     assert 1 <= (finished - started).total_seconds() < 60
     first = min(item["started_at"] for item in lab_capture["records"])
     assert started <= datetime.fromisoformat(first) <= finished
+
+
+def test_the_document_is_kept_as_the_server_sent_it(lab_capture):
+    document = next(item for item in lab_capture["records"] if item["resource_type"] == "Document")
+    served = (lab_capture["capture"] / document["body"]["path"]).read_bytes()
+    assert served == (Path(__file__).parents[1] / "lab/index.html").read_bytes()
+    # page.html is the DOM afterwards, which the browser has rewritten.
+    assert (lab_capture["capture"] / "page.html").read_bytes() != served

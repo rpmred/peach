@@ -494,8 +494,9 @@ async def capture(
         def finished(identity):
             # Read each body as its request finishes: the dwell is otherwise idle, and the
             # browser may drop a body from its buffer before the dwell is over.
-            record = network.requests.get(identity)
-            if record and record.resource_type != "Document" and identity not in reads:
+            # Documents too: page.html is the DOM after scripts ran, and a replay needs
+            # the page as the server sent it.
+            if identity in network.requests and identity not in reads:
                 reads[identity] = asyncio.create_task(read_body(identity))
 
         network.on_finished = finished
