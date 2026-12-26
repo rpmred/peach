@@ -1,4 +1,8 @@
-<p align="center"><img src="src/peach/icon.png" width="160" alt="Peach"></p>
+<p align="center"><img src="docs/pp.webp" width="240" alt="Peach"></p>
+
+<br>
+
+<p align="center"><img src="docs/bw.webp" width="720" alt="Chrome, Safari, Firefox, Anthropic, Meta and OpenAI drawn as game characters"></p>
 
 # Peach
 
