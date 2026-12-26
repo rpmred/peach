@@ -106,7 +106,9 @@ class TraceReader:
         return list(self.scripts.values())
 
     def _script(self, line_no, record):
-        fields = _split(record)
+        # Two cuts: the id, the name, and the source left whole rather than cut at every
+        # colon in it and joined back together.
+        fields = _split(record, 2)
         if len(fields) < 3:
             self.warnings.append({"kind": "missing-script-source", "line": line_no})
             return
@@ -125,13 +127,14 @@ class TraceReader:
         else:
             parent = None
             name = name_field
-        source = _unescape(":".join(fields[2:]))
+        source = _unescape(fields[2])
         if source.startswith("[VV8"):
             self.warnings.append({"kind": "source-truncated", "script_id": script_id})
             complete = False
         else:
             complete = True
-        self.total_source_bytes += len(source.encode())
+        encoded = source.encode()
+        self.total_source_bytes += len(encoded)
         if self.total_source_bytes > 4_194_304:
             raise AnalysisError("Native script source exceeds 4 MiB")
         key = (self.trace_file, self.current_isolate, script_id)
@@ -139,9 +142,9 @@ class TraceReader:
             script_id=script_id,
             url="" if name.startswith("#") else name,
             parent_id=parent,
-            source_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            source_sha256=hashlib.sha256(encoded).hexdigest(),
             source_complete=complete,
-            source_size=len(source.encode()),
+            source_size=len(encoded),
             trace_file=self.trace_file,
             isolate_id=self.current_isolate,
             origin=self.current_origin,
@@ -216,6 +219,7 @@ def _parse_origin(raw: str) -> str:
     return _unescape(first)[:2048]
 
 
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}
 # A backslash and the character it escapes, or a separator.
 _TOKEN = re.compile(r"\\.|:", re.DOTALL)
 
@@ -244,30 +248,38 @@ def _decode_token(value: str) -> str:
 
 
 def _unescape(value: str) -> str:
-    index = 0
+    index = value.find("\\")
+    if index < 0:
+        return value
     result: list[str] = []
-    while index < len(value):
-        if value[index] != "\\" or index + 1 >= len(value):
-            result.append(value[index])
-            index += 1
-            continue
-        following = value[index + 1]
-        if following == "x" and index + 4 <= len(value):
-            try:
-                result.append(chr(int(value[index + 2 : index + 4], 16)))
-                index += 4
-                continue
-            except ValueError:
-                pass
-        if following == "u" and index + 6 <= len(value):
-            try:
-                result.append(chr(int(value[index + 2 : index + 6], 16)))
-                index += 6
-                continue
-            except ValueError:
-                pass
-        result.append(
-            {"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}.get(following, following)
-        )
-        index += 2
+    start = 0
+    size = len(value)
+    while index >= 0:
+        # Everything up to the next backslash is copied in one piece.
+        result.append(value[start:index])
+        start = _escape(value, index, size, result)
+        index = value.find("\\", start)
+    result.append(value[start:])
     return "".join(result)
+
+
+def _escape(value: str, index: int, size: int, result: list[str]) -> int:
+    """Decode the escape at index into result; return where reading goes on."""
+    if index + 1 >= size:
+        result.append("\\")
+        return index + 1
+    following = value[index + 1]
+    if following == "x" and index + 4 <= size:
+        try:
+            result.append(chr(int(value[index + 2 : index + 4], 16)))
+            return index + 4
+        except ValueError:
+            pass
+    if following == "u" and index + 6 <= size:
+        try:
+            result.append(chr(int(value[index + 2 : index + 6], 16)))
+            return index + 6
+        except ValueError:
+            pass
+    result.append(_ESCAPES.get(following, following))
+    return index + 2
