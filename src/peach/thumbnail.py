@@ -159,6 +159,9 @@ class Overlay:
         self.edge = 7 if self.aqua else 5
         self.width = WIDTH + 2 * self.edge
         self.paused = self.collapsed = False
+        # Height of the page area. It follows the frames, which are as wide as the area
+        # but only as tall as the browser's own viewport makes them.
+        self.tall = HEIGHT
         self.hover = self.armed = self.grab = None
         self.image = self.pending = None
         self.shown = 0
@@ -187,7 +190,7 @@ class Overlay:
 
     @property
     def height(self):
-        return 2 * self.edge + BAR + (0 if self.collapsed else HEIGHT)
+        return 2 * self.edge + BAR + (0 if self.collapsed else self.tall)
 
     def frame(self, data):
         """A new picture of the page. Held back while paused or collapsed."""
@@ -196,6 +199,10 @@ class Overlay:
             return
         self.pending = None
         self.image = self.tkinter.PhotoImage(data=data, format="png")
+        if self.image.height() != self.tall and 0 < self.image.height() <= HEIGHT:
+            self.tall = self.image.height()
+            self._resize()
+            self.draw()
         self.canvas.itemconfigure("picture", image=self.image)
         self.root.update_idletasks()
         self.shown += 1
@@ -208,11 +215,14 @@ class Overlay:
             self.paused = not self.paused
         else:
             self.collapsed = not self.collapsed
-            x, y = self.root.winfo_x(), self.root.winfo_y()
-            self.root.geometry(f"{self.width}x{self.height}+{x}+{y}")
+            self._resize()
         self.draw()
         if self.pending is not None:
             self.frame(self.pending)
+
+    def _resize(self):
+        x, y = self.root.winfo_x(), self.root.winfo_y()
+        self.root.geometry(f"{self.width}x{self.height}+{x}+{y}")
 
     def draw(self):
         canvas, width, height, edge = self.canvas, self.width, self.height, self.edge
@@ -237,9 +247,10 @@ class Overlay:
         canvas.create_line(grip[0], centre, grip[1], centre, fill=BLUE, width=2, dash=(10, 4, 2, 4))
         if not self.collapsed:
             top = edge + BAR
-            canvas.create_rectangle(edge, top, edge + WIDTH, top + HEIGHT, fill=OUTLINE, outline="")
+            area = (edge, top, edge + WIDTH, top + self.tall)
+            canvas.create_rectangle(*area, fill=OUTLINE, outline="")
             canvas.create_image(
-                edge + WIDTH // 2, top + HEIGHT // 2, image=self.image or "", tags="picture"
+                edge + WIDTH // 2, top + self.tall // 2, image=self.image or "", tags="picture"
             )
         for name in self.buttons:
             self._button(name)

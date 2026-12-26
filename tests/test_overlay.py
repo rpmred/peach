@@ -74,9 +74,13 @@ def test_it_can_be_dragged_by_its_strip(seen):
     assert (to_x - from_x, to_y - from_y) == (-60, -40)
 
 
+def test_the_page_area_takes_the_height_of_the_frames_it_is_sent(seen):
+    assert seen["open_height"] - seen["fitted_height"] == 14
+
+
 def test_close_closes_it_and_reports_the_frames_it_painted(seen):
     assert seen["closed"] is True
-    assert seen["shown_at_close"] == 3
+    assert seen["shown_at_close"] == 4
 
 
 def test_closing_it_while_the_capture_still_holds_its_pipe_is_a_clean_exit():

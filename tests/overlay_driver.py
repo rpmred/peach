@@ -16,14 +16,14 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from peach import thumbnail  # noqa: E402
 
 
-def png(red, green, blue):
+def png(red, green, blue, height=thumbnail.HEIGHT):
     def chunk(kind, data):
         check = struct.pack(">I", zlib.crc32(kind + data))
         return struct.pack(">I", len(data)) + kind + data + check
 
     row = b"\x00" + bytes((red, green, blue)) * thumbnail.WIDTH
-    header = struct.pack(">IIBBBBB", thumbnail.WIDTH, thumbnail.HEIGHT, 8, 2, 0, 0, 0)
-    body = zlib.compress(row * thumbnail.HEIGHT)
+    header = struct.pack(">IIBBBBB", thumbnail.WIDTH, height, 8, 2, 0, 0, 0)
+    body = zlib.compress(row * height)
     chunks = chunk(b"IHDR", header) + chunk(b"IDAT", body) + chunk(b"IEND", b"")
     return b"\x89PNG\r\n\x1a\n" + chunks
 
@@ -107,6 +107,11 @@ def main():
     pointer("<ButtonRelease-1>", *grip)
     root.update()
     seen["dragged"] = {"from": start, "to": (root.winfo_x(), root.winfo_y())}
+
+    # The browser's frames are shorter than the page area when its viewport is.
+    overlay.frame(png(255, 255, 255, height=thumbnail.HEIGHT - 14))
+    root.update()
+    seen["fitted_height"] = root.winfo_height()
 
     if seen["system"] != "aqua":
         # Nothing keeps an undecorated X11 window on top, so it has to do that itself:
