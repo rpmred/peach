@@ -112,8 +112,6 @@ def test_a_capture_replays_with_the_site_gone(captured, capsys):
     result = json.loads(capsys.readouterr().out)
     visit = result["captures"][0]
     replayed = Path(visit["capture"])
-    assert visit["result"]["replay"]["missed"] == []
-    assert visit["result"]["replay"]["served"] >= 5
     manifest = load(replayed, "manifest.json")
     assert manifest["replayed_from"]["capture"] == str(original)
     assert load(replayed, "page.json")["title"] == load(original, "page.json")["title"]
@@ -125,7 +123,10 @@ def test_a_capture_replays_with_the_site_gone(captured, capsys):
         }
 
     before, after = summary(original), summary(replayed)
-    assert set(after) == set(before)
+    details = (visit["result"], load(replayed, "capture-warnings.json"), after)
+    assert set(after) == set(before), details
+    assert visit["result"]["replay"]["missed"] == [], details
+    assert visit["result"]["replay"]["served"] >= 5, details
     assert {key: status for key, (status, _) in after.items()} == {
         key: status for key, (status, _) in before.items()
     }

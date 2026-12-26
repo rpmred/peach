@@ -73,3 +73,11 @@ def test_robots_is_only_consulted_when_the_recipe_asks(lab, capsys):
 def test_robots_must_be_a_boolean(lab, capsys):
     assert main(["client", str(lab("/", robots="yes"))]) == 2
     assert "robots must be a boolean" in capsys.readouterr().err
+
+
+def test_the_policy_address_drops_the_query_and_fragment(lab):
+    from peach.scanner import check_robots
+
+    policy = check_robots(f"{lab.origin}/private/report?id=7#top")
+    assert policy == {"allowed": False, "status": 200, "url": f"{lab.origin}/robots.txt"}
+    assert check_robots(f"{lab.origin}/public")["allowed"] is True

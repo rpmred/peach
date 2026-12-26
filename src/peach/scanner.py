@@ -29,7 +29,7 @@ FORBIDDEN_COMMANDS = {
 def check_robots(url: str):
     """One permission-bearing robots lookup per scan, not another crawl task."""
     origin = urlsplit(url)
-    policy_url = origin._replace(path="/robots.txt", params="", query="", fragment="").geturl()
+    policy_url = origin._replace(path="/robots.txt", query="", fragment="").geturl()
     request = urllib.request.Request(policy_url, headers={"User-Agent": "PeachResearchBrowser/0.1"})
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
