@@ -142,7 +142,8 @@ async def _attempt(visit, target: str, family: str, robots: bool = False) -> dic
             if not policy["allowed"]:
                 raise ConfigurationError(f"robots.txt disallows this target: {policy['url']}")
         return {"target": target, **await visit(target, policy)}
-    except (PeachError, OSError) as failure:
+    # KeyError and ValueError are a reply from the browser that was not as expected.
+    except (PeachError, OSError, KeyError, ValueError) as failure:
         record = {
             "target": target,
             "family": family,

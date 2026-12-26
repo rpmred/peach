@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import signal
 import sys
 import threading
@@ -136,6 +137,25 @@ def main(argv=None):
             signal.signal(number, handler)
 
 
+def scan_options(args):
+    from urllib.parse import urlsplit
+
+    from .models import Budget, CaptureOptions
+
+    return CaptureOptions(
+        args.target,
+        args.output,
+        args.authorized,
+        args.allow_host or [urlsplit(args.target).hostname],
+        args.dwell_seconds,
+        args.allow_local,
+        args.screenshot,
+        # The container reads its dwell from the budget. Left at the default here,
+        # --dwell-seconds was accepted and then ignored.
+        Budget(dwell_seconds=args.dwell_seconds),
+    )
+
+
 def dispatch(args):
     try:
         if args.command == "client":
@@ -143,23 +163,9 @@ def dispatch(args):
 
             result = run(execute_recipe(args.recipe, args.thumbnail, args.replay))
         elif args.command == "scan":
-            from .models import Budget, CaptureOptions
             from .scanner import execute
 
-            options = CaptureOptions(
-                args.target,
-                args.output,
-                args.authorized,
-                args.allow_host
-                or [
-                    __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit(args.target).hostname
-                ],
-                args.dwell_seconds,
-                args.allow_local,
-                args.screenshot,
-                Budget(),
-            )
-            result = execute(options, args.engine_image, args.remote_docker_context)
+            result = execute(scan_options(args), args.engine_image, args.remote_docker_context)
         elif args.command == "analyze":
             from .analysis import analyze
 
@@ -197,7 +203,8 @@ def dispatch(args):
                 "playwright": False,
                 "local_firefox_installed": Path(
                     "/Applications/Firefox.app/Contents/MacOS/firefox"
-                ).exists(),
+                ).exists()
+                or bool(shutil.which("firefox")),
                 "visible_v8_native_only_unless_explicit_engine": True,
             }
             if args.engine_image:

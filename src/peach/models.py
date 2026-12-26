@@ -58,8 +58,13 @@ def local_host(host: str) -> bool:
     if host in {"localhost", "127.0.0.1", "::1"} or host.endswith((".local", ".localhost")):
         return True
     try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_loopback or ip.is_private or ip.is_link_local
+        # A browser also takes an address written as one number: 2130706433 is 127.0.0.1.
+        number = int(host, 0)
+    except ValueError:
+        number = None
+    try:
+        ip = ipaddress.ip_address(number if number is not None and 0 <= number < 2**32 else host)
+        return ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified
     except ValueError:
         return False
 

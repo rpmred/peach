@@ -101,7 +101,13 @@ def execute(options, image: str, context: str = ""):
             )
         )
         command = engine.arguments(root, lab)
-        completed = subprocess.run(command, timeout=options.budget.dwell_seconds + 180, check=False)
+        limit = options.budget.dwell_seconds + 180
+        try:
+            completed = subprocess.run(command, timeout=limit, check=False)
+        except subprocess.TimeoutExpired as error:
+            raise EngineUnavailable(
+                f"Native scanner container did not finish within {limit:g} seconds"
+            ) from error
         if completed.returncode:
             raise EngineUnavailable(
                 f"Native scanner container returned exit status {completed.returncode}"

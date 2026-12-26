@@ -68,7 +68,10 @@ class Thumbnail:
         try:
             async with asyncio.timeout(5):
                 output, _ = await self.process.communicate()
-            self.shown = int(output or 0)
+            try:
+                self.shown = int(output or 0)
+            except ValueError:
+                self.shown = None  # Not known, so not reported, and no reason to fail.
         except TimeoutError:
             self.process.kill()
             await self.process.wait()

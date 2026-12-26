@@ -360,6 +360,13 @@ def render_report(report):
     )
 
 
+def _family(manifest: dict) -> str:
+    engine = str((manifest.get("engine") or {}).get("family", manifest.get("family", "unknown")))
+    if engine.startswith(("firefox", "webdriver-bidi")):
+        return "firefox"
+    return "chromium" if engine.startswith("chromium") else engine
+
+
 def _requests(root: Path) -> dict:
     """A capture's requests by 'METHOD url'. The last one wins where a URL repeats."""
     try:
@@ -435,16 +442,7 @@ def runs(directory: Path):
 def compare(left: Path, right: Path, output: Path | None = None):
     left_root, a = load_capture(left)
     right_root, b = load_capture(right)
-    left_engine = a.get("engine", {}).get("family", a.get("family", "unknown"))
-    right_engine = b.get("engine", {}).get("family", b.get("family", "unknown"))
-    if left_engine.startswith("firefox") or left_engine.startswith("webdriver-bidi"):
-        left_family_name = "firefox"
-    else:
-        left_family_name = "chromium" if left_engine.startswith("chromium") else left_engine
-    if right_engine.startswith("firefox") or right_engine.startswith("webdriver-bidi"):
-        right_family_name = "firefox"
-    else:
-        right_family_name = right_engine
+    left_family_name, right_family_name = _family(a), _family(b)
     left_requests, right_requests = _requests(left_root), _requests(right_root)
     shared = sorted(set(left_requests) & set(right_requests))
     left_cookies, right_cookies = _cookies(left_requests), _cookies(right_requests)
