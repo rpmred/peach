@@ -31,6 +31,12 @@ sed "s/^__version__ = .*/__version__ = \"$version\"/" src/peach/__init__.py >"$a
 
 rm -rf "$lib/site-packages" "$lib/test" "$lib/idlelib" "$lib/ensurepip" "$lib/turtledemo" \
     "$lib/pydoc_data" "$lib"/config-3.13* "$work/stage2/include" "$work/stage2/share"
+# The interpreter is linked statically, so the shared libpython beside it is a second copy
+# that nothing loads. Tcl's itcl and thread packages and the pip, idle, pydoc and config
+# scripts are not used either. smoke.py runs what is left on every platform.
+rm -rf "$work/stage2"/lib/libpython3* "$work/stage2/lib/pkgconfig" "$work/stage2"/lib/itcl* \
+    "$work/stage2"/lib/thread* "$work/stage2"/bin/*-config "$work/stage2"/bin/pip* \
+    "$work/stage2"/bin/idle* "$work/stage2"/bin/pydoc*
 uv pip install --managed-python --python-version 3.13 --python-platform "$target" \
     --only-binary :all: --target "$lib/site-packages" -r requirements.lock
 echo ../../../app/src >"$lib/site-packages/peach.pth"
