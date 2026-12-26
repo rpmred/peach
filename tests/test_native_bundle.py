@@ -72,3 +72,14 @@ def test_body_manifest_integrity(tmp_path):
     from peach.analysis import load_capture
 
     assert load_capture(output.directory)[1]["mode"] == "scan"
+
+
+def test_a_refused_bundle_leaves_a_failed_run(tmp_path):
+    src = native_dir(tmp_path)
+    (src / "traces" / "a.log").write_text("changed after sealing")
+    dest = Store(tmp_path, new_run_id())
+    with pytest.raises(EngineUnavailable), dest.failing_as({"mode": "scan"}):
+        import_bundle(src, dest, Budget())
+    manifest = json.loads((dest.directory / "manifest.json").read_text())
+    assert manifest["status"] == "failed"
+    assert manifest["failure"]["type"] == "EngineUnavailable"

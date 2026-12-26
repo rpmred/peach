@@ -37,6 +37,11 @@ def load_capture(path: Path):
         raise AnalysisError("Unsupported capture schema")
     if manifest.get("mode") not in {"scan", "client"}:
         raise AnalysisError("Capture must declare mode")
+    if manifest.get("status") == "failed":
+        reason = manifest.get("failure") or {}
+        raise AnalysisError(
+            f"This run failed and holds no capture: {reason.get('type')}: {reason.get('message')}"
+        )
     entries = json.loads((root / "artifacts.json").read_text())
     if not isinstance(entries, list):
         raise AnalysisError("Artifacts inventory must be an array")

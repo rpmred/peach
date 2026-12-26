@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -57,6 +58,25 @@ class Store:
         relative = f"bodies/{self.serial:04}-{digest[:16]}.{extension}"
         self.bytes(relative, content)
         return {"path": relative, "sha256": digest, "bytes": len(content)}
+
+    def fail(self, manifest: dict, failure: BaseException) -> None:
+        """Seal what there is as a failed run, so it cannot be taken for a capture."""
+        if (self.directory / "manifest.json").exists():
+            return
+        reason = {"type": type(failure).__name__, "message": str(failure)[:500]}
+        try:
+            self.finish({**manifest, "status": "failed", "failure": reason})
+        except OSError:
+            pass  # The failure being reported matters more than not being able to record it.
+
+    @contextmanager
+    def failing_as(self, manifest: dict):
+        """Seal the run as failed if the work inside does not get as far as finish()."""
+        try:
+            yield
+        except BaseException as failure:
+            self.fail(manifest, failure)
+            raise
 
     def finish(self, manifest: dict) -> None:
         self.json("manifest.json", {"schema_version": SCHEMA_VERSION, **manifest})

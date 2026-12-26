@@ -37,6 +37,11 @@ async def capture_chromium(recipe, target: str, thumbnail=None):
     if binary is None:
         raise EngineUnavailable("Use an installed Chrome executable via browser_executable")
     store = Store(Path(recipe.output).resolve(), new_run_id())
+    with store.failing_as({"mode": "client", "target": target, "engine": {"family": "chromium"}}):
+        return await _visit(recipe, target, thumbnail, binary, store)
+
+
+async def _visit(recipe, target, thumbnail, binary, store):
     with scratch("peach-profile-") as profile:
         # Port 0: the browser binds a free port itself, so nothing can take it in between.
         process = BrowserProcess(binary, Path(profile), 0, headed=False)

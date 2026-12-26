@@ -108,8 +108,9 @@ def execute(options, image: str, context: str = ""):
             )
         source = engine_directory(root)
         internal_store = Store(options.output, new_run_id())
-        copied = import_bundle(source, internal_store, options.budget)
-        native_manifest = json.loads((source / "manifest.json").read_text())
+        with internal_store.failing_as({"mode": "scan", "target": requested}):
+            copied = import_bundle(source, internal_store, options.budget)
+            native_manifest = json.loads((source / "manifest.json").read_text())
     native_manifest["native_engine"] = {
         **provenance,
         "robots": robots,

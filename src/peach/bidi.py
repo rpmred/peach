@@ -66,9 +66,14 @@ async def endpoint(port: int, timeout_seconds: float = 15):
 async def run_binary(binary: Path, recipe, target: str):
     if not navigation_allowed(target, recipe.allow_hosts, recipe.allow_local):
         raise EngineUnavailable("Target is not permitted")
-    store = Store(Path(recipe.output).resolve(), new_run_id())
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise EngineUnavailable(f"Firefox executable required: {binary}")
+    store = Store(Path(recipe.output).resolve(), new_run_id())
+    with store.failing_as({"mode": "client", "target": target, "engine": {"family": "firefox"}}):
+        return await _visit(binary, recipe, target, store)
+
+
+async def _visit(binary: Path, recipe, target: str, store: Store):
     with scratch("peach-firefox-") as profile:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
