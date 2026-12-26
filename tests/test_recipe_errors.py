@@ -52,3 +52,19 @@ async def test_a_visit_over_its_overall_limit_says_so(tmp_path, monkeypatch):
     )
     with pytest.raises(CDPError, match="overall limit of 0.3 seconds"):
         await client.capture_chromium(recipe, recipe.target)
+
+
+def test_offline_commands_start_without_the_browser_machinery():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    source = str(Path(__file__).parents[1] / "src")
+    program = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import peach.cli; "
+        "print(sorted(name for name in ('asyncio', 'yaml', 'websockets') if name in sys.modules))"
+    )
+    loaded = subprocess.run(
+        [sys.executable, "-c", program, source], capture_output=True, text=True, check=True
+    )
+    assert loaded.stdout.strip() == "[]"

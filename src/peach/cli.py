@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import signal
 import sys
@@ -10,7 +9,6 @@ from pathlib import Path
 
 from . import __version__
 from .errors import PeachError
-from .models import Budget, CaptureOptions
 
 
 def build_parser():
@@ -84,6 +82,10 @@ def run(coroutine):
     default action, peach would die and leave both behind: the browser runs in a
     session of its own and does not get the signal.
     """
+    # Imported here, with the browser code that needs it: --version, analyze and the
+    # other offline commands start without loading asyncio.
+    import asyncio
+
     received = []
 
     async def guarded():
@@ -133,6 +135,7 @@ def dispatch(args):
 
             result = run(execute_recipe(args.recipe, args.thumbnail))
         elif args.command == "scan":
+            from .models import Budget, CaptureOptions
             from .scanner import execute
 
             options = CaptureOptions(
