@@ -334,7 +334,8 @@ def _har_entry(record, store) -> dict:
         "headersSize": -1,
         "bodySize": (record.get("request_body") or {}).get("bytes", 0),
     }
-    if post := _har_post_data(record.get("request_body"), store):
+    content_type = record["request_headers"].get("content-type", "")
+    if post := _har_post_data(record.get("request_body"), store, content_type):
         request["postData"] = post
     content = _har_content(record.get("body"))
     content["mimeType"] = record["mime_type"]
@@ -362,18 +363,14 @@ def _har_entry(record, store) -> dict:
     }
 
 
-def _har_post_data(artifact, store):
+def _har_post_data(artifact, store, content_type=""):
     if not artifact or not artifact.get("path"):
         return None
     try:
         text = (store.directory / artifact["path"]).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         text = "[sealed binary body artifact]"
-    return {
-        "mimeType": "application/json",
-        "text": text,
-        "artifact": artifact,
-    }
+    return {"mimeType": content_type, "text": text, "artifact": artifact}
 
 
 def _har_content(artifact):

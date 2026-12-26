@@ -8,10 +8,10 @@ Chrome over and over, and `tests/test_overlay.py`, `tests/test_thumbnail.py`,
 `loader/smoke.py` and any `peach client --thumbnail` run also put the overlay window on
 the screen.
 
-Do not run `pytest`, the benchmarks, `loader/smoke.py` or `peach client` here. Ask the
-owner where to verify instead. The options are a Linux container under Xvfb (OrbStack:
-`orbctl start`, then `orbctl stop`), which shows nothing on the desktop, or the release
-workflow's own runners.
+Do not run `pytest`, the benchmarks, `loader/smoke.py` or `peach client` here. The owner
+wants tests run on a remote Linux machine: push the branch and `.github/workflows/test.yml`
+runs the suite on GitHub's Linux and Intel Mac runners. Follow it with
+`gh run watch` and read failures with `gh run view --log-failed`.
 
 ## Checks
 
