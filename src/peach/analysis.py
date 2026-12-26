@@ -16,12 +16,60 @@ from .vv8 import TraceReader
 VENDORS = {
     "BotD": ["botd", "cdn.jsdelivr.net/npm/@fpjs-incubator/botd"],
     "FingerprintJS": ["fpjs.io", "fpnpmcdn.net", "fingerprint.com"],
-    "DataDome": ["datadome.co", "dd.js"],
-    "HUMAN / PerimeterX": ["perimeterx.net", "px-cdn.net", "/px/"],
+    # "/dd.js", not "dd.js": the bare name also matched add.js and the like.
+    "DataDome": ["datadome.co", "/dd.js", "captcha-delivery.com"],
+    "HUMAN / PerimeterX": ["perimeterx.net", "px-cdn.net", "px-cloud.net", "/px/"],
     "reCAPTCHA": ["google.com/recaptcha", "gstatic.com/recaptcha"],
     "Cloudflare Turnstile": ["challenges.cloudflare.com/turnstile"],
     "Akamai": ["akamaizoom", "akamaihd.net"],
+    "hCaptcha": ["hcaptcha.com"],
+    "Arkose Labs": ["arkoselabs.com", "funcaptcha.com"],
+    "Imperva": ["/_incapsula_resource"],
 }
+# Cookies and headers each product is known to use. A name ending in "*" is a prefix.
+# These show that a product is in front of the site. They say nothing about its verdict.
+SIGNALS = {
+    "Akamai": {"cookies": ["_abck", "bm_sz", "ak_bmsc", "bm_sv"]},
+    "DataDome": {"cookies": ["datadome"], "headers": ["x-datadome", "x-dd-b"]},
+    "HUMAN / PerimeterX": {"cookies": ["_px2", "_px3", "_pxhd", "_pxvid", "_pxde"]},
+    "Cloudflare Bot Management": {
+        "cookies": ["__cf_bm", "cf_clearance"],
+        "headers": ["cf-mitigated"],
+    },
+    "Imperva": {"cookies": ["visid_incap_*", "incap_ses_*", "nlbi_*", "reese84"]},
+    "Kasada": {"cookies": ["kp_uidz", "kp_uidz-ssn"], "headers": ["x-kpsdk-ct", "x-kpsdk-cd"]},
+    "reCAPTCHA": {"cookies": ["_grecaptcha"]},
+}
+
+
+def _named(name: str, patterns) -> bool:
+    name = name.lower()
+    return any(
+        name.startswith(pattern[:-1]) if pattern.endswith("*") else name == pattern
+        for pattern in patterns
+    )
+
+
+def signals(network) -> dict:
+    """For each product, the cookies and headers seen that it is known to use."""
+    found = {}
+    for record in network:
+        if not isinstance(record, dict):
+            continue
+        cookies = set(record.get("cookies_sent") or []) | set(record.get("cookies_set") or [])
+        for hop in record.get("redirects") or []:
+            cookies |= set(hop.get("cookies_set") or [])
+        headers = set(record.get("request_headers") or {})
+        headers |= set(record.get("response_headers") or {})
+        for vendor, known in SIGNALS.items():
+            seen_cookies = {name for name in cookies if _named(name, known.get("cookies", []))}
+            seen_headers = {name for name in headers if _named(name, known.get("headers", []))}
+            if seen_cookies or seen_headers:
+                entry = found.setdefault(vendor, {"cookies": set(), "headers": set(), "urls": []})
+                entry["cookies"] |= seen_cookies
+                entry["headers"] |= seen_headers
+                entry["urls"].append(record.get("url", ""))
+    return found
 
 
 def load_capture(path: Path):
@@ -96,12 +144,20 @@ def extract_evidence(network, scripts):
         for vendor, tokens in VENDORS.items():
             if any(token in record["url"].lower() for token in tokens):
                 matches.setdefault(vendor, []).append(record["url"])
+    signalled = signals(network)
     reports = []
-    for vendor in sorted(set(matches) | {"Cloudflare Turnstile"} & set(source_urls)):
+    turnstile = {"Cloudflare Turnstile"} & set(source_urls)
+    for vendor in sorted(set(matches) | set(signalled) | turnstile):
         evidence = matches.get(vendor, [])
+        signal = signalled.get(vendor, {"cookies": set(), "headers": set(), "urls": []})
         if evidence:
             urls = evidence
             status = "loaded"
+            confidence = "medium"
+        elif vendor in signalled:
+            # Its cookie or header was seen, but none of its scripts in this capture.
+            urls = signal["urls"]
+            status = "present"
             confidence = "medium"
         else:
             urls = [url for url in source_urls if "challenges.cloudflare.com/turnstile" in url]
@@ -121,6 +177,8 @@ def extract_evidence(network, scripts):
                 "status": status,
                 "confidence": confidence,
                 "evidence": urls,
+                "cookies": sorted(signal["cookies"]),
+                "headers": sorted(signal["headers"]),
                 "native_executed_script_ids": trace_ids,
                 "source_hashes": [script.source_sha256 for script in scripts if script.url in urls],
                 "inferred_block": False,
