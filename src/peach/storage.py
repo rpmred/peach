@@ -4,10 +4,16 @@ import json
 import hashlib
 import os
 import re
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
 from . import SCHEMA_VERSION
+
+
+def scratch(prefix: str) -> tempfile.TemporaryDirectory:
+    """A working directory whose removal cannot fail the work that was done in it."""
+    return tempfile.TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True)
 
 
 class Store:

@@ -7,15 +7,14 @@ import base64
 import json
 import os
 import socket
-import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from .cdp import JSONSocket
+from .cdp import JSONSocket, stop
 from .errors import EngineUnavailable
 from .models import navigation_allowed, new_run_id
-from .storage import Store
+from .storage import Store, scratch
 
 METHODS = frozenset(
     {
@@ -70,7 +69,7 @@ async def run_binary(binary: Path, recipe, target: str):
     store = Store(Path(recipe.output).resolve(), new_run_id())
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise EngineUnavailable(f"Firefox executable required: {binary}")
-    with tempfile.TemporaryDirectory(prefix="peach-firefox-") as profile:
+    with scratch("peach-firefox-") as profile:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -147,15 +146,7 @@ async def run_binary(binary: Path, recipe, target: str):
                     },
                 )
         finally:
-            import signal
-
-            if process.returncode is None:
-                os.killpg(process.pid, signal.SIGTERM)
-                try:
-                    await asyncio.wait_for(process.wait(), 5)
-                except TimeoutError:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    await process.wait()
+            await stop(process)
     store.finish(
         {
             "mode": "client",

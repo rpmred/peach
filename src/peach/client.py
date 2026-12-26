@@ -3,14 +3,13 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import tempfile
 from pathlib import Path
 
 from .cdp import BrowserProcess, wait_discovery
 from .errors import EngineUnavailable
 from .models import load_recipe, new_run_id
 from .network import capture
-from .storage import Store
+from .storage import Store, scratch
 from .thumbnail import Thumbnail
 
 # A first launch can take far longer than any single browser command.
@@ -38,7 +37,7 @@ async def capture_chromium(recipe, target: str, thumbnail=None):
     if binary is None:
         raise EngineUnavailable("Use an installed Chrome executable via browser_executable")
     store = Store(Path(recipe.output).resolve(), new_run_id())
-    with tempfile.TemporaryDirectory(prefix="peach-profile-") as profile:
+    with scratch("peach-profile-") as profile:
         # Port 0: the browser binds a free port itself, so nothing can take it in between.
         process = BrowserProcess(binary, Path(profile), 0, headed=False)
         await process.start()

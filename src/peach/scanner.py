@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import subprocess
-import tempfile
 import urllib.error
 import urllib.robotparser
 import urllib.request
@@ -17,7 +16,7 @@ from . import SCHEMA_VERSION
 from .engine import NativeDocker
 from .errors import ConfigurationError, EngineUnavailable
 from .models import Budget, new_run_id
-from .storage import Store
+from .storage import Store, scratch
 
 FORBIDDEN_COMMANDS = {
     "Runtime.enable",
@@ -79,7 +78,8 @@ def execute(options, image: str, context: str = ""):
     else:
         target = requested
         hostnames = options.allow_hosts
-    with tempfile.TemporaryDirectory(prefix="peach-vv8-job-") as directory:
+    # The container writes here as another user, so some of it may not be removable.
+    with scratch("peach-vv8-job-") as directory:
         root = Path(directory)
         for child in ("engine", "output", "traces", "profile"):
             (root / child).mkdir(mode=0o777)

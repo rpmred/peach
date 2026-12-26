@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -235,18 +236,34 @@ class BrowserProcess:
         return lines[-1][:300] if lines else ""
 
     async def close(self):
-        if self.process and self.process.returncode is None:
-            import signal
-
-            os.killpg(self.process.pid, signal.SIGTERM)
-            try:
-                await asyncio.wait_for(self.process.wait(), 5)
-            except TimeoutError:
-                os.killpg(self.process.pid, signal.SIGKILL)
-                await self.process.wait()
+        if self.process:
+            process, self.process = self.process, None
+            await stop(process)
         if self.log is not None:
             self.log.close()
             self.log = None
+
+
+def _signal_group(pid: int, number: int) -> None:
+    try:
+        os.killpg(pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass  # The group has already gone.
+
+
+async def stop(process) -> None:
+    """Terminate a browser started in its own session, and whatever it left running."""
+    try:
+        if process.returncode is None:
+            _signal_group(process.pid, signal.SIGTERM)
+            await asyncio.wait_for(process.wait(), 5)
+    except TimeoutError:
+        pass
+    finally:
+        # Also on cancellation. Helpers can outlive the browser, and would go on writing
+        # to the profile while it is being removed.
+        _signal_group(process.pid, signal.SIGKILL)
+    await process.wait()
 
 
 def discovery(port: int) -> str:
