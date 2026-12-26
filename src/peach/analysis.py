@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import SCHEMA_VERSION
@@ -359,6 +360,78 @@ def render_report(report):
     )
 
 
+def _requests(root: Path) -> dict:
+    """A capture's requests by 'METHOD url'. The last one wins where a URL repeats."""
+    try:
+        network = json.loads((root / "network.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(network, list):
+        return {}
+    return {
+        f"{record.get('method') or 'GET'} {record.get('url', '')}": record
+        for record in network
+        if isinstance(record, dict)
+    }
+
+
+def _body(record: dict):
+    return (record.get("body") or {}).get("sha256")
+
+
+def _cookies(requests: dict) -> set:
+    names = set()
+    for record in requests.values():
+        names |= set(record.get("cookies_sent") or []) | set(record.get("cookies_set") or [])
+        for hop in record.get("redirects") or []:
+            names |= set(hop.get("cookies_set") or [])
+    return names
+
+
+def _title(root: Path):
+    try:
+        return json.loads((root / "page.json").read_text()).get("title")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def runs(directory: Path):
+    """Every run in a captures directory: what it visited, when, and how it ended."""
+    root = directory.expanduser().resolve()
+    if not root.is_dir():
+        raise AnalysisError(f"No such directory: {root}")
+    listed = []
+    for path in sorted(root.iterdir()):
+        if not path.name.startswith("run-") or path.is_symlink() or not path.is_dir():
+            continue
+        entry = {"run": path.name, "path": str(path), "status": "incomplete"}
+        manifest_path = path / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text())
+                inventory = json.loads((path / "artifacts.json").read_text())
+                engine = manifest.get("engine") or {}
+                sealed = datetime.fromtimestamp(manifest_path.stat().st_mtime, UTC)
+                entry.update(
+                    status=str(manifest.get("status", "unknown")),
+                    mode=manifest.get("mode"),
+                    target=manifest.get("target"),
+                    family=engine.get("family"),
+                    browser_version=engine.get("browser_version"),
+                    started_at=manifest.get("started_at"),
+                    sealed_at=sealed.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                    files=len(inventory),
+                    bytes=sum(item["bytes"] for item in inventory),
+                )
+                if manifest.get("failure"):
+                    entry["failure"] = manifest["failure"].get("message")
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                entry["status"] = "unreadable"
+        listed.append(entry)
+    listed.sort(key=lambda entry: (entry.get("sealed_at") or "", entry["run"]))
+    return {"directory": str(root), "count": len(listed), "runs": listed}
+
+
 def compare(left: Path, right: Path, output: Path | None = None):
     left_root, a = load_capture(left)
     right_root, b = load_capture(right)
@@ -372,12 +445,41 @@ def compare(left: Path, right: Path, output: Path | None = None):
         right_family_name = "firefox"
     else:
         right_family_name = right_engine
+    left_requests, right_requests = _requests(left_root), _requests(right_root)
+    shared = sorted(set(left_requests) & set(right_requests))
+    left_cookies, right_cookies = _cookies(left_requests), _cookies(right_requests)
     result = {
         "schema_version": SCHEMA_VERSION,
         "left_capture": str(left_root),
-        "engine_family_mismatch": left_family_name != right_family_name,
         "right_capture": str(right_root),
         "engine_family_mismatch": left_family_name != right_family_name,
+        "status": {"left": a.get("status"), "right": b.get("status")},
+        "title": {"left": _title(left_root), "right": _title(right_root)},
+        # Requests are matched by method and exact URL.
+        "requests": {
+            "left": len(left_requests),
+            "right": len(right_requests),
+            "only_left": sorted(set(left_requests) - set(right_requests)),
+            "only_right": sorted(set(right_requests) - set(left_requests)),
+            "status_changed": [
+                {
+                    "request": key,
+                    "left": left_requests[key].get("status"),
+                    "right": right_requests[key].get("status"),
+                }
+                for key in shared
+                if left_requests[key].get("status") != right_requests[key].get("status")
+            ],
+            "body_changed": [
+                key
+                for key in shared
+                if _body(left_requests[key]) != _body(right_requests[key])
+            ],
+        },
+        "cookies": {
+            "only_left": sorted(left_cookies - right_cookies),
+            "only_right": sorted(right_cookies - left_cookies),
+        },
         "left_engine": left_family_name,
         "right_engine": right_family_name,
         "note": "Comparing VV8 Chromium and Firefox is not an apples-to-apples baseline"

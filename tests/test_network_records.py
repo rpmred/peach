@@ -269,7 +269,12 @@ def test_a_real_visit_writes_a_complete_har(lab_capture):
         assert all({"name", "value"} == set(item) for item in entry["request"]["headers"])
     timed = next(e for e in log["entries"] if e["request"]["url"].endswith("/beacon?purpose=timed"))
     assert timed["request"]["queryString"] == [{"name": "purpose", "value": "timed"}]
-    assert timed["time"] >= 0 and timed["timings"]["wait"] >= 0
+    # The page never reads this response, so the browser never reports it finished.
+    assert timed["time"] == -1
+    loaded = next(e for e in log["entries"] if e["request"]["url"].endswith("/passive.js"))
+    assert loaded["time"] == script["duration_ms"] >= 0
+    assert all(loaded["timings"][part] >= 0 for part in ("send", "wait", "receive"))
+    assert loaded["response"]["_transferSize"] == script["transferred_bytes"]
     posted = next(e for e in log["entries"] if e["request"]["method"] == "POST")
     assert posted["request"]["postData"]["text"] == "loopback"
     assert posted["request"]["cookies"] == [{"name": "lab_local", "value": "[not stored]"}]

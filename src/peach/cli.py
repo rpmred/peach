@@ -53,6 +53,8 @@ def build_parser():
     diff.add_argument("left", type=Path)
     diff.add_argument("right", type=Path)
     diff.add_argument("--output", type=Path)
+    listing = commands.add_parser("runs", help="List the runs in a captures directory")
+    listing.add_argument("directory", type=Path, nargs="?", default=Path("captures"))
     lab = commands.add_parser("lab", help="Explicitly exposed authorized loopback pages")
     lab.add_argument("--port", type=int, default=8765)
     doctor = commands.add_parser(
@@ -164,6 +166,10 @@ def dispatch(args):
             from .analysis import differential
 
             result = differential(args.left, args.right, args.output)
+        elif args.command == "runs":
+            from .analysis import runs
+
+            result = runs(args.directory)
         elif args.command == "lab":
             if not 0 < args.port < 65536:
                 raise ValueError("Lab port 1..65535")
