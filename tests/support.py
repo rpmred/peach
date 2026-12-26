@@ -11,6 +11,10 @@ PAGE = {
 }
 
 
+class Raw(dict):
+    """A reply sent as given, without wrapping it as a result."""
+
+
 class FakeBrowser:
     """Answers each command with respond(request, emit); None leaves it unanswered."""
 
@@ -39,5 +43,7 @@ class FakeBrowser:
                 result = await self.respond(request, emit)
             else:
                 result = PAGE.get(request["method"], {})
-            if result is not None:
+            if isinstance(result, Raw):
+                await socket.send(json.dumps({"id": request["id"], **result}))
+            elif result is not None:
                 await socket.send(json.dumps({"id": request["id"], "result": result}))

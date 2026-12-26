@@ -99,17 +99,20 @@ class JSONSocket:
             data = json.dumps(packet, separators=(",", ":"))
             if len(data) > 1_048_576:
                 raise CDPError("Protocol request exceeds 1 MiB")
-            async with self.outbound:
-                await self.socket.send(data)
             async with asyncio.timeout(timeout):
+                async with self.outbound:
+                    await self.socket.send(data)
                 result = await future
-            entry["success"] = True
             if not isinstance(result, dict) or "result" not in result:
                 raise CDPError("Malformed browser response")
+            entry["success"] = True
             return result["result"]
         except TimeoutError as error:
             entry["error"] = "timeout"
             raise CDPError(f"Browser command timed out: {method}") from error
+        except (websockets.ConnectionClosed, OSError) as error:
+            entry["error"] = "connection closed"
+            raise CDPError(f"Browser connection closed during {method}") from error
         except CDPError as error:
             entry["error"] = str(error)[:500]
             raise
