@@ -279,6 +279,21 @@ def discovery(port: int) -> str:
     raise CDPError("No browser page target")
 
 
+def version(port: int) -> dict:
+    """What the browser says it is, from its own /json/version. No protocol command."""
+    import urllib.request
+
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2) as response:
+        answer = json.loads(response.read(65_536))
+    names = {
+        "browser_version": "Browser",
+        "user_agent": "User-Agent",
+        "v8_version": "V8-Version",
+        "protocol_version": "Protocol-Version",
+    }
+    return {key: str(answer.get(name, ""))[:400] for key, name in names.items()}
+
+
 def chosen_port(profile: Path) -> int:
     """The port a browser started with port 0 bound, as it wrote it to its profile."""
     lines = (profile / "DevToolsActivePort").read_text().splitlines()

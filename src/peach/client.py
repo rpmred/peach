@@ -4,9 +4,11 @@ import asyncio
 import os
 import shutil
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .cdp import BrowserProcess, wait_discovery
+from . import __version__
+from .cdp import BrowserProcess, version, wait_discovery
 from .errors import CDPError, EngineUnavailable, PeachError
 from .models import load_recipe, new_run_id
 from .network import capture
@@ -31,6 +33,10 @@ def chromium_executable(recipe):
         shutil.which("google-chrome"),
     ]
     return next((Path(item) for item in choices if item and Path(item).is_file()), None)
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def visit_limit(budget) -> float:
@@ -64,6 +70,11 @@ async def _visit(recipe, target, thumbnail, binary, store):
         await process.start()
         try:
             endpoint = await wait_discovery(0, process, STARTUP_SECONDS)
+            try:
+                browser = await asyncio.to_thread(version, process.port)
+            except (OSError, ValueError):
+                browser = {}  # Recorded as unknown; the visit does not depend on it.
+            started_at = utc_now()
             async with deadline(visit_limit(recipe.budget)):
                 result = await capture(
                     endpoint,
@@ -85,6 +96,7 @@ async def _visit(recipe, target, thumbnail, binary, store):
                         "driver": "raw-cdp",
                         "visiblev8": False,
                         "browser_executable": str(binary),
+                        **browser,
                         "system_headless_disclosed": True,
                         "Runtime_evaluation_dwell_boundary_after_collection": True,
                         "webdriver_after_dwell": page.get("webdriver"),
@@ -97,6 +109,7 @@ async def _visit(recipe, target, thumbnail, binary, store):
                         ],
                     },
                 )
+                finished_at = utc_now()
         finally:
             await process.close()
     store.finish(
@@ -104,8 +117,11 @@ async def _visit(recipe, target, thumbnail, binary, store):
             "mode": "client",
             "status": "blocked" if result["blocked"] else "captured",
             "target": target,
-            "engine": {"family": "chromium"},
+            "engine": {"family": "chromium", **browser},
             "result": result,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "peach_version": __version__,
         }
     )
     return {"capture": str(store.directory), "family": "chromium", "result": result}

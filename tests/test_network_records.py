@@ -273,3 +273,24 @@ def test_a_real_visit_writes_a_complete_har(lab_capture):
     posted = next(e for e in log["entries"] if e["request"]["method"] == "POST")
     assert posted["request"]["postData"]["text"] == "loopback"
     assert posted["request"]["cookies"] == [{"name": "lab_local", "value": "[not stored]"}]
+
+
+def test_a_capture_says_which_browser_made_it_and_when(lab_capture):
+    import re
+    from datetime import datetime
+
+    import peach
+
+    manifest = json.loads((lab_capture["capture"] / "manifest.json").read_text())
+    engine = json.loads((lab_capture["capture"] / "engine.json").read_text())
+    assert re.search(r"Chrome/\d+\.", engine["browser_version"])
+    assert engine["user_agent"].startswith("Mozilla/5.0")
+    assert engine["v8_version"] and engine["protocol_version"]
+    assert manifest["engine"]["browser_version"] == engine["browser_version"]
+    assert manifest["peach_version"] == peach.__version__
+    started = datetime.fromisoformat(manifest["started_at"])
+    finished = datetime.fromisoformat(manifest["finished_at"])
+    # The lab visit dwells for one second.
+    assert 1 <= (finished - started).total_seconds() < 60
+    first = min(item["started_at"] for item in lab_capture["records"])
+    assert started <= datetime.fromisoformat(first) <= finished
