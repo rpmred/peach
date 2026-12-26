@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import socket
 import tempfile
 from pathlib import Path
 
@@ -40,13 +39,11 @@ async def capture_chromium(recipe, target: str, thumbnail=None):
         raise EngineUnavailable("Use an installed Chrome executable via browser_executable")
     store = Store(Path(recipe.output).resolve(), new_run_id())
     with tempfile.TemporaryDirectory(prefix="peach-profile-") as profile:
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        process = BrowserProcess(binary, Path(profile), port, headed=False)
+        # Port 0: the browser binds a free port itself, so nothing can take it in between.
+        process = BrowserProcess(binary, Path(profile), 0, headed=False)
         await process.start()
         try:
-            endpoint = await wait_discovery(port, process, STARTUP_SECONDS)
+            endpoint = await wait_discovery(0, process, STARTUP_SECONDS)
             async with asyncio.timeout(
                 recipe.budget.dwell_seconds + max(40, recipe.budget.command_seconds * 4)
             ):

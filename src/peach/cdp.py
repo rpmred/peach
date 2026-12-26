@@ -199,6 +199,8 @@ class BrowserProcess:
             "--no-service-autorun",
             "about:blank",
         ]
+        self.profile = profile
+        self.port = port
         if not headed:
             self.arguments.append("--headless=new")
         if native:
@@ -239,15 +241,24 @@ def discovery(port: int) -> str:
     raise CDPError("No browser page target")
 
 
-async def wait_discovery(port: int, process: BrowserProcess, timeout: float = 10) -> str:
-    import asyncio
+def chosen_port(profile: Path) -> int:
+    """The port a browser started with port 0 bound, as it wrote it to its profile."""
+    lines = (profile / "DevToolsActivePort").read_text().splitlines()
+    if len(lines) < 2:
+        raise ValueError("DevToolsActivePort is not complete yet")
+    return int(lines[0])
 
+
+async def wait_discovery(port: int, process: BrowserProcess, timeout: float = 10) -> str:
+    """Wait for the page socket. Port 0 means the browser chose its own port."""
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if process.process and process.process.returncode:
             raise CDPError("Browser exited before protocol became ready")
         try:
+            if not port:
+                port = process.port = chosen_port(process.profile)
             return await asyncio.to_thread(discovery, port)
         except (OSError, ValueError, TimeoutError, CDPError):
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.1 if port else 0.02)
     raise CDPError("Browser did not expose loopback protocol before readiness deadline")

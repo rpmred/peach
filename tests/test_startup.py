@@ -37,3 +37,35 @@ async def test_slow_browser_start_is_not_held_to_the_command_limit(tmp_path):
         server.server_close()
         thread.join()
     assert result["count"] == 1
+
+
+async def test_the_browser_binds_its_own_port(tmp_path, monkeypatch):
+    from urllib.parse import urlsplit
+
+    from peach import client
+    from peach.cdp import BrowserProcess, chosen_port, wait_discovery
+
+    chrome = chromium_executable(type("Recipe", (), {"browser_executable": ""})())
+    if chrome is None:
+        pytest.skip("An installed Chrome is required")
+    browser = BrowserProcess(chrome, tmp_path, 0)
+    assert "--remote-debugging-port=0" in browser.arguments
+    await browser.start()
+    try:
+        endpoint = urlsplit(await wait_discovery(0, browser, 60))
+    finally:
+        await browser.close()
+    assert endpoint.port == browser.port == chosen_port(tmp_path) != 0
+
+    asked = []
+
+    class Spy(BrowserProcess):
+        def __init__(self, executable, profile, port, **options):
+            asked.append(port)
+            raise RuntimeError("stop here")
+
+    monkeypatch.setattr(client, "BrowserProcess", Spy)
+    recipe = type("Recipe", (), {"browser_executable": str(chrome), "output": str(tmp_path)})()
+    with pytest.raises(RuntimeError):
+        await client.capture_chromium(recipe, "http://127.0.0.1/")
+    assert asked == [0]
