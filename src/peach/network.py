@@ -11,6 +11,7 @@ from . import __version__
 from .cdp import BASELINE, JSONSocket
 from .errors import CDPError
 from .models import Budget, navigation_allowed
+from .replay import METHODS as REPLAY_METHODS
 from .storage import Store
 from .thumbnail import METHODS as THUMBNAIL_METHODS
 
@@ -390,16 +391,56 @@ async def capture(
     *,
     client: bool = False,
     thumbnail=None,
+    replay=None,
 ):
     allowed = BASELINE | METHODS | (frozenset({"Runtime.evaluate"}) if client else frozenset())
     if thumbnail:
         allowed |= THUMBNAIL_METHODS
+    if replay:
+        allowed |= REPLAY_METHODS
     async with JSONSocket(endpoint, allowed, budget.command_seconds) as socket:
         network = Network(budget, hosts, local)
+
+        answers = set()
+
+        async def answer(paused):
+            """Answer one request from the capture being replayed, or refuse it."""
+            request = paused.get("request", {})
+            found = replay.lookup(request.get("method", "GET"), request.get("url", ""))
+            refusal = {"requestId": paused["requestId"], "errorReason": "BlockedByClient"}
+            try:
+                if found is None:
+                    await socket.call("Fetch.failRequest", refusal)
+                    return
+                status, headers, body = found
+                await socket.call(
+                    "Fetch.fulfillRequest",
+                    {
+                        "requestId": paused["requestId"],
+                        "responseCode": status,
+                        "responseHeaders": headers,
+                        "body": base64.b64encode(body).decode(),
+                    },
+                )
+            except CDPError as error:
+                network.warnings.append(
+                    {"replay": request.get("url", "")[:2000], "error": str(error)[:300]}
+                )
+                if not socket.closed:
+                    try:
+                        # Left paused, the request would hold the page up for the whole visit.
+                        await socket.call("Fetch.failRequest", refusal)
+                    except CDPError:
+                        pass
 
         async def handler(message):
             if thumbnail and message.get("method") == "Page.screencastFrame":
                 thumbnail.events.put_nowait(message["params"])
+            elif replay and message.get("method") == "Fetch.requestPaused":
+                # Not awaited here: this runs in the loop that reads the browser's replies.
+                task = asyncio.create_task(answer(message["params"]))
+                answers.add(task)
+                task.add_done_callback(answers.discard)
             else:
                 network.event(message)
 
@@ -413,6 +454,11 @@ async def capture(
                 "maxPostDataSize": min(budget.max_body_bytes, 1_048_576),
             },
         )
+        if replay:
+            replay.begin()
+            # A body goes back to the browser in one request, base64 and all.
+            socket.max_request = max(socket.max_request, budget.max_body_bytes * 4 // 3 + 65_536)
+            await socket.call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
         if thumbnail:
             await thumbnail.attach(socket)
         bodies = {}
@@ -540,9 +586,14 @@ async def capture(
         network.storage(store, bodies, fallback)
         store.json("page.json", page)
         store.json("cdp-commands.json", socket.audit())
-        return {
+        for task in list(answers):
+            task.cancel()
+        result = {
             "network_requests": len(network.requests),
             "blocked": any(item.status in {401, 403, 429} for item in network.requests.values()),
             "body_bytes": network.total,
             "body_capture_warnings": len(network.warnings),
         }
+        if replay:
+            result["replay"] = replay.summary()
+        return result

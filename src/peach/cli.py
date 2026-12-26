@@ -26,6 +26,12 @@ def build_parser():
         action="store_true",
         help="Float a tiny live view of the page while it loads (Chromium only)",
     )
+    client.add_argument(
+        "--replay",
+        type=Path,
+        metavar="CAPTURE",
+        help="Answer every request from this earlier capture instead of the network",
+    )
     scan = commands.add_parser(
         "scan", help="Native VisibleV8 scan in strictly native Linux/amd64 Docker"
     )
@@ -135,7 +141,7 @@ def dispatch(args):
         if args.command == "client":
             from .client import execute_recipe
 
-            result = run(execute_recipe(args.recipe, args.thumbnail))
+            result = run(execute_recipe(args.recipe, args.thumbnail, args.replay))
         elif args.command == "scan":
             from .models import Budget, CaptureOptions
             from .scanner import execute

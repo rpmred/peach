@@ -51,6 +51,7 @@ class JSONSocket:
         self.closed = False
         self.failure = None
         self.ended = asyncio.Event()
+        self.max_request = 1_048_576
 
     async def __aenter__(self):
         try:
@@ -99,8 +100,8 @@ class JSONSocket:
         self.commands.append(entry)
         try:
             data = json.dumps(packet, separators=(",", ":"))
-            if len(data) > 1_048_576:
-                raise CDPError("Protocol request exceeds 1 MiB")
+            if len(data) > self.max_request:
+                raise CDPError(f"Protocol request exceeds {self.max_request} bytes")
             async with asyncio.timeout(timeout):
                 async with self.outbound:
                     await self.socket.send(data)

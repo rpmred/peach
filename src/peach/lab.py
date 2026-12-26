@@ -75,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
         if prefix in FIXTURE_ROUTES:
             filename, content_type = FIXTURE_ROUTES[prefix]
             body = (FIXTURE_DIR / filename).read_bytes()
+        elif prefix == "/robots.txt":
+            body = b"User-agent: *\nDisallow: /private\n"
+            content_type = "text/plain"
         elif prefix in {"/beacon", "/api"}:
             body = b'{"loopback": true}'
             content_type = "application/json"

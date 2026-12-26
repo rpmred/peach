@@ -112,6 +112,8 @@ class ClientRecipe:
     screenshot: bool = True
     output: str = "captures"
     budget: Budget = field(default_factory=Budget)
+    # Read each target's robots.txt first, and do not visit what it disallows.
+    robots: bool = False
 
 
 def load_recipe(path: Path) -> ClientRecipe:
@@ -134,7 +136,7 @@ def load_recipe(path: Path) -> ClientRecipe:
     for name in ("target", "browser_executable", "output"):
         if name in data and not isinstance(data[name], str):
             raise ConfigurationError(f"{name} must be a string")
-    for name in ("authorized", "allow_local", "screenshot"):
+    for name in ("authorized", "allow_local", "screenshot", "robots"):
         if not isinstance(data.get(name, False), bool):
             raise ConfigurationError(f"{name} must be a boolean")
     allowed_types = isinstance(data.get("visits", []), list) and all(

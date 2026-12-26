@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .cdp import BrowserProcess, version, wait_discovery
-from .errors import CDPError, EngineUnavailable, PeachError
+from .errors import CDPError, ConfigurationError, EngineUnavailable, PeachError
 from .models import load_recipe, new_run_id
 from .network import capture
 from .storage import Store, scratch
@@ -54,16 +54,16 @@ async def deadline(seconds: float):
         raise CDPError(f"Visit exceeded its overall limit of {seconds:g} seconds") from error
 
 
-async def capture_chromium(recipe, target: str, thumbnail=None):
+async def capture_chromium(recipe, target: str, thumbnail=None, replay=None, robots=None):
     binary = chromium_executable(recipe)
     if binary is None:
         raise EngineUnavailable("Use an installed Chrome executable via browser_executable")
     store = Store(Path(recipe.output).resolve(), new_run_id())
     with store.failing_as({"mode": "client", "target": target, "engine": {"family": "chromium"}}):
-        return await _visit(recipe, target, thumbnail, binary, store)
+        return await _visit(recipe, target, thumbnail, binary, store, replay, robots)
 
 
-async def _visit(recipe, target, thumbnail, binary, store):
+async def _visit(recipe, target, thumbnail, binary, store, replay=None, robots=None):
     with scratch("peach-profile-") as profile:
         # Port 0: the browser binds a free port itself, so nothing can take it in between.
         process = BrowserProcess(binary, Path(profile), 0, headed=False)
@@ -86,6 +86,7 @@ async def _visit(recipe, target, thumbnail, binary, store):
                     recipe.screenshot,
                     client=True,
                     thumbnail=thumbnail,
+                    replay=replay,
                 )
                 page = __import__("json").loads((store.directory / "page.json").read_text())
                 store.json("window.json", page)
@@ -122,15 +123,25 @@ async def _visit(recipe, target, thumbnail, binary, store):
             "started_at": started_at,
             "finished_at": finished_at,
             "peach_version": __version__,
+            # Present only when they apply: a replayed visit asked the site nothing.
+            **({"replayed_from": replay.source()} if replay else {}),
+            **({"robots": robots} if robots else {}),
         }
     )
     return {"capture": str(store.directory), "family": "chromium", "result": result}
 
 
-async def _attempt(visit, target: str, family: str) -> dict:
+async def _attempt(visit, target: str, family: str, robots: bool = False) -> dict:
     """One visit. Its failure is its own result and does not stop the visits after it."""
     try:
-        return {"target": target, **await visit(target)}
+        policy = None
+        if robots:
+            from .scanner import check_robots
+
+            policy = await asyncio.to_thread(check_robots, target)
+            if not policy["allowed"]:
+                raise ConfigurationError(f"robots.txt disallows this target: {policy['url']}")
+        return {"target": target, **await visit(target, policy)}
     except (PeachError, OSError) as failure:
         record = {
             "target": target,
@@ -143,10 +154,19 @@ async def _attempt(visit, target: str, family: str) -> dict:
         return record
 
 
-async def execute_recipe(path: Path, thumbnail: bool = False):
+async def execute_recipe(path: Path, thumbnail: bool = False, replay: Path | None = None):
     recipe = load_recipe(path)
     targets = recipe.visits or [recipe.target]
     shown = None
+    source = None
+    if replay is not None:
+        if recipe.engine_family == "firefox":
+            raise EngineUnavailable("--replay works with Chromium only")
+        from .replay import Replay
+
+        source = Replay(replay)
+    # A replayed visit asks the site nothing, so there is no policy to consult.
+    robots = recipe.robots and source is None
     if recipe.engine_family == "firefox":
         if thumbnail:
             raise EngineUnavailable("--thumbnail works with Chromium only")
@@ -158,24 +178,26 @@ async def execute_recipe(path: Path, thumbnail: bool = False):
 
         binary = Path(recipe.browser_executable).resolve()
 
-        async def firefox(target):
+        async def firefox(target, policy):
             return {"capture": await capture_binary(binary, recipe, target), "family": "firefox"}
 
-        outputs = [await _attempt(firefox, target, "firefox") for target in targets]
+        outputs = [await _attempt(firefox, target, "firefox", robots) for target in targets]
     elif thumbnail:
         async with Thumbnail() as window:
 
-            async def watched(target):
-                return await capture_chromium(recipe, target, window)
+            async def watched(target, policy):
+                return await capture_chromium(recipe, target, window, source, policy)
 
-            outputs = [await _attempt(watched, target, "chromium") for target in targets]
+            outputs = [
+                await _attempt(watched, target, "chromium", robots) for target in targets
+            ]
         shown = window.shown
     else:
 
-        async def chromium(target):
-            return await capture_chromium(recipe, target)
+        async def chromium(target, policy):
+            return await capture_chromium(recipe, target, None, source, policy)
 
-        outputs = [await _attempt(chromium, target, "chromium") for target in targets]
+        outputs = [await _attempt(chromium, target, "chromium", robots) for target in targets]
     failed = sum(1 for item in outputs if "failure" in item)
     result = {
         "captures": outputs,
