@@ -80,7 +80,7 @@ Serve the synthetic lab deliberately:
 .venv/bin/peach analyze captures/<run-id> --output reports/lab
 ```
 
-Add `--thumbnail` to `peach client` to float a tiny always-on-top view of the page while it loads. It relays Chrome's own `Page.startScreencast` frames, and those commands are listed in `cdp-commands.json`. Closing the window does not stop the capture. It works with Chromium recipes only, not Firefox or `scan`, and needs a Python with `tkinter`, which the released build includes.
+Add `--thumbnail` to `peach client` to float a tiny always-on-top view of the page while it loads. It relays Chrome's own `Page.startScreencast` frames, and those commands are listed in `cdp-commands.json`. The overlay has no title bar from the desktop: it is drawn in the icon's colours and has three buttons of its own, to close it, to collapse it to its strip, and to pause the picture. Drag it by the strip. On macOS the buttons are on the left and the corners are rounded; on Linux the buttons are on the right and the frame is square. Closing, collapsing or pausing it does not stop the capture. It works with Chromium recipes only, not Firefox or `scan`, and needs a Python with `tkinter`, which the released build includes.
 
 ### In-band hook / clean-realm lab (Hyperion-style A/B control)
 
