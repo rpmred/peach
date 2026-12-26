@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from .cdp import BrowserProcess, wait_discovery
-from .errors import EngineUnavailable, PeachError
+from .errors import CDPError, EngineUnavailable, PeachError
 from .models import load_recipe, new_run_id
 from .network import capture
 from .storage import Store, scratch
@@ -32,6 +33,21 @@ def chromium_executable(recipe):
     return next((Path(item) for item in choices if item and Path(item).is_file()), None)
 
 
+def visit_limit(budget) -> float:
+    """Seconds one visit may take once its browser is ready."""
+    return budget.dwell_seconds + max(40, budget.command_seconds * 4)
+
+
+@asynccontextmanager
+async def deadline(seconds: float):
+    """asyncio.timeout that says what ran out; a bare TimeoutError has no message."""
+    try:
+        async with asyncio.timeout(seconds):
+            yield
+    except TimeoutError as error:
+        raise CDPError(f"Visit exceeded its overall limit of {seconds:g} seconds") from error
+
+
 async def capture_chromium(recipe, target: str, thumbnail=None):
     binary = chromium_executable(recipe)
     if binary is None:
@@ -48,9 +64,7 @@ async def _visit(recipe, target, thumbnail, binary, store):
         await process.start()
         try:
             endpoint = await wait_discovery(0, process, STARTUP_SECONDS)
-            async with asyncio.timeout(
-                recipe.budget.dwell_seconds + max(40, recipe.budget.command_seconds * 4)
-            ):
+            async with deadline(visit_limit(recipe.budget)):
                 result = await capture(
                     endpoint,
                     target,

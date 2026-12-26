@@ -117,8 +117,13 @@ class ClientRecipe:
 def load_recipe(path: Path) -> ClientRecipe:
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 1_048_576:
         raise ConfigurationError("Recipe requires a nonempty file below 1 MiB")
-    text = path.read_text(encoding="utf-8")
-    data = json.loads(text) if path.suffix.lower() == ".json" else yaml.safe_load(text)
+    kind = "JSON" if path.suffix.lower() == ".json" else "YAML"
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text) if kind == "JSON" else yaml.safe_load(text)
+    except (ValueError, yaml.YAMLError) as error:
+        detail = " ".join(str(error).split())[:300]
+        raise ConfigurationError(f"Recipe is not valid {kind}: {detail}") from error
     expected = set(ClientRecipe.__dataclass_fields__)
     if (
         not isinstance(data, dict)
@@ -150,10 +155,13 @@ def load_recipe(path: Path) -> ClientRecipe:
     if "budget" in data and not isinstance(data["budget"], dict):
         raise ConfigurationError("budget must be an object")
     fields = dict(data)
+    unknown = sorted(set(map(str, fields.get("budget", {}))) - set(Budget.__dataclass_fields__))
+    if unknown:
+        raise ConfigurationError(f"Unknown budget field: {', '.join(unknown)}")
     budget = Budget(**fields.get("budget", {}))
     fields["budget"] = budget
 
-    if data.get("engine_family", "chromium") not in {"chromium", "firefox"}:
+    if data.get("engine_family", "chromium") not in ("chromium", "firefox"):
         raise ConfigurationError("Chromium or Firefox only")
     if not data.get("authorized"):
         raise ConfigurationError("Set authorized: true only for explicitly authorized targets")
