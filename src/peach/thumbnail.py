@@ -14,6 +14,7 @@ import asyncio
 import base64
 import importlib.util
 import math
+import os
 import struct
 import sys
 
@@ -392,10 +393,20 @@ def window():
     root, overlay = open_window()
     frames = queue.Queue()
 
+    def exactly(count):
+        # From the descriptor, not sys.stdin: a thread waiting inside that buffer holds
+        # its lock, and Python aborts on exit when it cannot take the lock back.
+        data = b""
+        while len(data) < count and (more := os.read(0, count - len(data))):
+            data += more
+        return data if len(data) == count else None
+
     def read():
-        stream = sys.stdin.buffer
-        while len(header := stream.read(4)) == 4:
-            frames.put(stream.read(struct.unpack(">I", header)[0]))
+        while (header := exactly(4)) is not None:
+            data = exactly(struct.unpack(">I", header)[0])
+            if data is None:
+                break
+            frames.put(data)
         frames.put(None)
 
     def paint():

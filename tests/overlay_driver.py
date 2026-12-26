@@ -7,6 +7,7 @@ because sending real ones needs a permission that a test run does not have.
 import json
 import struct
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -106,6 +107,22 @@ def main():
     pointer("<ButtonRelease-1>", *grip)
     root.update()
     seen["dragged"] = {"from": start, "to": (root.winfo_x(), root.winfo_y())}
+
+    if seen["system"] != "aqua":
+        # Nothing keeps an undecorated X11 window on top, so it has to do that itself:
+        # cover it, and see whether it comes back out from underneath.
+        states = []
+        root.bind("<Visibility>", lambda event: states.append(str(event.state)))
+        cover = overlay.tkinter.Toplevel(root)
+        cover.overrideredirect(True)
+        cover.geometry(f"{overlay.width}x{overlay.height}+{root.winfo_x()}+{root.winfo_y()}")
+        waited = time.monotonic() + 3
+        while time.monotonic() < waited and states[-1:] != ["VisibilityUnobscured"]:
+            root.update()
+            time.sleep(0.05)
+        seen["covered_then_back_on_top"] = states[:1] != states[-1:] == ["VisibilityUnobscured"]
+        cover.destroy()
+        root.update()
 
     click("close")
     try:

@@ -24,7 +24,10 @@ def seen():
 
 def test_the_desktop_gives_it_no_title_bar_and_it_stays_on_top(seen):
     assert seen["undecorated"] is True
-    assert seen["topmost"] is True
+    if seen["system"] == "aqua":
+        assert seen["topmost"] is True
+    else:
+        assert seen["covered_then_back_on_top"] is True
 
 
 def test_buttons_sit_where_each_desktop_keeps_them(seen):
@@ -74,3 +77,43 @@ def test_it_can_be_dragged_by_its_strip(seen):
 def test_close_closes_it_and_reports_the_frames_it_painted(seen):
     assert seen["closed"] is True
     assert seen["shown_at_close"] == 3
+
+
+def test_closing_it_while_the_capture_still_holds_its_pipe_is_a_clean_exit():
+    """Its close button is pressed mid-capture, with the frame pipe still open and idle."""
+    if importlib.util.find_spec("_tkinter") is None:
+        pytest.skip("This Python has no tkinter")
+    program = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(Path(__file__).parents[1] / 'src')!r})\n"
+        "from peach import thumbnail\n"
+        "open_window = thumbnail.open_window\n"
+        "def opened():\n"
+        "    root, overlay = open_window()\n"
+        "    root.after(400, lambda: overlay.press('close'))\n"
+        "    return root, overlay\n"
+        "thumbnail.open_window = opened\n"
+        "thumbnail.window()\n"
+    )
+    window = subprocess.Popen(
+        [sys.executable, "-c", program],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        ready = window.stdout.readline()
+        if ready != b"ready\n":
+            window.kill()
+            errors = window.stderr.read().decode()
+            if "display" in errors:
+                pytest.skip("No display")
+            raise AssertionError(errors)
+        shown = window.stdout.readline()
+        status = window.wait(timeout=30)
+        errors = window.stderr.read().decode()
+    finally:
+        if window.poll() is None:
+            window.kill()
+        window.stdin.close()
+    assert (status, shown, errors) == (0, b"0\n", "")
