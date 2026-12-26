@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
@@ -12,6 +13,8 @@ from .storage import Store
 from .thumbnail import METHODS as THUMBNAIL_METHODS
 
 METHODS = frozenset({"Page.getResourceTree", "Page.getResourceContent"})
+# Bodies read from the browser at once.
+BODY_READS = 8
 
 
 class ParsedDocument(HTMLParser):
@@ -64,7 +67,7 @@ class Network:
         self.hosts = hosts
         self.local = local
         self.requests = {}
-        self.finished = set()
+        self.on_finished = None
         self.total = 0
         self.warnings = []
 
@@ -117,10 +120,10 @@ class Network:
             self.response_meta(identity, params.get("response", {}))
         elif kind == "Network.loadingFailed" and identity in self.requests:
             self.requests[identity].error = params.get("errorText", "")[:300]
-        elif kind == "Network.loadingFinished":
-            self.finished.add(identity)
+        elif kind == "Network.loadingFinished" and self.on_finished:
+            self.on_finished(identity)
 
-    def storage(self, store, bodies):
+    def storage(self, store, bodies, fallback):
         result = []
         for record in self.requests.values():
             if isinstance(record.request_body, dict) and isinstance(
@@ -129,9 +132,10 @@ class Network:
                 record.request_body = store.body(
                     record.request_body["content"].encode("utf-8"), "application/json"
                 )
-            if record.url in bodies:
-                record.body = store.body(bodies[record.url], record.mime_type)
-            elif record.resource_type == "Script" and record.url not in bodies:
+            content = bodies.get(record.request_id, fallback.get(record.url))
+            if content is not None:
+                record.body = store.body(content, record.mime_type)
+            elif record.resource_type == "Script":
                 record.body_error = "script body not available from this browser baseline"
             result.append(asdict(record))
         store.json("network.json", result)
@@ -217,22 +221,18 @@ async def capture(
         )
         if thumbnail:
             await thumbnail.attach(socket)
-        navigation = await socket.call("Page.navigate", {"url": target})
-        if navigation.get("errorText"):
-            raise CDPError(navigation["errorText"])
-        await socket.dwell(budget.dwell_seconds)
         bodies = {}
-        # Later requests may finish while this awaits; keep to those done within the dwell.
-        for identity in list(network.finished):
-            record = network.requests.get(identity)
-            if record is None or record.resource_type == "Document":
-                continue
+        reads = {}
+        slots = asyncio.Semaphore(BODY_READS)
+
+        async def read_body(identity):
             try:
-                result = await socket.call(
-                    "Network.getResponseBody",
-                    {"requestId": identity},
-                    timeout=min(2, budget.command_seconds),
-                )
+                async with slots:
+                    result = await socket.call(
+                        "Network.getResponseBody",
+                        {"requestId": identity},
+                        timeout=min(2, budget.command_seconds),
+                    )
                 text = result.get("body", "")
                 data = (
                     base64.b64decode(text, validate=True)
@@ -244,12 +244,34 @@ async def capture(
                     or network.total + len(data) > budget.max_total_bytes
                 ):
                     raise CDPError("Response body cap exceeded")
-                bodies[record.url] = data
+                bodies[identity] = data
                 network.total += len(data)
             except (CDPError, ValueError) as error:
                 network.warnings.append(
                     {"request_id": identity, "body_error": type(error).__name__}
                 )
+
+        def finished(identity):
+            # Read each body as its request finishes: the dwell is otherwise idle, and the
+            # browser may drop a body from its buffer before the dwell is over.
+            record = network.requests.get(identity)
+            if record and record.resource_type != "Document" and identity not in reads:
+                reads[identity] = asyncio.create_task(read_body(identity))
+
+        network.on_finished = finished
+        try:
+            navigation = await socket.call("Page.navigate", {"url": target})
+            if navigation.get("errorText"):
+                raise CDPError(navigation["errorText"])
+            await socket.dwell(budget.dwell_seconds)
+            # A request that finishes from here on is recorded, without its body.
+            network.on_finished = None
+            await asyncio.gather(*reads.values())
+        finally:
+            for read in reads.values():
+                read.cancel()
+        held = {network.requests[identity].url for identity in bodies}
+        fallback = {}
         tree = await socket.call("Page.getResourceTree")
         frames = []
 
@@ -261,7 +283,7 @@ async def capture(
         frame_tree(tree["frameTree"])
         for frame in frames:
             for resource in frame.get("resources", []):
-                if resource["url"] in bodies:
+                if resource["url"] in held or resource["url"] in fallback:
                     continue
                 if (
                     resource.get("contentSize", 0) > budget.max_body_bytes
@@ -286,7 +308,7 @@ async def capture(
                         or network.total + len(content) > budget.max_total_bytes
                     ):
                         raise CDPError("Script resource body exceeds limit")
-                    bodies[resource["url"]] = content
+                    fallback[resource["url"]] = content
                     network.total += len(content)
                 except (CDPError, ValueError) as error:
                     network.warnings.append(
@@ -321,7 +343,7 @@ async def capture(
                 network.warnings.append(
                     {"artifact": "page.png", "screenshot_error": type(error).__name__}
                 )
-        network.storage(store, bodies)
+        network.storage(store, bodies, fallback)
         store.json("page.json", page)
         store.json("cdp-commands.json", socket.audit())
         return {
