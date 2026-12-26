@@ -42,22 +42,47 @@ def load_capture(path: Path):
         raise AnalysisError(
             f"This run failed and holds no capture: {reason.get('type')}: {reason.get('message')}"
         )
-    entries = json.loads((root / "artifacts.json").read_text())
+    try:
+        entries = json.loads((root / "artifacts.json").read_text())
+    except (OSError, ValueError) as error:
+        raise AnalysisError("The artifact inventory is missing or unreadable") from error
     if not isinstance(entries, list):
         raise AnalysisError("Artifacts inventory must be an array")
+    listed = set()
     for entry in entries:
-        if set(entry) != {"path", "bytes", "sha256"}:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) != {"path", "bytes", "sha256"}
+            or not isinstance(entry["path"], str)
+            or not isinstance(entry["sha256"], str)
+            or not isinstance(entry["bytes"], int)
+        ):
             raise AnalysisError("Bad capture inventory")
         relative = entry["path"]
         path_obj = Path(relative)
-        if path_obj.is_absolute() or ".." in path_obj.parts:
-            raise AnalysisError("Artifact escapes capture directory")
-        artifact = (root / relative).resolve()
-        if artifact.is_symlink() or not artifact.is_file():
-            raise AnalysisError("Artifact symlink/missing")
+        if path_obj.is_absolute() or ".." in path_obj.parts or relative in listed:
+            raise AnalysisError("Artifact escapes capture directory or is listed twice")
+        listed.add(relative)
+        artifact = root / relative
+        # Looked at as listed, each directory on the way included: a resolved path never
+        # looks like a symlink.
+        directories = artifact.parents[: len(path_obj.parts) - 1]
+        if any(part.is_symlink() for part in (artifact, *directories)):
+            raise AnalysisError(f"Artifact is reached through a symlink: {relative}")
+        if not artifact.is_file():
+            raise AnalysisError(f"Artifact missing: {relative}")
         data = artifact.read_bytes()
         if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
             raise AnalysisError(f"Integrity failure: {relative}")
+    if "manifest.json" not in listed:
+        raise AnalysisError("The inventory does not cover manifest.json")
+    for found in root.rglob("*"):
+        if found.is_dir() and not found.is_symlink():
+            continue
+        relative = found.relative_to(root).as_posix()
+        # Finder leaves .DS_Store in any folder it has shown; nothing reads it.
+        if relative not in listed and relative != "artifacts.json" and found.name != ".DS_Store":
+            raise AnalysisError(f"File is not in the sealed inventory: {relative}")
     return root, manifest
 
 
