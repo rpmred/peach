@@ -1,8 +1,10 @@
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -42,8 +44,8 @@ def test_stopping_peach_stops_its_browser_and_removes_the_profile(tmp_path, numb
             }
         )
     )
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
+    # Not under tmp_path: Chrome on Linux does not start when TMPDIR is that long a path.
+    scratch = Path(tempfile.mkdtemp(prefix="peach-"))
     peach = subprocess.Popen(
         [sys.executable, "-m", "peach.cli", "client", str(recipe)],
         env={**os.environ, "PYTHONPATH": SOURCE, "TMPDIR": str(scratch)},
@@ -54,7 +56,8 @@ def test_stopping_peach_stops_its_browser_and_removes_the_profile(tmp_path, numb
     try:
         deadline = time.monotonic() + 60
         while not list(scratch.glob("peach-profile-*/DevToolsActivePort")):
-            assert time.monotonic() < deadline and peach.poll() is None, "browser did not start"
+            assert peach.poll() is None, f"peach exited: {peach.stderr.read()[-600:]}"
+            assert time.monotonic() < deadline, "browser did not start"
             time.sleep(0.05)
         time.sleep(1)  # Into the dwell.
         assert processes_using(scratch)
@@ -72,6 +75,7 @@ def test_stopping_peach_stops_its_browser_and_removes_the_profile(tmp_path, numb
         if peach.poll() is None:
             peach.kill()
         subprocess.run(["pkill", "-9", "-f", str(scratch)], check=False)
+        shutil.rmtree(scratch, ignore_errors=True)
         server.shutdown()
         server.server_close()
         thread.join()
