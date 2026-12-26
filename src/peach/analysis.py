@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+from collections import Counter
 from pathlib import Path
 
 from . import SCHEMA_VERSION
@@ -156,7 +157,25 @@ def analyze(path: Path, output: Path | None = None):
     sensor = sensor_summary(beacons)
     isolate_ids = sorted({script.isolate_id for script in traces if script.isolate_id})
     origin_values = sorted({script.origin for script in traces if script.origin})
-    host_ops = [op for script in traces for op in script.operations]
+    # One pass over the operations. Repeated operations share one tuple of fields, so
+    # what a tuple mentions is worked out once and remembered by the tuple's identity.
+    by_origin = Counter()
+    mentions = {}
+    to_data_url = hardware_concurrency = 0
+    for script in traces:
+        for op in script.operations:
+            by_origin[op.origin] += 1
+            found = mentions.get(id(op.fields))
+            if found is None:
+                found = mentions[id(op.fields)] = (
+                    any("toDataURL" in part for part in op.fields),
+                    any("hardwareConcurrency" in part for part in op.fields),
+                )
+            to_data_url += found[0]
+            hardware_concurrency += found[1]
+    urls = {}
+    for script in traces:
+        urls.setdefault((script.trace_file, script.isolate_id, script.script_id), script.url)
     blocked = any(record.get("status") in {401, 403, 429} for record in network)
     report = {
         "schema_version": SCHEMA_VERSION,
@@ -169,20 +188,11 @@ def analyze(path: Path, output: Path | None = None):
         "native_trace_records": len(traces),
         "isolate_ids": isolate_ids,
         "origin_values": origin_values,
-        "host_operation_count": len(host_ops),
-        "host_operations_by_origin": {
-            origin: sum(1 for op in host_ops if op.get("origin") == origin)
-            for origin in sorted({op.get("origin", "unknown") for op in host_ops})
-        },
+        "host_operation_count": sum(by_origin.values()),
+        "host_operations_by_origin": {origin: by_origin[origin] for origin in sorted(by_origin)},
         "fingerprint_operations_observed": {
-            "to_data_url": sum(
-                1 for op in host_ops if any("toDataURL" in field for field in op.get("fields", []))
-            ),
-            "worker_hardware_concurrency": sum(
-                1
-                for op in host_ops
-                if any("hardwareConcurrency" in field for field in op.get("fields", []))
-            ),
+            "to_data_url": to_data_url,
+            "worker_hardware_concurrency": hardware_concurrency,
         },
         "beacons": beacons,
         "sensor": sensor,
@@ -192,15 +202,8 @@ def analyze(path: Path, output: Path | None = None):
                 "url": script.url,
                 "parent_id": script.parent_id,
                 "parent_chain": script.parent_chain,
-                "loader_url": next(
-                    (
-                        parent.url
-                        for parent in traces
-                        if parent.script_id == script.parent_chain[0]
-                        and parent.isolate_id == script.isolate_id
-                        and parent.trace_file == script.trace_file
-                    ),
-                    "",
+                "loader_url": urls.get(
+                    (script.trace_file, script.isolate_id, script.parent_chain[0]), ""
                 ),
                 "source_sha256": script.source_sha256,
                 "source_complete": script.source_complete,
