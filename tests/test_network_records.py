@@ -28,7 +28,7 @@ def test_headers_are_recorded_and_cookie_values_are_not():
     network = events(
         (
             "requestWillBeSentExtraInfo",
-            {"requestId": "1", "headers": {"Cookie": "sid=SECRET1; _abck=SECRET2", "Host": "site.test"}},
+            {"requestId": "1", "headers": {"Cookie": "sid=SECRET1; _abck=SECRET2", "Host": "h"}},
         ),
         sent(),
         (
@@ -49,7 +49,7 @@ def test_headers_are_recorded_and_cookie_values_are_not():
         ),
     )
     record = network.requests["1"]
-    assert record.request_headers == {"user-agent": "UA", "host": "site.test"}
+    assert record.request_headers == {"user-agent": "UA", "host": "h"}
     assert record.cookies_sent == ["_abck", "sid"]
     assert record.response_headers == {
         "server": "nginx",
@@ -179,3 +179,43 @@ def test_headers_that_arrive_after_the_redirect_still_go_to_the_right_hop():
     assert record.redirects[0]["location"] == "http://site.test/next"
     assert record.cookies_set == ["second"]
     assert "location" not in record.response_headers
+
+
+def test_the_initiator_is_the_innermost_frame_or_the_one_that_scheduled_it():
+    frame = {"url": "http://site.test/a.js", "lineNumber": 4}
+    direct = {"type": "script", "stack": {"callFrames": [frame]}}
+    parser = {"type": "parser", "url": "http://site.test/", "lineNumber": 9}
+    scheduled = {
+        "type": "script",
+        "stack": {
+            "callFrames": [],
+            "parent": {"callFrames": [{"url": "http://site.test/b.js", "lineNumber": 0}]},
+        },
+    }
+    network = events(
+        sent("1", initiator={"type": "other"}),
+        sent("2", "http://site.test/x", "Fetch", initiator=direct),
+        sent("3", "http://site.test/y", "Fetch", initiator=scheduled),
+        sent("4", "http://site.test/z", "Script", initiator=parser),
+    )
+    assert [network.requests[identity].initiator for identity in "1234"] == [
+        {"type": "other", "url": "", "line": None},
+        {"type": "script", "url": "http://site.test/a.js", "line": 5},
+        {"type": "script", "url": "http://site.test/b.js", "line": 1},
+        {"type": "parser", "url": "http://site.test/", "line": 10},
+    ]
+
+
+def test_a_real_visit_names_the_script_behind_each_request(lab_capture):
+    origin = lab_capture["origin"]
+    assert record_for(lab_capture, "/collectors/passive.js")["initiator"] == {
+        "type": "parser",
+        "url": f"{origin}/",
+        "line": 2,
+    }
+    # lab/passive.js line 6: setTimeout(() => fetch('/api', ...))
+    assert record_for(lab_capture, "/api")["initiator"] == {
+        "type": "script",
+        "url": f"{origin}/collectors/passive.js",
+        "line": 6,
+    }

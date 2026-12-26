@@ -66,6 +66,9 @@ class NetworkRecord:
     cookies_set: list = field(default_factory=list)
     # Each hop that answered with a redirect, in order, before the URL above.
     redirects: list = field(default_factory=list)
+    # What caused the request, as the browser reports it: the parser at a place in the
+    # page, or a script and the line it was running.
+    initiator: dict = field(default_factory=dict)
 
 
 class Network:
@@ -117,6 +120,7 @@ class Network:
                 self.requests[identity] = NetworkRecord(
                     identity, url, params.get("type", ""), request.get("method", "")
                 )
+                self.requests[identity].initiator = _initiator(params.get("initiator"))
             record = self.requests[identity]
             record.url = url
             if redirect:
@@ -221,6 +225,28 @@ class Network:
                 }
             },
         )
+
+
+def _initiator(initiator) -> dict:
+    if not isinstance(initiator, dict):
+        return {}
+    url, line = initiator.get("url"), initiator.get("lineNumber")
+    stack = initiator.get("stack")
+    # For a script the place is the innermost frame; a timer or promise callback has no
+    # frames of its own, and the frames that scheduled it are under "parent".
+    for _ in range(20):
+        if url or not isinstance(stack, dict):
+            break
+        frames = stack.get("callFrames") or []
+        if frames and isinstance(frames[0], dict):
+            url, line = frames[0].get("url"), frames[0].get("lineNumber")
+        stack = stack.get("parent")
+    return {
+        "type": str(initiator.get("type", ""))[:40],
+        "url": str(url or "")[:4000],
+        # The browser counts lines from 0; this is the line as an editor shows it.
+        "line": line + 1 if isinstance(line, int) else None,
+    }
 
 
 SECRET_HEADERS = {"authorization", "proxy-authorization"}
