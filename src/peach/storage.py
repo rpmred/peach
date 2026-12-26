@@ -33,8 +33,10 @@ class Store:
         self.directory = parent.expanduser().resolve() / run_id
         self.directory.mkdir(parents=True, mode=0o700)
         self.serial = 0
+        # What bytes() wrote, hashed as it went, so sealing does not read it all back.
+        self.written: dict[str, tuple[str, int]] = {}
 
-    def bytes(self, relative: str, value: bytes) -> Path:
+    def bytes(self, relative: str, value: bytes, digest: str = "") -> Path:
         if not relative or Path(relative).is_absolute() or ".." in Path(relative).parts:
             raise ValueError("Artifact path escapes run directory")
         target = self.directory / relative
@@ -42,6 +44,8 @@ class Store:
         descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(descriptor, "wb") as file:
             file.write(value)
+        digest = digest or hashlib.sha256(value).hexdigest()
+        self.written[Path(relative).as_posix()] = (digest, len(value))
         return target
 
     def json(self, relative: str, value) -> Path:
@@ -63,7 +67,7 @@ class Store:
             else "bin"
         )
         relative = f"bodies/{self.serial:04}-{digest[:16]}.{extension}"
-        self.bytes(relative, content)
+        self.bytes(relative, content, digest)
         return {"path": relative, "sha256": digest, "bytes": len(content)}
 
     def fail(self, manifest: dict, failure: BaseException) -> None:
@@ -94,12 +98,10 @@ class Store:
         files = []
         for path in sorted(self.directory.rglob("*")):
             if not path.is_symlink() and path.is_file() and path.name != "artifacts.json":
-                content = path.read_bytes()
-                files.append(
-                    {
-                        "path": path.relative_to(self.directory).as_posix(),
-                        "sha256": hashlib.sha256(content).hexdigest(),
-                        "bytes": len(content),
-                    }
-                )
+                relative = path.relative_to(self.directory).as_posix()
+                known = self.written.get(relative)
+                # A file put here some other way, or changed in size since, is read.
+                if known is None or known[1] != path.stat().st_size:
+                    known = file_digest(path)
+                files.append({"path": relative, "sha256": known[0], "bytes": known[1]})
         self.json("artifacts.json", files)

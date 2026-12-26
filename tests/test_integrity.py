@@ -75,3 +75,29 @@ def test_a_missing_inventory_is_an_analysis_error(capture):
 def test_finder_metadata_is_not_tampering(capture):
     (capture / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
     assert load_capture(capture)[1]["status"] == "captured"
+
+
+def test_sealing_inventories_files_however_they_got_there(tmp_path):
+    import hashlib
+
+    store = Store(tmp_path, new_run_id())
+    store.bytes("bodies/a.bin", b"written through the store")
+    (store.directory / "traces").mkdir()
+    (store.directory / "traces" / "direct.log").write_bytes(b"written beside it")
+    store.finish({"mode": "scan", "status": "captured"})
+    inventory = {
+        item["path"]: item for item in json.loads((store.directory / "artifacts.json").read_text())
+    }
+    assert set(inventory) == {"bodies/a.bin", "traces/direct.log", "manifest.json"}
+    for relative, item in inventory.items():
+        data = (store.directory / relative).read_bytes()
+        assert (item["sha256"], item["bytes"]) == (hashlib.sha256(data).hexdigest(), len(data))
+    assert load_capture(store.directory)[1]["status"] == "captured"
+
+
+def test_a_file_that_changed_size_before_sealing_is_hashed_as_it_is(tmp_path):
+    store = Store(tmp_path, new_run_id())
+    target = store.bytes("page.html", b"<title>short</title>")
+    target.write_bytes(b"<title>longer than it was</title>")
+    store.finish({"mode": "client", "status": "captured"})
+    assert load_capture(store.directory)[1]["status"] == "captured"
