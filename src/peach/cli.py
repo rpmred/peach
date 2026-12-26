@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import signal
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__
@@ -63,13 +65,73 @@ def build_parser():
     return parser
 
 
+class Interrupted(Exception):
+    """Peach was told to stop by a signal."""
+
+    def __init__(self, number):
+        super().__init__(f"Stopped by {signal.Signals(number).name}")
+        self.number = number
+
+
+def _interrupt(number, _frame):
+    raise Interrupted(number)
+
+
+def run(coroutine):
+    """asyncio.run, with SIGTERM and SIGHUP cancelling the work the way Ctrl-C does.
+
+    Cancelling lets each visit stop its browser and remove its profile. Left to the
+    default action, peach would die and leave both behind: the browser runs in a
+    session of its own and does not get the signal.
+    """
+    received = []
+
+    async def guarded():
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+
+        def cancel(number):
+            received.append(number)
+            task.cancel()
+
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            loop.add_signal_handler(number, cancel, number)
+        return await coroutine
+
+    try:
+        return asyncio.run(guarded())
+    except asyncio.CancelledError:
+        if received:
+            raise Interrupted(received[0]) from None
+        raise
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    # Signal handlers belong to the main thread; elsewhere the defaults stay.
+    restore = {}
+    if threading.current_thread() is threading.main_thread():
+        restore = {
+            number: signal.signal(number, _interrupt) for number in (signal.SIGTERM, signal.SIGHUP)
+        }
+    try:
+        return dispatch(args)
+    except (KeyboardInterrupt, Interrupted) as stop:
+        number = getattr(stop, "number", signal.SIGINT)
+        result = {"failure": "Interrupted", "message": f"Stopped by {signal.Signals(number).name}"}
+        print(json.dumps(result), file=sys.stderr)
+        return 128 + number
+    finally:
+        for number, handler in restore.items():
+            signal.signal(number, handler)
+
+
+def dispatch(args):
     try:
         if args.command == "client":
             from .client import execute_recipe
 
-            result = asyncio.run(execute_recipe(args.recipe, args.thumbnail))
+            result = run(execute_recipe(args.recipe, args.thumbnail))
         elif args.command == "scan":
             from .scanner import execute
 
@@ -108,7 +170,7 @@ def main(argv=None):
             try:
                 print(f"http://127.0.0.1:{args.port}/", flush=True)
                 server.serve_forever()
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, Interrupted):
                 pass
             finally:
                 server.shutdown()
