@@ -14,6 +14,7 @@ from the bytes recovered from the trace, not claimed as upstream values.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -215,18 +216,24 @@ def _parse_origin(raw: str) -> str:
     return _unescape(first)[:2048]
 
 
+# A backslash and the character it escapes, or a separator.
+_TOKEN = re.compile(r"\\.|:", re.DOTALL)
+
+
 def _split(line: str, max_parts: int | None = None) -> list[str]:
+    """Split at colons that are not escaped, into at most max_parts + 1 pieces."""
+    if "\\" not in line:
+        # Nothing is escaped, which is every operation record: let str.split do it.
+        return line.split(":") if max_parts is None else line.split(":", max_parts)
     parts: list[str] = []
-    current: list[str] = []
-    escaped = False
-    for char in line:
-        if char == ":" and not escaped and (max_parts is None or len(parts) < max_parts):
-            parts.append("".join(current))
-            current = []
-        else:
-            current.append(char)
-        escaped = char == "\\" and not escaped
-    parts.append("".join(current))
+    start = 0
+    for token in _TOKEN.finditer(line):
+        if token.group() == ":":
+            if max_parts is not None and len(parts) >= max_parts:
+                break
+            parts.append(line[start : token.start()])
+            start = token.end()
+    parts.append(line[start:])
     return parts
 
 
