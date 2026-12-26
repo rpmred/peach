@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 
 from . import __version__
@@ -59,6 +59,11 @@ class NetworkRecord:
     body: dict | None = None
     body_error: str = ""
     request_body: dict | None = None
+    request_headers: dict = field(default_factory=dict)
+    response_headers: dict = field(default_factory=dict)
+    # Cookie names only. Their values identify a session and are never stored.
+    cookies_sent: list = field(default_factory=list)
+    cookies_set: list = field(default_factory=list)
 
 
 class Network:
@@ -68,6 +73,7 @@ class Network:
         self.local = local
         self.requests = {}
         self.on_finished = None
+        self.early = {}
         self.total = 0
         self.warnings = []
 
@@ -76,6 +82,17 @@ class Network:
         if record:
             record.status = int(response.get("status", 0))
             record.mime_type = response.get("mimeType", "")
+            self.response_headers(record, response.get("headers"))
+
+    def request_headers(self, record, headers):
+        kept, names = _headers(headers)
+        record.request_headers.update(kept)
+        record.cookies_sent = sorted(set(record.cookies_sent) | names)
+
+    def response_headers(self, record, headers):
+        kept, names = _headers(headers)
+        record.response_headers.update(kept)
+        record.cookies_set = sorted(set(record.cookies_set) | names)
 
     def event(self, message):
         kind = message.get("method")
@@ -99,6 +116,13 @@ class Network:
                 )
             record = self.requests[identity]
             record.url = url
+            if redirect:
+                # A new request under the same id: the headers so far were the last hop's.
+                record.request_headers, record.cookies_sent = {}, []
+                record.response_headers, record.cookies_set = {}, []
+            self.request_headers(record, request.get("headers"))
+            for early in self.early.pop(identity, []):
+                self.event(early)
             post_data = request.get("postData")
             if (
                 record.request_body is None
@@ -118,6 +142,17 @@ class Network:
                     )
         elif kind == "Network.responseReceived":
             self.response_meta(identity, params.get("response", {}))
+        elif kind in {"Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo"}:
+            # The headers as they went over the wire, cookies included. The browser may
+            # send these before it announces the request they belong to.
+            record = self.requests.get(identity)
+            if record is None:
+                if len(self.early) < self.budget.max_requests:
+                    self.early.setdefault(identity, []).append(message)
+            elif kind == "Network.requestWillBeSentExtraInfo":
+                self.request_headers(record, params.get("headers"))
+            elif params.get("statusCode") in {record.status, None} or not record.status:
+                self.response_headers(record, params.get("headers"))
         elif kind == "Network.loadingFailed" and identity in self.requests:
             self.requests[identity].error = params.get("errorText", "")[:300]
         elif kind == "Network.loadingFinished" and self.on_finished:
@@ -163,6 +198,32 @@ class Network:
                 }
             },
         )
+
+
+SECRET_HEADERS = {"authorization", "proxy-authorization"}
+
+
+def _headers(headers) -> tuple[dict, set]:
+    """Headers fit to store, and the names of the cookies they carried.
+
+    Cookie values and credentials are left out: a capture is evidence of what a page
+    loaded, and must be safe to keep and to hand on.
+    """
+    kept, names = {}, set()
+    if not isinstance(headers, dict):
+        return kept, names
+    for name, value in list(headers.items())[:100]:
+        lower, value = str(name).lower(), str(value)
+        if lower == "cookie":
+            names |= {part.split("=", 1)[0].strip() for part in value.split(";") if part.strip()}
+        elif lower == "set-cookie":
+            # The browser joins several Set-Cookie headers with newlines.
+            names |= {line.split("=", 1)[0].strip() for line in value.split("\n") if line.strip()}
+        elif lower in SECRET_HEADERS:
+            kept[lower] = "[redacted]"
+        else:
+            kept[lower] = value[:2000]
+    return kept, {name[:200] for name in names if name}
 
 
 def _har_post_data(artifact, store):
