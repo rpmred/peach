@@ -36,8 +36,8 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # GitHub rarely has a free Apple Silicon runner, so that archive is run and uploaded
-  # separately by release-apple-silicon.yml and never holds this workflow up.
+  # The Apple Silicon archive is published without being run: GitHub has never had a
+  # runner free for it. check-apple-silicon.yml runs it afterwards if one turns up.
   verify-build:
     needs: build
     strategy:
@@ -64,7 +64,7 @@ jobs:
           chmod +x dist/peach
           PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
 
-  # A prerelease until release-apple-silicon.yml has added the last archive.
+  # A prerelease until verify-release has run what GitHub serves.
   publish:
     needs: [build, verify-build]
     runs-on: ubuntu-latest
@@ -80,16 +80,21 @@ jobs:
           path: dist
       - run: |
           gh release create "v${{ needs.build.outputs.version }}" \
-            dist/peach dist/peach-Darwin-x86_64.tgz dist/peach-Linux-x86_64.tgz \
+            dist/peach dist/peach-Darwin-arm64.tgz dist/peach-Darwin-x86_64.tgz \
+            dist/peach-Linux-x86_64.tgz \
             --target "$GITHUB_SHA" --generate-notes --prerelease
 
-  # Run what GitHub serves, and check every file is byte for byte the one that was run.
+  # Run what GitHub serves, check every file is byte for byte the one that was built, and
+  # only then make the release the latest, which is what the install command downloads.
   verify-release:
     needs: [build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -99,9 +104,10 @@ jobs:
       - run: |
           Xvfb :99 -screen 0 1280x800x24 &
           version="${{ needs.build.outputs.version }}"
-          for asset in peach peach-Darwin-x86_64.tgz peach-Linux-x86_64.tgz; do
+          for asset in peach peach-Darwin-arm64.tgz peach-Darwin-x86_64.tgz peach-Linux-x86_64.tgz; do
             curl -fLO --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$asset"
             cmp "$asset" "dist/$asset"
           done
           chmod +x peach
           DISPLAY=:99 PEACH_CHROMIUM=/usr/bin/google-chrome python3 loader/smoke.py "$PWD/peach" "$version"
+          gh release edit "v$version" --prerelease=false --latest

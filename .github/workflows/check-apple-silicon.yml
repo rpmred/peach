@@ -1,23 +1,22 @@
-name: release-apple-silicon
+name: check-apple-silicon
 
-# Finish the newest prerelease on an Apple Silicon Mac. GitHub drops jobs that wait 15
-# minutes for one, so a dropped release is picked up again by the next scheduled run.
+# Run the latest release on an Apple Silicon Mac, after it has been published. Nothing
+# waits for this: GitHub has cancelled every job this repository has queued for such a
+# runner, so the release no longer depends on getting one. If the release turns out not
+# to run there, it is taken back to a prerelease and the one before it is latest again.
 
 on:
   workflow_run:
     workflows: [release]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: release-apple-silicon
+  group: check-apple-silicon
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   find:
@@ -32,20 +31,19 @@ jobs:
       - uses: actions/checkout@v7
       - id: find
         run: |
-          release=$(loader/awaiting-apple-silicon.sh)
+          release=$(loader/unchecked-apple-silicon.sh)
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
-  ship:
+  check:
     needs: find
     if: needs.find.outputs.release != ''
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: write
-      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
-      - run: loader/ship-apple-silicon.sh ${{ needs.find.outputs.release }}
+      - run: loader/check-apple-silicon.sh ${{ needs.find.outputs.release }}
