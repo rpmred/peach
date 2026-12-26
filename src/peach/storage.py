@@ -65,6 +65,10 @@ class Store:
             return
         reason = {"type": type(failure).__name__, "message": str(failure)[:500]}
         try:
+            failure.run_directory = str(self.directory)
+        except AttributeError:
+            pass
+        try:
             self.finish({**manifest, "status": "failed", "failure": reason})
         except OSError:
             pass  # The failure being reported matters more than not being able to record it.

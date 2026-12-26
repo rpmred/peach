@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from .cdp import BrowserProcess, wait_discovery
-from .errors import EngineUnavailable
+from .errors import EngineUnavailable, PeachError
 from .models import load_recipe, new_run_id
 from .network import capture
 from .storage import Store, scratch
@@ -97,9 +97,25 @@ async def _visit(recipe, target, thumbnail, binary, store):
     return {"capture": str(store.directory), "family": "chromium", "result": result}
 
 
+async def _attempt(visit, target: str, family: str) -> dict:
+    """One visit. Its failure is its own result and does not stop the visits after it."""
+    try:
+        return {"target": target, **await visit(target)}
+    except (PeachError, OSError) as failure:
+        record = {
+            "target": target,
+            "family": family,
+            "failure": type(failure).__name__,
+            "message": str(failure),
+        }
+        if run := getattr(failure, "run_directory", None):
+            record["capture"] = run
+        return record
+
+
 async def execute_recipe(path: Path, thumbnail: bool = False):
     recipe = load_recipe(path)
-    outputs = []
+    targets = recipe.visits or [recipe.target]
     shown = None
     if recipe.engine_family == "firefox":
         if thumbnail:
@@ -110,24 +126,33 @@ async def execute_recipe(path: Path, thumbnail: bool = False):
             )
         from .bidi import capture_binary
 
-        for target in recipe.visits or [recipe.target]:
-            outputs.append(
-                {
-                    "capture": await capture_binary(
-                        Path(recipe.browser_executable).resolve(), recipe, target
-                    ),
-                    "family": "firefox",
-                }
-            )
+        binary = Path(recipe.browser_executable).resolve()
+
+        async def firefox(target):
+            return {"capture": await capture_binary(binary, recipe, target), "family": "firefox"}
+
+        outputs = [await _attempt(firefox, target, "firefox") for target in targets]
     elif thumbnail:
         async with Thumbnail() as window:
-            for target in recipe.visits or [recipe.target]:
-                outputs.append(await capture_chromium(recipe, target, window))
+
+            async def watched(target):
+                return await capture_chromium(recipe, target, window)
+
+            outputs = [await _attempt(watched, target, "chromium") for target in targets]
         shown = window.shown
     else:
-        for target in recipe.visits or [recipe.target]:
-            outputs.append(await capture_chromium(recipe, target))
-    result = {"captures": outputs, "count": len(outputs), "authorized_recipe": path.name}
+
+        async def chromium(target):
+            return await capture_chromium(recipe, target)
+
+        outputs = [await _attempt(chromium, target, "chromium") for target in targets]
+    failed = sum(1 for item in outputs if "failure" in item)
+    result = {
+        "captures": outputs,
+        "count": len(outputs) - failed,
+        "failed": failed,
+        "authorized_recipe": path.name,
+    }
     if shown is not None:
         result["thumbnail_frames_shown"] = shown
     return result

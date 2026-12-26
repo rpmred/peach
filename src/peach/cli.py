@@ -193,6 +193,13 @@ def dispatch(args):
                 ).preflight()
         print(json.dumps(result, ensure_ascii=True, indent=2, default=str))
         return_code = 0
+        if args.command == "client":
+            # The visits that worked are reported above; the ones that did not still fail the run.
+            for item in result["captures"]:
+                if "failure" in item:
+                    failure = {key: item[key] for key in ("failure", "message", "target")}
+                    print(json.dumps(failure), file=sys.stderr)
+                    return_code = 2
     except (PeachError, ValueError, KeyError, json.JSONDecodeError, OSError) as failure:
         result = {"failure": type(failure).__name__, "message": str(failure)}
         print(json.dumps(result), file=sys.stderr)
