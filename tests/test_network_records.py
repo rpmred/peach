@@ -114,3 +114,68 @@ def test_a_real_visit_records_the_headers_the_lab_sent(lab_capture):
     assert api["cookies_sent"] == ["lab_local"]
     assert "cookie" not in api["request_headers"]
     assert "lab_local=1" not in (lab_capture["capture"] / "network.json").read_text()
+
+
+def test_each_redirect_hop_is_kept_with_what_it_set():
+    hop = {
+        "url": "http://site.test/",
+        "status": 302,
+        "headers": {"Location": "http://site.test/challenge"},
+    }
+    network = events(
+        sent(),
+        (
+            "responseReceivedExtraInfo",
+            {"requestId": "1", "statusCode": 302, "headers": {"Set-Cookie": "_px3=SECRET; Path=/"}},
+        ),
+        sent(url="http://site.test/challenge", redirectResponse=hop),
+        ("responseReceived", {"requestId": "1", "response": {"status": 403, "headers": {}}}),
+    )
+    record = network.requests["1"]
+    assert (record.url, record.status) == ("http://site.test/challenge", 403)
+    assert record.redirects == [
+        {
+            "url": "http://site.test/",
+            "status": 302,
+            "location": "http://site.test/challenge",
+            "cookies_set": ["_px3"],
+        }
+    ]
+    assert record.cookies_set == []
+
+
+def test_a_real_redirect_is_recorded(lab_capture):
+    document = next(item for item in lab_capture["records"] if item["resource_type"] == "Document")
+    origin = lab_capture["origin"]
+    assert document["url"] == f"{origin}/" and document["status"] == 200
+    assert document["redirects"] == [
+        {"url": f"{origin}/redirect", "status": 302, "location": f"{origin}/", "cookies_set": []}
+    ]
+    assert "location" not in document["response_headers"]
+    assert document["response_headers"]["content-type"].startswith("text/html")
+
+
+def test_headers_that_arrive_after_the_redirect_still_go_to_the_right_hop():
+    hop = {"url": "http://site.test/", "status": 302, "headers": {}}
+    network = events(
+        sent(),
+        sent(url="http://site.test/next", redirectResponse=hop),
+        (
+            "responseReceivedExtraInfo",
+            {
+                "requestId": "1",
+                "statusCode": 302,
+                "headers": {"Set-Cookie": "first=1", "Location": "http://site.test/next"},
+            },
+        ),
+        (
+            "responseReceivedExtraInfo",
+            {"requestId": "1", "statusCode": 200, "headers": {"Set-Cookie": "second=1"}},
+        ),
+        ("responseReceived", {"requestId": "1", "response": {"status": 200, "headers": {}}}),
+    )
+    record = network.requests["1"]
+    assert record.redirects[0]["cookies_set"] == ["first"]
+    assert record.redirects[0]["location"] == "http://site.test/next"
+    assert record.cookies_set == ["second"]
+    assert "location" not in record.response_headers

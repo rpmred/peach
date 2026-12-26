@@ -64,6 +64,8 @@ class NetworkRecord:
     # Cookie names only. Their values identify a session and are never stored.
     cookies_sent: list = field(default_factory=list)
     cookies_set: list = field(default_factory=list)
+    # Each hop that answered with a redirect, in order, before the URL above.
+    redirects: list = field(default_factory=list)
 
 
 class Network:
@@ -74,6 +76,7 @@ class Network:
         self.requests = {}
         self.on_finished = None
         self.early = {}
+        self.extra = {}
         self.total = 0
         self.warnings = []
 
@@ -117,9 +120,18 @@ class Network:
             record = self.requests[identity]
             record.url = url
             if redirect:
+                record.redirects.append(
+                    {
+                        "url": str(redirect.get("url", ""))[:4000],
+                        "status": int(redirect.get("status", 0)),
+                        "location": record.response_headers.get("location", ""),
+                        "cookies_set": record.cookies_set,
+                    }
+                )
                 # A new request under the same id: the headers so far were the last hop's.
                 record.request_headers, record.cookies_sent = {}, []
                 record.response_headers, record.cookies_set = {}, []
+                record.status = 0
             self.request_headers(record, request.get("headers"))
             for early in self.early.pop(identity, []):
                 self.event(early)
@@ -149,10 +161,21 @@ class Network:
             if record is None:
                 if len(self.early) < self.budget.max_requests:
                     self.early.setdefault(identity, []).append(message)
-            elif kind == "Network.requestWillBeSentExtraInfo":
-                self.request_headers(record, params.get("headers"))
-            elif params.get("statusCode") in {record.status, None} or not record.status:
-                self.response_headers(record, params.get("headers"))
+            else:
+                # The nth of these belongs to the nth hop. One for a hop that has already
+                # been filed as a redirect arrived late.
+                seen = self.extra.setdefault((identity, kind), 0)
+                self.extra[identity, kind] = seen + 1
+                if seen >= len(record.redirects):
+                    if kind == "Network.requestWillBeSentExtraInfo":
+                        self.request_headers(record, params.get("headers"))
+                    else:
+                        self.response_headers(record, params.get("headers"))
+                elif kind == "Network.responseReceivedExtraInfo":
+                    hop = record.redirects[seen]
+                    kept, names = _headers(params.get("headers"))
+                    hop["cookies_set"] = sorted(set(hop["cookies_set"]) | names)
+                    hop["location"] = hop["location"] or kept.get("location", "")
         elif kind == "Network.loadingFailed" and identity in self.requests:
             self.requests[identity].error = params.get("errorText", "")[:300]
         elif kind == "Network.loadingFinished" and self.on_finished:
