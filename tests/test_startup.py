@@ -69,3 +69,24 @@ async def test_the_browser_binds_its_own_port(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         await client.capture_chromium(recipe, "http://127.0.0.1/")
     assert asked == [0]
+
+
+@pytest.mark.parametrize("status", [0, 3])
+async def test_a_browser_that_exits_is_reported_at_once_with_its_reason(tmp_path, status):
+    import time
+
+    from peach.cdp import BrowserProcess, wait_discovery
+    from peach.errors import CDPError
+
+    broken = tmp_path / "broken-chrome"
+    broken.write_text(f"#!/bin/sh\necho 'cannot open display' >&2\nexit {status}\n")
+    broken.chmod(0o755)
+    browser = BrowserProcess(broken, tmp_path, 0)
+    await browser.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(CDPError, match=f"status {status}.*cannot open display"):
+            await wait_discovery(0, browser, 30)
+    finally:
+        await browser.close()
+    assert time.monotonic() - started < 10

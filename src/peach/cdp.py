@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -206,15 +207,32 @@ class BrowserProcess:
         if native:
             self.arguments.append("--no-sandbox")
         self.process = None
+        self.log = None
 
     async def start(self):
+        try:
+            # Appending keeps the browser's writes in order while this side reads the end.
+            self.log = tempfile.TemporaryFile(mode="a+b")
+        except OSError:
+            self.log = None  # Nowhere to write it: start anyway, without an exit reason.
         self.process = await asyncio.create_subprocess_exec(
             *self.arguments,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=self.log or asyncio.subprocess.DEVNULL,
             start_new_session=True,
         )
+
+    def exit_reason(self) -> str:
+        """The last line the browser wrote to stderr."""
+        if self.log is None:
+            return ""
+        try:
+            self.log.seek(max(0, self.log.seek(0, 2) - 4096))
+            lines = self.log.read().decode(errors="replace").strip().splitlines()
+        except (OSError, ValueError):
+            return ""
+        return lines[-1][:300] if lines else ""
 
     async def close(self):
         if self.process and self.process.returncode is None:
@@ -226,6 +244,9 @@ class BrowserProcess:
             except TimeoutError:
                 os.killpg(self.process.pid, signal.SIGKILL)
                 await self.process.wait()
+        if self.log is not None:
+            self.log.close()
+            self.log = None
 
 
 def discovery(port: int) -> str:
@@ -253,8 +274,13 @@ async def wait_discovery(port: int, process: BrowserProcess, timeout: float = 10
     """Wait for the page socket. Port 0 means the browser chose its own port."""
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
-        if process.process and process.process.returncode:
-            raise CDPError("Browser exited before protocol became ready")
+        # Any exit counts, a clean one too: a browser that has gone cannot become ready.
+        if process.process and process.process.returncode is not None:
+            reason = process.exit_reason()
+            raise CDPError(
+                f"Browser exited with status {process.process.returncode} before its "
+                f"protocol was ready{': ' + reason if reason else ''}"
+            )
         try:
             if not port:
                 port = process.port = chosen_port(process.profile)
