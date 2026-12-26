@@ -219,3 +219,57 @@ def test_a_real_visit_names_the_script_behind_each_request(lab_capture):
         "url": f"{origin}/collectors/passive.js",
         "line": 6,
     }
+
+
+def test_duration_and_timings_come_from_the_browsers_own_clock():
+    timing = {
+        "requestTime": 100.0,
+        "sendStart": 1.0,
+        "sendEnd": 1.5,
+        "receiveHeadersStart": 21.5,
+        "receiveHeadersEnd": 22.0,
+    }
+    network = events(
+        sent(timestamp=100.0, wallTime=1798275480.901),
+        (
+            "responseReceived",
+            {"requestId": "1", "response": {"status": 200, "protocol": "h2", "timing": timing}},
+        ),
+        ("loadingFinished", {"requestId": "1", "timestamp": 100.25, "encodedDataLength": 673}),
+        sent("2", "http://site.test/never", "Fetch", timestamp=101.0, wallTime=1798275481.0),
+    )
+    done, pending = network.requests["1"], network.requests["2"]
+    assert done.started_at == "2026-12-26T08:58:00.901Z"
+    assert (done.duration_ms, done.transferred_bytes, done.protocol) == (250.0, 673, "h2")
+    assert done.timings == {"send": 0.5, "wait": 20.0, "receive": 228.0}
+    assert (pending.duration_ms, pending.transferred_bytes, pending.timings) == (None, None, {})
+
+
+def test_a_real_visit_writes_a_complete_har(lab_capture):
+    from datetime import datetime
+
+    script = record_for(lab_capture, "/collectors/passive.js")
+    assert script["duration_ms"] >= 0 and script["transferred_bytes"] > 380
+    assert script["protocol"] == "http/1.0" and script["status_text"] == "OK"
+    log = json.loads((lab_capture["capture"] / "har.json").read_text())["log"]
+    assert log["version"] == "1.2" and log["creator"]["name"] == "peach"
+    assert len(log["entries"]) == len(lab_capture["records"])
+    for entry in log["entries"]:
+        assert set(entry) >= {"startedDateTime", "time", "request", "response", "cache", "timings"}
+        datetime.fromisoformat(entry["startedDateTime"])
+        assert set(entry["request"]) >= {
+            "method", "url", "httpVersion", "cookies", "headers", "queryString", "headersSize",
+            "bodySize",
+        }
+        assert set(entry["response"]) >= {
+            "status", "statusText", "httpVersion", "cookies", "headers", "content", "redirectURL",
+            "headersSize", "bodySize",
+        }
+        assert set(entry["timings"]) == {"send", "wait", "receive"}
+        assert all({"name", "value"} == set(item) for item in entry["request"]["headers"])
+    timed = next(e for e in log["entries"] if e["request"]["url"].endswith("/beacon?purpose=timed"))
+    assert timed["request"]["queryString"] == [{"name": "purpose", "value": "timed"}]
+    assert timed["time"] >= 0 and timed["timings"]["wait"] >= 0
+    posted = next(e for e in log["entries"] if e["request"]["method"] == "POST")
+    assert posted["request"]["postData"]["text"] == "loopback"
+    assert posted["request"]["cookies"] == [{"name": "lab_local", "value": "[not stored]"}]

@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from html.parser import HTMLParser
+from urllib.parse import parse_qsl, urlsplit
 
 from . import __version__
 from .cdp import BASELINE, JSONSocket
@@ -69,6 +71,15 @@ class NetworkRecord:
     # What caused the request, as the browser reports it: the parser at a place in the
     # page, or a script and the line it was running.
     initiator: dict = field(default_factory=dict)
+    # When the request started (UTC), how long until its last byte, and what it cost on
+    # the wire with headers. None where the browser never reported an end.
+    started_at: str = ""
+    duration_ms: float | None = None
+    transferred_bytes: int | None = None
+    protocol: str = ""
+    status_text: str = ""
+    # Milliseconds spent sending, waiting for the first byte, and receiving.
+    timings: dict = field(default_factory=dict)
 
 
 class Network:
@@ -80,6 +91,8 @@ class Network:
         self.on_finished = None
         self.early = {}
         self.extra = {}
+        self.starts = {}
+        self.headers_done = {}
         self.total = 0
         self.warnings = []
 
@@ -88,7 +101,20 @@ class Network:
         if record:
             record.status = int(response.get("status", 0))
             record.mime_type = response.get("mimeType", "")
+            record.protocol = str(response.get("protocol", ""))[:40]
+            record.status_text = str(response.get("statusText", ""))[:200]
             self.response_headers(record, response.get("headers"))
+            timing = response.get("timing")
+            try:
+                record.timings = {
+                    "send": round(timing["sendEnd"] - timing["sendStart"], 3),
+                    "wait": round(timing["receiveHeadersStart"] - timing["sendEnd"], 3),
+                }
+                self.headers_done[identity] = (
+                    timing["requestTime"] + timing["receiveHeadersEnd"] / 1000
+                )
+            except (TypeError, KeyError):
+                record.timings = {}
 
     def request_headers(self, record, headers):
         kept, names = _headers(headers)
@@ -121,6 +147,14 @@ class Network:
                     identity, url, params.get("type", ""), request.get("method", "")
                 )
                 self.requests[identity].initiator = _initiator(params.get("initiator"))
+                self.starts[identity] = params.get("timestamp")
+                try:
+                    started = datetime.fromtimestamp(params["wallTime"], UTC)
+                    self.requests[identity].started_at = started.isoformat(
+                        timespec="milliseconds"
+                    ).replace("+00:00", "Z")
+                except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                    pass
             record = self.requests[identity]
             record.url = url
             if redirect:
@@ -182,8 +216,23 @@ class Network:
                     hop["location"] = hop["location"] or kept.get("location", "")
         elif kind == "Network.loadingFailed" and identity in self.requests:
             self.requests[identity].error = params.get("errorText", "")[:300]
-        elif kind == "Network.loadingFinished" and self.on_finished:
-            self.on_finished(identity)
+            self.ended(identity, params)
+        elif kind == "Network.loadingFinished":
+            self.ended(identity, params)
+            if self.on_finished:
+                self.on_finished(identity)
+
+    def ended(self, identity, params):
+        record, at = self.requests.get(identity), params.get("timestamp")
+        if record is None or not isinstance(at, int | float):
+            return
+        if isinstance(self.starts.get(identity), int | float):
+            record.duration_ms = round((at - self.starts[identity]) * 1000, 3)
+        if identity in self.headers_done and record.timings:
+            record.timings["receive"] = round(max(at - self.headers_done[identity], 0) * 1000, 3)
+        size = params.get("encodedDataLength")
+        if isinstance(size, int | float) and size >= 0:
+            record.transferred_bytes = int(size)
 
     def storage(self, store, bodies, fallback):
         result = []
@@ -208,20 +257,7 @@ class Network:
                 "log": {
                     "version": "1.2",
                     "creator": {"name": "peach", "version": __version__},
-                    "entries": [
-                        {
-                            "request": {
-                                "method": record["method"],
-                                "url": record["url"],
-                                "postData": _har_post_data(record.get("request_body"), store),
-                            },
-                            "response": {
-                                "status": record["status"],
-                                "content": _har_content(record.get("body")),
-                            },
-                        }
-                        for record in result
-                    ],
+                    "entries": [_har_entry(record, store) for record in result],
                 }
             },
         )
@@ -273,6 +309,57 @@ def _headers(headers) -> tuple[dict, set]:
         else:
             kept[lower] = value[:2000]
     return kept, {name[:200] for name in names if name}
+
+
+def _har_entry(record, store) -> dict:
+    """One HAR 1.2 entry. -1 is HAR's way of saying a number was not measured."""
+
+    def pairs(headers):
+        return [{"name": name, "value": value} for name, value in headers.items()]
+
+    def cookies(names):
+        return [{"name": name, "value": "[not stored]"} for name in names]
+
+    timings = record["timings"]
+    request = {
+        "method": record["method"],
+        "url": record["url"],
+        "httpVersion": record["protocol"],
+        "cookies": cookies(record["cookies_sent"]),
+        "headers": pairs(record["request_headers"]),
+        "queryString": [
+            {"name": name, "value": value}
+            for name, value in parse_qsl(urlsplit(record["url"]).query, keep_blank_values=True)
+        ],
+        "headersSize": -1,
+        "bodySize": (record.get("request_body") or {}).get("bytes", 0),
+    }
+    if post := _har_post_data(record.get("request_body"), store):
+        request["postData"] = post
+    content = _har_content(record.get("body"))
+    content["mimeType"] = record["mime_type"]
+    return {
+        "startedDateTime": record["started_at"],
+        "time": -1 if record["duration_ms"] is None else record["duration_ms"],
+        "request": request,
+        "response": {
+            "status": record["status"],
+            "statusText": record["status_text"],
+            "httpVersion": record["protocol"],
+            "cookies": cookies(record["cookies_set"]),
+            "headers": pairs(record["response_headers"]),
+            "content": content,
+            "redirectURL": record["response_headers"].get("location", ""),
+            "headersSize": -1,
+            "bodySize": -1,
+            "_transferSize": record["transferred_bytes"],
+        },
+        "cache": {},
+        "timings": {name: timings.get(name, -1) for name in ("send", "wait", "receive")},
+        "_resourceType": record["resource_type"],
+        "_initiator": record["initiator"],
+        "_redirects": record["redirects"],
+    }
 
 
 def _har_post_data(artifact, store):

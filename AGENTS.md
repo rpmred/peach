@@ -1,26 +1,21 @@
 # Working in this repository
 
-## Do not open windows on the desktop
+## Do not run tests on this Mac
 
-`tests/test_overlay.py`, most of `tests/test_thumbnail.py`, `loader/smoke.py` and any
-`peach client --thumbnail` run open the overlay window on the screen of whoever is at this
-Mac. The owner finds that extremely disruptive. Do not run them here.
+The owner works on this machine and has said, twice, to stop: test runs are extremely
+disruptive here. That covers the whole suite, not only the overlay tests. Tests start
+Chrome over and over, and `tests/test_overlay.py`, `tests/test_thumbnail.py`,
+`loader/smoke.py` and any `peach client --thumbnail` run also put the overlay window on
+the screen.
 
-Run the suite locally without them:
-
-```sh
-.venv/bin/pytest --deselect tests/test_overlay.py --deselect tests/test_thumbnail.py
-```
-
-Run the window tests where nobody sees them, in a Linux container under Xvfb (OrbStack:
-`orbctl start`, and `orbctl stop` afterwards). The release workflow also runs them on its
-own runners.
-
-Chrome is started headless by peach and shows nothing, so the other tests are fine.
+Do not run `pytest`, the benchmarks, `loader/smoke.py` or `peach client` here. Ask the
+owner where to verify instead. The options are a Linux container under Xvfb (OrbStack:
+`orbctl start`, then `orbctl stop`), which shows nothing on the desktop, or the release
+workflow's own runners.
 
 ## Checks
 
-- Tests: the command above. `ruff check src` has 26 known findings; do not add to them.
+- `ruff check src` has 26 known findings; do not add to them. It starts nothing and is fine to run.
 - Chrome on Linux does not start when `TMPDIR` is a long path. A test that sets `TMPDIR`
   for a browser must use a short directory, not one under pytest's `tmp_path`.
 - Every push to `main` publishes a release, so work on a branch.
