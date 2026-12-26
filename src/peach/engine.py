@@ -6,6 +6,7 @@ import json
 import platform
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .errors import EngineUnavailable
@@ -38,8 +39,13 @@ class NativeDocker:
 
     def preflight(self):
         try:
-            info = json.loads(self.docker_result("info", "--format", "{{json .}}"))
-            image_info = json.loads(self.docker_result("image", "inspect", self.image))[0]
+            # Two questions to the same daemon, asked at once: with a remote context each
+            # is a round trip to another machine.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                asked = pool.submit(self.docker_result, "info", "--format", "{{json .}}")
+                inspected = pool.submit(self.docker_result, "image", "inspect", self.image)
+                info = json.loads(asked.result())
+                image_info = json.loads(inspected.result())[0]
             if self.image not in image_info["RepoDigests"]:
                 raise EngineUnavailable(
                     "The locally installed engine image does not match requested immutable digest"
