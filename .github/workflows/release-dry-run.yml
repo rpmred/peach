@@ -1,0 +1,58 @@
+name: release-dry-run
+
+on:
+  workflow_dispatch:
+
+# Exercise the release build and local archives without publishing a tag.
+permissions:
+  contents: read
+
+jobs:
+  # Everything is built on Linux, so a Mac is needed only to run the result.
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - id: next
+        run: |
+          version=$(loader/next-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: |
+          for platform in Darwin-arm64 Darwin-x86_64 Linux-x86_64; do
+            loader/build-stage2.sh "${{ steps.next.outputs.version }}" "$platform"
+          done
+          loader/build-stage1.sh "${{ steps.next.outputs.version }}" "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+
+  verify-build:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
+          echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+      - run: uv run --managed-python --python 3.13 --extra test pytest
+      - run: |
+          chmod +x dist/peach
+          PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
