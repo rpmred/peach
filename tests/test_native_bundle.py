@@ -83,3 +83,30 @@ def test_a_refused_bundle_leaves_a_failed_run(tmp_path):
     manifest = json.loads((dest.directory / "manifest.json").read_text())
     assert manifest["status"] == "failed"
     assert manifest["failure"]["type"] == "EngineUnavailable"
+
+
+def test_a_bundle_sealed_the_way_the_container_seals_it_is_imported(tmp_path):
+    """The container's own inventory lists manifest.json, which every import used to refuse."""
+    engine = Store(tmp_path / "engine", new_run_id())
+    engine.bytes("traces/vv8-1.log", b'$1:"http\\://lab.test/a.js":x\n!1\ng1:{Navigator}:"userAgent"\n')
+    for name, value in (("network.json", []), ("page.json", {}), ("cdp-commands.json", [])):
+        engine.json(name, value)
+    engine.json("native-provenance.json", {})
+    engine.bytes("page.html", b"<!doctype html>")
+    engine.finish({"mode": "scan", "status": "captured"})
+    listed = {item["path"] for item in json.loads((engine.directory / "artifacts.json").read_text())}
+    assert "manifest.json" in listed
+    dest = Store(tmp_path / "captures", new_run_id())
+    assert import_bundle(engine.directory, dest, Budget())["native_log_count"] == 1
+    dest.finish({"mode": "scan", "status": "captured"})
+    assert (dest.directory / "traces/vv8-1.log").is_file()
+
+
+def test_the_container_gets_scratch_space_and_never_runs_as_root(tmp_path):
+    from peach.engine import NativeDocker
+
+    arguments = NativeDocker("localhost:5000/peach-vv8@sha256:" + "a" * 64).arguments(tmp_path)
+    assert "--read-only" in arguments
+    assert any(item.startswith("--tmpfs=/tmp:") for item in arguments)
+    user = next(item for item in arguments if item.startswith("--user="))
+    assert not user.startswith("--user=0:") and user != "--user=root"

@@ -68,6 +68,12 @@ def build_parser():
     listing.add_argument("directory", type=Path, nargs="?", default=Path("captures"))
     lab = commands.add_parser("lab", help="Explicitly exposed authorized loopback pages")
     lab.add_argument("--port", type=int, default=8765)
+    lab.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Address to listen on. A scan's container reaches the lab through the Docker "
+        "bridge, which needs 0.0.0.0; the default is reachable from this machine only",
+    )
     doctor = commands.add_parser(
         "doctor", help="Report native execution prerequisites without launching Chrome"
     )
@@ -199,9 +205,9 @@ def dispatch(args):
                 raise ValueError("Lab port 1..65535")
             from .lab import serve
 
-            server = serve(port=args.port)
+            server = serve(host=args.host, port=args.port)
             try:
-                print(f"http://127.0.0.1:{args.port}/", flush=True)
+                print(f"http://{args.host}:{args.port}/", flush=True)
                 server.serve_forever()
             except (KeyboardInterrupt, Interrupted):
                 pass

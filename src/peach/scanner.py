@@ -200,8 +200,12 @@ def import_bundle(root: Path, destination: Store, budget: Budget):
             "cdp-commands.json",
             "native-provenance.json",
         }
+        if relative == "manifest.json":
+            # Checked against the inventory above, then written afresh when this import
+            # is sealed. The container's own inventory always lists it.
+            continue
         if not (is_trace or exact) and not is_body:
-            raise EngineUnavailable("Unexpected file in native capture")
+            raise EngineUnavailable(f"Unexpected file in native capture: {relative[:200]}")
         if is_body and len(data) > budget.max_body_bytes:
             raise EngineUnavailable("Individual captured response exceeds byte budget")
         if is_trace:

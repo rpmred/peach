@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import subprocess
@@ -11,7 +12,8 @@ from pathlib import Path
 
 from .errors import EngineUnavailable
 
-IMAGE_RE = re.compile(r"^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$")
+# A registry may carry a port: registry.example:5000/name@sha256:...
+IMAGE_RE = re.compile(r"^[a-z0-9._-]+(?::[0-9]{1,5})?(?:/[a-z0-9._-]+)*@sha256:[0-9a-f]{64}$")
 
 
 def validate_architecture(host: str, daemon: str, image: str, os_name: str):
@@ -73,6 +75,16 @@ class NativeDocker:
         ) as exc:
             raise EngineUnavailable(f"Native VV8 preflight failed: {type(exc).__name__}") from exc
 
+    def user(self) -> str:
+        """Who the browser runs as. Never root.
+
+        With a local daemon it is whoever runs peach, so that what the container writes
+        into the job directory can be read back and removed afterwards.
+        """
+        if self.context or not hasattr(os, "getuid") or os.getuid() == 0:
+            return "65534:65534"
+        return f"{os.getuid()}:{os.getgid()}"
+
     def docker_result(self, *args):
         result = subprocess.run(
             self.docker(*args), capture_output=True, text=True, timeout=20, check=True
@@ -91,11 +103,15 @@ class NativeDocker:
             "--shm-size=2g",
             "--memory=2g",
             "--cpus=1.5",
-            "--pids-limit=256",
+            # Chrome's threads count against this, and it starts a few hundred.
+            "--pids-limit=1024",
             "--read-only",
+            # The root filesystem is read-only, and the X server and the browser both
+            # need somewhere to put sockets and scratch files.
+            "--tmpfs=/tmp:rw,nosuid,nodev,exec,size=1g,mode=1777",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
-            "--user=65534:65534",
+            f"--user={self.user()}",
             "--workdir=/work/output",
             "-v",
             f"{job.resolve()}:/work",
@@ -105,6 +121,8 @@ class NativeDocker:
             f"PEACH_IMAGE_DIGEST={self.image}",
             "-e",
             "PYTHONPATH=/opt/peach-runner",
+            "-e",
+            "HOME=/tmp",
         )
         if gateway:
             args += [

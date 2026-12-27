@@ -1,0 +1,91 @@
+"""A real scan: VisibleV8 Chromium in Docker, visiting the lab, traced by the engine itself.
+
+Runs only where PEACH_VV8_IMAGE names an image built from docker/Dockerfile and pulled by
+digest, on a native x86_64 Linux Docker daemon. test.yml builds one on GitHub's runner.
+"""
+
+import json
+import os
+import threading
+from pathlib import Path
+
+import pytest
+
+from peach.cdp import FORBIDDEN
+from peach.cli import main
+from peach.lab import serve
+
+IMAGE = os.environ.get("PEACH_VV8_IMAGE", "")
+pytestmark = pytest.mark.skipif(not IMAGE, reason="PEACH_VV8_IMAGE is not set")
+
+
+@pytest.fixture(scope="module")
+def scanned(tmp_path_factory):
+    work = tmp_path_factory.mktemp("scan")
+    # On every interface: the container reaches the lab through the Docker bridge.
+    server = serve(host="0.0.0.0", port=0)  # noqa: S104
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    os.environ["PEACH_ALLOW_CONTAINER_LOCAL"] = "1"
+    try:
+        yield {"port": server.server_address[1], "work": work}
+    finally:
+        os.environ.pop("PEACH_ALLOW_CONTAINER_LOCAL", None)
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def run(capsys, *arguments):
+    status = main(list(arguments))
+    output = capsys.readouterr()
+    assert status == 0, output.err
+    return json.loads(output.out)
+
+
+def test_doctor_accepts_the_engine(capsys):
+    report = run(capsys, "doctor", "--engine-image", IMAGE)
+    engine = report["native_engine"]
+    assert engine["image_digest"] == IMAGE and engine["emulation"] is False
+    assert engine["daemon_architecture"] in {"x86_64", "amd64"}
+
+
+def test_a_scan_of_the_lab_is_traced_by_the_engine(scanned, capsys):
+    target = f"http://127.0.0.1:{scanned['port']}/"
+    result = run(
+        capsys,
+        "scan",
+        target,
+        "--engine-image",
+        IMAGE,
+        "--authorized",
+        "--allow-local",
+        "--dwell-seconds",
+        "5",
+        "--output",
+        str(scanned["work"] / "captures"),
+    )
+    assert result["status"] == "captured"
+    assert result["engine"]["native_log_count"] >= 1
+    capture = Path(result["capture"])
+
+    commands = json.loads((capture / "cdp-commands.json").read_text())
+    assert commands and not any(item["method"] in FORBIDDEN for item in commands)
+    page = json.loads((capture / "page.json").read_text())
+    assert page["title"] == "Authorized measurement lab" and page["webdriver"] is None
+    network = json.loads((capture / "network.json").read_text())
+    script = next(item for item in network if item["url"].endswith("/collectors/passive.js"))
+    assert script["status"] == 200 and script["body"]["bytes"] > 0
+
+    report = run(capsys, "analyze", str(capture), "--output", str(scanned["work"] / "report"))
+    details = {key: report[key] for key in ("warnings", "native_trace_records", "isolate_ids")}
+    assert report["native_trace_coverage"] is True, details
+    assert report["isolate_ids"], details
+    assert report["host_operation_count"] > 0, details
+    # lab/passive.js reads navigator.userAgent and navigator.webdriver, and the page runs
+    # eval and new Function: the engine must have seen the script and its dynamic children.
+    traced = {item["url"] for item in report["dynamic_scripts"]} | set(report["origin_values"])
+    assert any("host.docker.internal" in value for value in report["origin_values"]), traced
+    assert report["dynamic_scripts"], details
+    unhandled = [item for item in report["warnings"] if item.get("kind") == "native-format-unhandled"]
+    assert len(unhandled) < 20, unhandled[:5]
