@@ -133,10 +133,31 @@ Analysis verifies the capture inventory and rejects failed runs. Keep reports an
 - **Known-malicious** requires an exact match on your trusted list. **Review** flags static clues such as instruction-like text or combinations of input and networking references. Ordinary apps can trigger these heuristics. **Unknown** makes no safety claim.
 - A main document response with HTTP 401, 403 or 429 marks the visit blocked. Subresource errors stay in the network evidence. Older captures without frame labels cannot establish this outcome in offline analysis.
 
+## Scan a live site
+
+`scan` runs the page in VisibleV8 Chromium, which logs every property a script reads from inside the engine, with no script injected into the page. `analyze` then lists each script that read a property only automation has (`navigator.webdriver`, `callPhantom`, `$cdc_…`, `__playwright…`), and names its product where it can.
+
+```sh
+peach scan https://www.example.com/ --engine-image IMAGE@sha256:… --authorized \
+    --allow-host www.example.com --dwell-seconds 15 --max-requests 500
+peach analyze captures/<run-id> --output reports/example
+```
+
+A script is named by its address, or by the product cookie that a POST to the script's own address is answered with, which is how a sensor served from an unguessable first-party path is recognised. A script that matches neither is reported unnamed, with its address and what it read. Products that look for automation on behalf of advertisers are marked `ad traffic verification`; the rest are `access defence`.
+
+`scan` cannot run on an Apple Silicon Mac. [`scan-sites.yml`](.github/workflows/scan-sites.yml) runs it on GitHub's Linux runner for the addresses you give it, and keeps the captures for a day:
+
+```sh
+gh workflow run scan-sites.yml -f sites="https://www.example.com/ https://www.example.org/"
+```
+
+Each site is loaded once. A site whose `robots.txt` disallows the address is not visited. If a site does not answer the request for `robots.txt`, the engine's own browser asks for it, from a profile of its own.
+
 ## Limits
 
 - Live targets need `authorized: true` and an exact host allowlist. `scan` also reads the site's `robots.txt` and stops if it disallows the URL.
-- `scan` needs a VisibleV8 image pinned by `@sha256:` digest on a native linux/amd64 Docker daemon. Emulation is refused, so it does not run on an Apple Silicon Mac. No image is bundled: build [`docker/Dockerfile`](docker/Dockerfile) on a base the VisibleV8 project publishes, as [`test.yml`](.github/workflows/test.yml) does. Every release is scanned this way against the lab before it is published. No production site has been scanned.
+- `scan` needs a VisibleV8 image pinned by `@sha256:` digest on a native linux/amd64 Docker daemon. Emulation is refused. No image is bundled: build [`docker/Dockerfile`](docker/Dockerfile) on a base the VisibleV8 project publishes, as [`test.yml`](.github/workflows/test.yml) does. Every release is scanned this way against the lab before it is published.
+- A script that reads an automation-only property is looking for automation. What it concluded, and what the site did about it, is not in a capture.
 - `client` drives Chrome headless over the DevTools protocol, which a page can detect. After the dwell it reads `navigator.webdriver` with one `Runtime.evaluate`, and that command appears in `cdp-commands.json`. `scan` never sends `Runtime` or `Debugger` commands.
 - Firefox captures have the DOM, and a screenshot if the recipe asks for one, but no network records.
 - `--thumbnail` works with Chrome only.

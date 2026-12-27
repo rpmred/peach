@@ -36,6 +36,9 @@ needs something this Mac does not have" is a reason to run it elsewhere, not to 
 
 - `client`, `analyze`, `compare`, `replay`, the overlay and the companion run in
   `test.yml` on GitHub's Linux and Intel Mac runners.
+- `scan` against real sites: `gh workflow run scan-sites.yml -f sites="…"`, then
+  `gh run download` the `captures` artifact and run `peach analyze` on it here. Analysis
+  is plain Python and starts no browser. Do not rerun the scan to re-analyze.
 - `scan` runs in the `scan` job of `test.yml` and in `verify-scan` of `release.yml`: it
   builds `docker/Dockerfile` on the VisibleV8 project's published base and scans the lab.
   It cannot run on this Mac, which is ARM; peach refuses emulation.

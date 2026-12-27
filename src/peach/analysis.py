@@ -24,15 +24,59 @@ VENDORS = {
     "HUMAN / PerimeterX": ["perimeterx.net", "px-cdn.net", "px-cloud.net", "/px/"],
     "reCAPTCHA": ["google.com/recaptcha", "gstatic.com/recaptcha"],
     "Cloudflare Turnstile": ["challenges.cloudflare.com/turnstile"],
-    "Akamai": ["akamaizoom", "akamaihd.net"],
+    "Akamai": ["akamaizoom", "akamaihd.net", "/akam/"],
     "hCaptcha": ["hcaptcha.com"],
     "Arkose Labs": ["arkoselabs.com", "funcaptcha.com"],
     "Imperva": ["/_incapsula_resource"],
+    "Integral Ad Science": ["adsafeprotected.com"],
+    "DoubleVerify": ["doubleverify.com", "dv.tech"],
+    "Google ad traffic quality": ["adtrafficquality.google", "pagead2.googlesyndication.com/bg"],
 }
+# What a product looks for automation on behalf of. The rest defend access to the site.
+KINDS = {
+    "Integral Ad Science": "ad traffic verification",
+    "DoubleVerify": "ad traffic verification",
+    "Google ad traffic quality": "ad traffic verification",
+}
+# Properties that exist only under an automation tool, or only say whether one is driving
+# the browser. A script that reads one is looking for automation; nothing else uses them.
+PROBES = frozenset(
+    {
+        "webdriver",
+        "callPhantom",
+        "_phantom",
+        "phantom",
+        "__nightmare",
+        "domAutomation",
+        "domAutomationController",
+        "_Selenium_IDE_Recorder",
+        "_selenium",
+        "calledSelenium",
+        "__phantomas",
+        "$chrome_asyncScriptInfo",
+        "__lastWatirAlert",
+        "__lastWatirConfirm",
+        "__lastWatirPrompt",
+    }
+)
+PROBE_PREFIXES = (
+    "__webdriver",
+    "__$webdriver",
+    "__selenium",
+    "__driver_",
+    "__fxdriver",
+    "$cdc_",
+    "cdc_",
+    "__playwright",
+    "__pw_",
+    "__puppeteer",
+)
 # Cookies and headers each product is known to use. A name ending in "*" is a prefix.
 # These show that a product is in front of the site. They say nothing about its verdict.
 SIGNALS = {
-    "Akamai": {"cookies": ["_abck", "bm_sz", "ak_bmsc", "bm_sv"]},
+    "Akamai": {
+        "cookies": ["_abck", "bm_sz", "ak_bmsc", "bm_sv", "bm_s", "bm_so", "bm_mi", "bm_lso"]
+    },
     "DataDome": {"cookies": ["datadome"], "headers": ["x-datadome", "x-dd-b"]},
     "HUMAN / PerimeterX": {"cookies": ["_px2", "_px3", "_pxhd", "_pxvid", "_pxde"]},
     "Cloudflare Bot Management": {
@@ -73,6 +117,120 @@ def signals(network) -> dict:
                 entry["headers"] |= seen_headers
                 entry["urls"].append(record.get("url", ""))
     return found
+
+
+def _probe(fields) -> str:
+    """The automation-only property that a property read names, or nothing."""
+    if len(fields) < 3:
+        return ""
+    name = fields[2]
+    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
+        return ""
+    name = name[1:-1]
+    return name if name in PROBES or name.startswith(PROBE_PREFIXES) else ""
+
+
+def _address(url: str) -> str:
+    return url.split("?", 1)[0].split("#", 1)[0]
+
+
+def probing(traces, probed, network) -> list[dict]:
+    """The scripts the engine saw reading automation-only properties, by address.
+
+    A script is named after a product when its address is that product's, or when a POST
+    to the script's own address was answered with that product's cookie: a sensor posts
+    what it collected back to where it was served from. Otherwise it is left unnamed.
+    """
+    by_key = {(item.trace_file, item.isolate_id, item.script_id): item for item in traces}
+    answered = {}
+    for record in network:
+        if record.get("method") != "POST":
+            continue
+        given = record.get("cookies_set") or []
+        for vendor, known in SIGNALS.items():
+            if any(_named(name, known.get("cookies", [])) for name in given):
+                answered.setdefault(_address(record.get("url", "")), set()).add(vendor)
+    groups = {}
+    for script in traces:
+        counts = probed.get(id(script))
+        if not counts:
+            continue
+        # Code made by eval or new Function belongs to the script that made it.
+        owner = script
+        for parent in script.parent_chain:
+            if owner.url:
+                break
+            owner = by_key.get((script.trace_file, script.isolate_id, parent), owner)
+        address = _address(owner.url)
+        group = groups.setdefault(
+            address, {"scripts": 0, "reads": Counter(), "hashes": set(), "ids": []}
+        )
+        group["scripts"] += 1
+        group["reads"].update(counts)
+        group["ids"].append(script.script_id)
+        if script.source_complete:
+            group["hashes"].add(script.source_sha256)
+    found = []
+    for address, group in groups.items():
+        names = vendor_names(address)
+        detector, how = (names[0], "address") if names else (None, None)
+        if detector is None and len(answered.get(address, ())) == 1:
+            detector, how = next(iter(answered[address])), "cookie"
+        found.append(
+            {
+                "script": address or "(no address)",
+                "detector": detector,
+                "attributed_by": how,
+                "scripts": group["scripts"],
+                "reads": sum(group["reads"].values()),
+                "properties": sorted(group["reads"]),
+                "script_ids": group["ids"],
+                "source_sha256": sorted(group["hashes"]),
+            }
+        )
+    return sorted(found, key=lambda item: (-item["reads"], item["script"]))
+
+
+def with_probes(findings, probes) -> list[dict]:
+    """Findings, with what the engine saw each product's scripts look for."""
+    by_name = {item["detector"]: item for item in findings}
+    for probe in probes:
+        name = probe["detector"] or f"Unnamed script at {probe['script'][:200]}"
+        finding = by_name.get(name)
+        if finding is None:
+            finding = by_name[name] = {
+                "detector": name,
+                "status": "probing",
+                "confidence": "high",
+                "evidence": [],
+                "cookies": [],
+                "headers": [],
+                "native_executed_script_ids": [],
+                "source_hashes": [],
+                "inferred_block": False,
+                "vendor_verdict_known": False,
+            }
+            findings.append(finding)
+        elif finding["status"] != "executed":
+            if finding["status"] == "present":
+                # Known only by its cookie until now, and the addresses listed were every
+                # request that carried it. The script itself is better evidence.
+                finding["evidence"] = []
+            finding["status"], finding["confidence"] = "executed", "high"
+        if probe["script"] not in finding["evidence"]:
+            finding["evidence"].append(probe["script"])
+        finding["native_executed_script_ids"] = sorted(
+            {*finding["native_executed_script_ids"], *probe["script_ids"]}
+        )
+        finding["source_hashes"] = sorted({*finding["source_hashes"], *probe["source_sha256"]})
+        finding["automation_probes"] = sorted(
+            {*finding.get("automation_probes", []), *probe["properties"]}
+        )
+    for finding in findings:
+        finding.setdefault("automation_probes", [])
+        named = not finding["detector"].startswith("Unnamed script at ")
+        finding["kind"] = KINDS.get(finding["detector"], "access defence") if named else "unnamed"
+    return sorted(findings, key=lambda item: item["detector"])
 
 
 def load_capture(path: Path):
@@ -250,6 +408,7 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
     # what a tuple mentions is worked out once and remembered by the tuple's identity.
     by_origin = Counter()
     mentions = {}
+    probed = {}
     to_data_url = hardware_concurrency = 0
     for script in traces:
         for op in script.operations:
@@ -259,9 +418,14 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
                 found = mentions[id(op.fields)] = (
                     any("toDataURL" in part for part in op.fields),
                     any("hardwareConcurrency" in part for part in op.fields),
+                    _probe(op.fields),
                 )
             to_data_url += found[0]
             hardware_concurrency += found[1]
+            if found[2] and op.kind == "g":
+                probed.setdefault(id(script), Counter())[found[2]] += 1
+    probes = probing(traces, probed, network)
+    findings = with_probes(findings, probes)
     urls = {}
     for script in traces:
         urls.setdefault((script.trace_file, script.isolate_id, script.script_id), script.url)
@@ -281,6 +445,7 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
         "mode": "offline-analysis",
         "input_manifest": manifest,
         "findings": findings,
+        "automation_probes": probes,
         "scripts": rows,
         "network_count": len(network),
         "access_outcome": "explicit-denial" if blocked else "not-inferred",
@@ -401,7 +566,15 @@ def render_report(report):
     for item in report["findings"]:
         evidence = "".join(f"<li>{html.escape(v)}</li>" for v in item["evidence"])
         entries.append(
-            f"<article><h2>{html.escape(item['detector'])}</h2><p><b>{html.escape(item['status'])}</b> · confidence {html.escape(item['confidence'])}</p><ul>{evidence}</ul></article>"
+            f"<article><h2>{html.escape(item['detector'])}</h2>"
+            f"<p><b>{html.escape(item['status'])}</b> · "
+            f"confidence {html.escape(item['confidence'])}</p>"
+            + (
+                f"<p>Read: {html.escape(', '.join(item['automation_probes']))}</p>"
+                if item.get("automation_probes")
+                else ""
+            )
+            + f"<ul>{evidence}</ul></article>"
         )
     return (
         "<!doctype html><html lang='en'><meta charset='utf-8'><title>Peach evidence report</title><style>body{max-width:960px;margin:3rem auto;font:16px/1.5 system-ui;background:#f6f7fb;color:#172034}article{background:white;padding:1rem 1.5rem;border-radius:1rem;margin:1rem 0;border:1px solid #dce1ed}h1{color:#15234a}</style><h1>Offline acquisition evidence</h1><p>Script names and recorded execution are not vendor verdicts. This report makes no claim of undetectability.</p>"

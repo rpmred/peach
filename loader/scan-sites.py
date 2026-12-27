@@ -81,7 +81,9 @@ def summarize(capture, host):
         findings=[
             {
                 "detector": item["detector"],
+                "kind": item["kind"],
                 "status": item["status"],
+                "automation_probes": item["automation_probes"],
                 "evidence": [url[:140] for url in item["evidence"][:3]],
                 "cookies": item["cookies"],
                 "headers": item["headers"],

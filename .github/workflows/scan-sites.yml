@@ -12,8 +12,6 @@ on:
       dwell:
         description: Seconds to leave each page running
         default: "15"
-  push:
-    branches: [live-scan]
 
 permissions:
   contents: read
@@ -25,8 +23,8 @@ jobs:
     env:
       # visiblev8/vv8-base 1deefc6_147.0.7727.137, linux/amd64
       VV8_BASE: visiblev8/vv8-base@sha256:7a2e8228b4f98d3ba0d3fdfc9304ef70afa6091d53df4e9a1d6c02d8309f49c6
-      SITES: ${{ inputs.sites || 'https://www.bestbuy.com/ https://www.linkedin.com/ https://www.amazon.com/' }}
-      DWELL: ${{ inputs.dwell || '15' }}
+      SITES: ${{ inputs.sites }}
+      DWELL: ${{ inputs.dwell }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
