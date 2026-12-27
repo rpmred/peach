@@ -144,16 +144,25 @@ async def test_isolated_reader(local_page, monkeypatch):
         await reader.read_page(local_page + "redirect")
 
 
-async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
+@pytest.fixture
+def short_profile_root():
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="pc-", dir="/tmp") as directory:
+        yield Path(directory).resolve()
+
+
+async def test_unpacked_extension_in_chrome(short_profile_root, local_page, monkeypatch):
     import hashlib
     import os
+    import shlex
     import shutil
 
     from peach.cdp import BrowserProcess, JSONSocket, wait_discovery
 
     if not (binary := os.getenv("PEACH_TEST_EXTENSION")):
         pytest.skip("Dedicated Chrome for Testing job")
-    monkeypatch.setenv("HOME", str(tmp_path))
+    tmp_path = short_profile_root
     folder = tmp_path.resolve() / "extension"
     shutil.copytree(companion.install()["load_unpacked"], folder)
     config = folder / "manifest.json"
@@ -163,63 +172,38 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
     config.write_text(json.dumps(manifest))
     digest = hashlib.sha256(os.fsencode(folder)).digest()[:16]
     extension_id = "".join(chr(97 + int(d, 16)) for d in digest.hex())
-    setup = companion.install(extension_id)
+    # Chrome needs the runner's regular home for system services. Give just
+    # the native host a private home so clearing test data cannot touch user files.
+    with monkeypatch.context() as scoped:
+        scoped.setenv("HOME", str(tmp_path))
+        setup = companion.install(extension_id)
+    launcher = Path(json.loads(Path(setup["registered"]).read_text())["path"])
+    launcher.write_text(
+        launcher.read_text().replace(
+            "#!/bin/sh\n", "#!/bin/sh\nexport HOME=" + shlex.quote(str(tmp_path)) + "\n"
+        )
+    )
     profile = tmp_path / "profile"
     registry = profile / "NativeMessagingHosts"
     registry.mkdir(parents=True)
     shutil.copy(setup["registered"], registry)
     process = BrowserProcess(Path(binary), profile, 0)
+    process.arguments.append("--use-mock-keychain")
     process.arguments.extend(
         [f"--load-extension={folder}", f"--disable-extensions-except={folder}"]
     )
     await process.start()
     try:
         endpoint = await wait_discovery(0, process, 45)
-        # Load the lab as the main target before opening the panel in a background
-        # target. Serve the fixture from memory to isolate extension behavior from
-        # connection timing. The reader tests use the actual loopback HTTP server.
-        import base64
-
-        methods = {"Page.navigate", "Fetch.enable", "Fetch.fulfillRequest", "Target.createTarget"}
-        async with JSONSocket(endpoint, methods, 45) as page:
-
-            async def serve_fixture(message):
-                if message.get("method") != "Fetch.requestPaused":
-                    return
-                params = message["params"]
-                html = Path(__file__).parents[1] / "lab/index.html"
-                body = html.read_bytes() if params["resourceType"] == "Document" else b""
-                await page.call(
-                    "Fetch.fulfillRequest",
-                    {
-                        "requestId": params["requestId"],
-                        "responseCode": 200,
-                        "responseHeaders": [{"name": "Content-Type", "value": "text/html"}],
-                        "body": base64.b64encode(body).decode(),
-                    },
-                )
-
-            tasks = []
-
-            async def on_event(message):
-                if message.get("method") == "Fetch.requestPaused":
-                    tasks.append(asyncio.create_task(serve_fixture(message)))
-
-            page.handler = on_event
-            await page.call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+        async with JSONSocket(endpoint, {"Page.navigate", "Target.createTarget"}, 30) as page:
             visit = await page.call("Page.navigate", {"url": local_page})
             assert not visit.get("errorText"), visit
             opened = await page.call(
                 "Target.createTarget",
-                {
-                    "url": f"chrome-extension://{extension_id}/panel.html",
-                    "background": True,
-                },
+                {"url": f"chrome-extension://{extension_id}/panel.html", "background": True},
             )
             panel = endpoint.rsplit("/", 1)[0] + "/" + opened["targetId"]
-            # Keep answering lab subresources until the document has settled.
             await page.dwell(1)
-            await asyncio.gather(*tasks)
         async with JSONSocket(panel, {"Runtime.evaluate"}, 15) as channel:
 
             async def js(expression):
@@ -287,6 +271,11 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
                 "chrome.tabs.query({}).then(t => "
                 "t.filter(item => (item.url || item.pendingUrl)?.startsWith('http://127.0.0.1:')).length===2)"
             )
+    except Exception:
+        if process.log:
+            process.log.seek(0)
+            print(process.log.read().decode(errors="replace")[-3000:])
+        raise
     finally:
         await process.close()
 
