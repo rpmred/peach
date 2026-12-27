@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -111,3 +112,71 @@ esac
     assert result.returncode == exit_code
     assert (tmp_path / "attempts").read_text().splitlines() == ["smoke"] * (1 + exit_code)
     assert expected in (tmp_path / "verdict").read_text()
+
+
+def test_a_check_without_the_overlay_says_so(tmp_path):
+    for name, script in {
+        "uname": "echo Darwin arm64",
+        "python3": 'echo "$*" >arguments',
+        "gh": """case "$2" in
+download) for directory in "$@"; do :; done; touch "$directory/peach" ;;
+view) echo "Original notes" ;;
+edit) echo "$*" >verdict ;;
+esac
+""",
+    }.items():
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nset -eu\n" + script + "\n")
+        tool.chmod(0o700)
+    subprocess.run(
+        [LOADER / "check-apple-silicon.sh", "0.19", "--no-overlay"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PEACH_CHROMIUM": str(tmp_path / "python3"),
+        },
+        check=True,
+    )
+    assert (tmp_path / "arguments").read_text().endswith("0.19 --no-overlay\n")
+    verdict = (tmp_path / "verdict").read_text()
+    assert "Checked on Apple Silicon, without opening the overlay." in verdict
+
+
+@pytest.mark.parametrize(
+    "idle,version,tried,checked",
+    [
+        (600, "0.21", None, True),
+        (600, "0.21", "0.20", True),
+        (600, "1.00", "0.99", True),
+        (599, "0.21", None, False),  # Someone is using the Mac.
+        (600, "", None, False),  # The latest release has already been checked.
+        (600, "0.21", "0.21", False),
+        (600, "0.20", "0.21", False),  # 0.21 failed, so 0.20 is the latest again.
+    ],
+)
+def test_idle_check_runs_once_per_new_release_and_only_when_idle(
+    tmp_path, idle, version, tried, checked
+):
+    shutil.copy(LOADER / "idle-check.sh", tmp_path)
+    for name, script in {
+        "ioreg": f"echo '  |   \"HIDIdleTime\" = {idle}000000000'",
+        "unchecked-apple-silicon.sh": f'echo "{version}"',
+        "check-apple-silicon.sh": 'echo "$*" >>checks',
+    }.items():
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\n" + script + "\n")
+        tool.chmod(0o700)
+    if tried:
+        (tmp_path / "tried").write_text(tried + "\n")
+    for _ in range(2):
+        subprocess.run(
+            [tmp_path / "idle-check.sh", "run"],
+            cwd=tmp_path,
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            check=True,
+        )
+    checks = tmp_path / "checks"
+    assert (checks.read_text() if checks.exists() else "") == (
+        f"{version} --no-overlay\n" if checked else ""
+    )

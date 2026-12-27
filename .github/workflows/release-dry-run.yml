@@ -64,4 +64,7 @@ jobs:
       - run: uv run --managed-python --python 3.13 --extra test pytest --durations=6
       - run: |
           chmod +x dist/peach
-          PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
+          export PEACH_URL="file://$PWD/dist"
+          python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
+          # As idle-check.sh runs it. With no display, opening a window would fail on Linux.
+          env -u DISPLAY python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}" --no-overlay

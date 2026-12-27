@@ -1,7 +1,8 @@
 """Run a built peach end to end: loader, second stage, real Chrome, thumbnail window.
 
-Usage: smoke.py LOADER VERSION. Starts from an empty cache so the loader must fetch
-its second stage. PEACH_URL, when set, points the loader at unreleased assets.
+Usage: smoke.py LOADER VERSION [--no-overlay]. Starts from an empty cache so the loader
+must fetch its second stage. PEACH_URL, when set, points the loader at unreleased assets.
+With --no-overlay nothing appears on screen: Tk is loaded but opens no window.
 """
 
 import json
@@ -15,7 +16,8 @@ import urllib.request
 from pathlib import Path
 
 
-def main(loader, version):
+def main(loader, version, *options):
+    overlay = "--no-overlay" not in options
     with tempfile.TemporaryDirectory(prefix="peach-smoke-") as directory:
         work = Path(directory)
         environment = {**os.environ, "XDG_CACHE_HOME": str(work / "cache")}
@@ -58,19 +60,24 @@ def main(loader, version):
                 "budget": {"dwell_seconds": 3},
             }
             (work / "recipe.json").write_text(json.dumps(recipe))
-            result = json.loads(peach("client", "recipe.json", "--thumbnail"))
+            result = json.loads(peach("client", "recipe.json", *["--thumbnail"] * overlay))
         finally:
             lab.terminate()
             lab.wait()
 
-        assert result["thumbnail_frames_shown"] > 0, "the thumbnail window painted no frames"
+        if overlay:
+            assert result["thumbnail_frames_shown"] > 0, "the thumbnail window painted no frames"
+        else:
+            python = work / "cache" / "peach" / version / "bin" / "python3"
+            subprocess.run([python, "-Ic", "import tkinter"], check=True)
         capture = Path(result["captures"][0]["capture"])
         title = json.loads((capture / "page.json").read_text())["title"]
         assert title and title.encode() in page, f"captured the wrong page: {title!r}"
         assert (capture / "page.png").stat().st_size > 0
         peach("analyze", str(capture), "--output", str(work / "report"))
         assert (work / "report" / "analysis.html").is_file()
-        print(f"peach {version}: {title!r}, {result['thumbnail_frames_shown']} thumbnail frames")
+        frames = f"{result['thumbnail_frames_shown']} thumbnail frames" if overlay else "no overlay"
+        print(f"peach {version}: {title!r}, {frames}")
 
 
 main(*sys.argv[1:])
