@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from .errors import AnalysisError
+from .storage import body_path
 
 METHODS = frozenset({"Fetch.enable", "Fetch.fulfillRequest", "Fetch.failRequest"})
 # Headers that described the bytes on the wire, not the decoded body that was stored.
@@ -64,7 +65,7 @@ class Replay:
             return None
         status, headers, path = found
         self.served += 1
-        return status, headers, (self.root / path).read_bytes() if path else b""
+        return status, headers, body_path(self.root, {"path": path}).read_bytes() if path else b""
 
     def source(self) -> dict:
         manifest = (self.root / "manifest.json").read_bytes()

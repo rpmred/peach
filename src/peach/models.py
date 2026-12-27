@@ -114,7 +114,7 @@ class ClientRecipe:
     engine_family: str = "chromium"
     browser_executable: str = ""
     allow_local: bool = False
-    screenshot: bool = True
+    screenshot: bool = False
     output: str = "captures"
     budget: Budget = field(default_factory=Budget)
     # Read each target's robots.txt first, and do not visit what it disallows.

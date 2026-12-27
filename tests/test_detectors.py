@@ -4,7 +4,7 @@ from peach.storage import Store
 
 
 def record(url, **extra):
-    return {"url": url, "method": "GET", "status": 200, **extra}
+    return {"url": url, "method": "GET", "status": 200, "resource_type": "Script", **extra}
 
 
 def by_detector(network):

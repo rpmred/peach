@@ -48,6 +48,8 @@ def build_parser():
     analysis = commands.add_parser("analyze", help="Offline analysis only")
     analysis.add_argument("capture", type=Path)
     analysis.add_argument("--output", type=Path)
+    analysis.add_argument("--history", type=Path, help="Local script history directory")
+    analysis.add_argument("--denylist", type=Path, help="Trusted list of malicious SHA-256 hashes")
     comparison = commands.add_parser(
         "compare", help="Engine-family aware capture provenance comparison"
     )
@@ -169,7 +171,9 @@ def dispatch(args):
         elif args.command == "analyze":
             from .analysis import analyze
 
-            result = analyze(args.capture, args.output)
+            result = analyze(
+                args.capture, args.output, history=args.history, denylist=args.denylist
+            )
         elif args.command == "compare":
             from .analysis import compare
 

@@ -61,6 +61,9 @@ class NetworkRecord:
     error: str = ""
     body: dict | None = None
     body_error: str = ""
+    body_fallback: bool = False
+    frame_id: str = ""
+    main_document: bool = False
     request_body: dict | None = None
     request_headers: dict = field(default_factory=dict)
     response_headers: dict = field(default_factory=dict)
@@ -147,6 +150,7 @@ class Network:
                 self.requests[identity] = NetworkRecord(
                     identity, url, params.get("type", ""), request.get("method", "")
                 )
+                self.requests[identity].frame_id = params.get("frameId", "")
                 self.requests[identity].initiator = _initiator(params.get("initiator"))
                 self.starts[identity] = params.get("timestamp")
                 try:
@@ -246,6 +250,7 @@ class Network:
                 )
             content = bodies.get(record.request_id, fallback.get(record.url))
             if content is not None:
+                record.body_fallback = record.request_id not in bodies
                 record.body = store.body(content, record.mime_type)
             elif record.resource_type == "Script":
                 record.body_error = "script body not available from this browser baseline"
@@ -584,6 +589,9 @@ async def capture(
                 network.warnings.append(
                     {"artifact": "page.png", "screenshot_error": type(error).__name__}
                 )
+        main_frame = tree["frameTree"]["frame"]["id"]
+        for item in network.requests.values():
+            item.main_document = item.resource_type == "Document" and item.frame_id == main_frame
         network.storage(store, bodies, fallback)
         store.json("page.json", page)
         store.json("cdp-commands.json", socket.audit())
@@ -591,7 +599,10 @@ async def capture(
             task.cancel()
         result = {
             "network_requests": len(network.requests),
-            "blocked": any(item.status in {401, 403, 429} for item in network.requests.values()),
+            "blocked": any(
+                item.main_document and item.status in {401, 403, 429}
+                for item in network.requests.values()
+            ),
             "body_bytes": network.total,
             "body_capture_warnings": len(network.warnings),
         }

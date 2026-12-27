@@ -7,10 +7,12 @@ import json
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import SCHEMA_VERSION
-from .errors import AnalysisError
 from .beacons import candidate_payloads, sensor_summary
+from .errors import AnalysisError
+from .intelligence import inventory, read_list, remember, script_response
 from .storage import file_digest
 from .vv8 import TraceReader
 
@@ -135,43 +137,64 @@ def load_capture(path: Path):
     return root, manifest
 
 
+def vendor_names(url):
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        return []
+    if not host or parts.scheme not in {"https", "http"}:
+        return []
+    path = parts.path.lower()
+    found = []
+    for vendor, tokens in VENDORS.items():
+        for token in tokens:
+            domain, separator, route = token.partition("/")
+            if domain and "." in domain:
+                if host != domain and not host.endswith("." + domain):
+                    continue
+                if separator and not path.startswith("/" + route):
+                    continue
+            elif separator:
+                if token.endswith("/"):
+                    if not path.startswith(token):
+                        continue
+                elif not path.endswith(token):
+                    continue
+            elif path.rsplit("/", 1)[-1] not in {token, token + ".js", token + ".min.js"}:
+                continue
+            found.append(vendor)
+            break
+    return found
+
+
 def extract_evidence(network, scripts):
     matches = {}
-    source_urls = set()
-    for script in scripts:
-        if script.url:
-            source_urls.add(script.url)
     for record in network:
-        for vendor, tokens in VENDORS.items():
-            if any(token in record["url"].lower() for token in tokens):
+        if script_response(record):
+            for vendor in vendor_names(record["url"]):
                 matches.setdefault(vendor, []).append(record["url"])
     signalled = signals(network)
+    native = {}
+    for script in scripts:
+        for vendor in vendor_names(script.url):
+            native.setdefault(vendor, []).append(script)
     reports = []
-    turnstile = {"Cloudflare Turnstile"} & set(source_urls)
-    for vendor in sorted(set(matches) | set(signalled) | turnstile):
+    for vendor in sorted(set(matches) | set(signalled) | set(native)):
         evidence = matches.get(vendor, [])
         signal = signalled.get(vendor, {"cookies": set(), "headers": set(), "urls": []})
-        if evidence:
-            urls = evidence
-            status = "loaded"
-            confidence = "medium"
-        elif vendor in signalled:
-            # Its cookie or header was seen, but none of its scripts in this capture.
-            urls = signal["urls"]
-            status = "present"
-            confidence = "medium"
-        else:
-            urls = [url for url in source_urls if "challenges.cloudflare.com/turnstile" in url]
-            if not urls:
-                continue
-            status = "suspected"
-            confidence = "low"
-        trace_ids = [
-            script.script_id for script in scripts if script.url in urls and script.active_lines
-        ]
+        attributed = native.get(vendor, [])
+        urls = list(dict.fromkeys(evidence + [script.url for script in attributed]))
+        trace_ids = [script.script_id for script in attributed if script.active_lines]
         if trace_ids:
-            status = "executed"
-            confidence = "high"
+            status, confidence = "executed", "high"
+        elif evidence:
+            status, confidence = "loaded", "medium"
+        elif vendor in signalled:
+            status, confidence = "present", "medium"
+            urls = signal["urls"]
+        else:
+            status, confidence = "suspected", "low"
         reports.append(
             {
                 "detector": vendor,
@@ -181,7 +204,9 @@ def extract_evidence(network, scripts):
                 "cookies": sorted(signal["cookies"]),
                 "headers": sorted(signal["headers"]),
                 "native_executed_script_ids": trace_ids,
-                "source_hashes": [script.source_sha256 for script in scripts if script.url in urls],
+                "source_hashes": [
+                    script.source_sha256 for script in attributed if script.source_complete
+                ],
                 "inferred_block": False,
                 "vendor_verdict_known": False,
             }
@@ -189,7 +214,7 @@ def extract_evidence(network, scripts):
     return reports
 
 
-def analyze(path: Path, output: Path | None = None):
+def analyze(path: Path, output: Path | None = None, *, history=None, denylist=None):
     root, manifest = load_capture(path)
     network = json.loads((root / "network.json").read_text())
     if not isinstance(network, list):
@@ -234,12 +259,23 @@ def analyze(path: Path, output: Path | None = None):
     urls = {}
     for script in traces:
         urls.setdefault((script.trace_file, script.isolate_id, script.script_id), script.url)
-    blocked = any(record.get("status") in {401, 403, 429} for record in network)
+    blocked = any(
+        record.get("main_document") and record.get("status") in {401, 403, 429}
+        for record in network
+    )
+    if denylist is not None and not denylist.is_file():
+        raise AnalysisError("Hash list missing")
+    rows = inventory(root, network, traces, read_list(denylist))
+    if history is not None:
+        if history.resolve().is_relative_to(root):
+            raise AnalysisError("Keep script history outside the capture")
+        remember(history, rows)
     report = {
         "schema_version": SCHEMA_VERSION,
         "mode": "offline-analysis",
         "input_manifest": manifest,
         "findings": findings,
+        "scripts": rows,
         "network_count": len(network),
         "access_outcome": "explicit-denial" if blocked else "not-inferred",
         "native_trace_coverage": bool(traces),
@@ -348,6 +384,14 @@ def differential(left: Path, right: Path, output: Path | None = None):
 
 def render_report(report):
     entries = []
+    for row in report.get("scripts", []):
+        label = html.escape(row["classification"])
+        reason = html.escape(row["reason"])
+        digest = row["sha256"] or "No complete digest"
+        entries.append(
+            f"<article><h2>{label}</h2><p>{reason}</p><code>{digest}</code>"
+            f"<p>{html.escape(row['url'])}</p></article>"
+        )
     for item in report["findings"]:
         evidence = "".join(f"<li>{html.escape(v)}</li>" for v in item["evidence"])
         entries.append(

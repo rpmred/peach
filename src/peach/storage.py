@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import os
 import re
 import tempfile
@@ -105,3 +105,16 @@ class Store:
                     known = file_digest(path)
                 files.append({"path": relative, "sha256": known[0], "bytes": known[1]})
         self.json("artifacts.json", files)
+
+
+def body_path(root, artifact):
+    """Only direct body files in a capture already checked by load_capture."""
+    from .errors import AnalysisError
+
+    name = artifact.get("path") if isinstance(artifact, dict) else None
+    if not isinstance(name, str) or not re.fullmatch(r"bodies/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+", name):
+        raise AnalysisError("Invalid body reference")
+    path = root / name
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        raise AnalysisError("Missing or linked body")
+    return path

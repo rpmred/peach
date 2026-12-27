@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from .storage import body_path
+
 
 def candidate_payloads(request_records, capture_root: Path):
     """Return parsed POST bodies that look like lab sensor beacons.
@@ -26,7 +28,10 @@ def candidate_payloads(request_records, capture_root: Path):
         if not artifact or not artifact.get("path"):
             continue
         try:
-            data = (capture_root / artifact["path"]).read_bytes()
+            body = body_path(capture_root, artifact)
+            if body.stat().st_size > 1_048_576:
+                continue
+            data = body.read_bytes()
         except (OSError, KeyError):
             continue
         if len(data) > 1_048_576:
