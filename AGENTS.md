@@ -39,5 +39,8 @@ needs something this Mac does not have" is a reason to run it elsewhere, not to 
 - `scan` runs in the `scan` job of `test.yml` and in `verify-scan` of `release.yml`: it
   builds `docker/Dockerfile` on the VisibleV8 project's published base and scans the lab.
   It cannot run on this Mac, which is ARM; peach refuses emulation.
-- The Firefox adapter (`src/peach/bidi.py`) has still never been run against a real
-  Firefox. Until it has, say so whenever it comes up.
+- The Firefox adapter runs against the runner's own Firefox in
+  `tests/test_firefox_native.py`. On Linux the workflows set `PEACH_REQUIRE_FIREFOX`, so
+  that test fails instead of skipping if Firefox is missing.
+- `pytest -rs` in the workflows lists every skipped test and why. Read that list: a
+  subsystem whose test was skipped has not been run.

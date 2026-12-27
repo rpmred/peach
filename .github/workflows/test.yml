@@ -49,7 +49,7 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/chrome.zip" "$RUNNER_TEMP/chrome"
           export PEACH_TEST_EXTENSION="$RUNNER_TEMP/chrome/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
           uv run --managed-python --python 3.13 --extra test pytest tests/test_companion.py -k unpacked
-      - run: uv run --managed-python --python 3.13 --extra test pytest
+      - run: uv run --managed-python --python 3.13 --extra test pytest -rs
 
   # The one path that needs a real VisibleV8 engine: build the scanner image on the base
   # the VisibleV8 project publishes, and scan the lab with it. A local registry gives the
