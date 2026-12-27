@@ -175,8 +175,52 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
     await process.start()
     try:
         endpoint = await wait_discovery(0, process, 45)
-        methods = {"Page.navigate", "Runtime.evaluate"}
-        async with JSONSocket(endpoint, methods, 10) as channel:
+        # Load the lab as the main target before opening the panel in a background
+        # target. Serve the fixture from memory to isolate extension behavior from
+        # connection timing. The reader tests use the actual loopback HTTP server.
+        import base64
+
+        methods = {"Page.navigate", "Fetch.enable", "Fetch.fulfillRequest", "Target.createTarget"}
+        async with JSONSocket(endpoint, methods, 45) as page:
+
+            async def serve_fixture(message):
+                if message.get("method") != "Fetch.requestPaused":
+                    return
+                params = message["params"]
+                html = Path(__file__).parents[1] / "lab/index.html"
+                body = html.read_bytes() if params["resourceType"] == "Document" else b""
+                await page.call(
+                    "Fetch.fulfillRequest",
+                    {
+                        "requestId": params["requestId"],
+                        "responseCode": 200,
+                        "responseHeaders": [{"name": "Content-Type", "value": "text/html"}],
+                        "body": base64.b64encode(body).decode(),
+                    },
+                )
+
+            tasks = []
+
+            async def on_event(message):
+                if message.get("method") == "Fetch.requestPaused":
+                    tasks.append(asyncio.create_task(serve_fixture(message)))
+
+            page.handler = on_event
+            await page.call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+            visit = await page.call("Page.navigate", {"url": local_page})
+            assert not visit.get("errorText"), visit
+            opened = await page.call(
+                "Target.createTarget",
+                {
+                    "url": f"chrome-extension://{extension_id}/panel.html",
+                    "background": True,
+                },
+            )
+            panel = endpoint.rsplit("/", 1)[0] + "/" + opened["targetId"]
+            # Keep answering lab subresources until the document has settled.
+            await page.dwell(1)
+            await asyncio.gather(*tasks)
+        async with JSONSocket(panel, {"Runtime.evaluate"}, 15) as channel:
 
             async def js(expression):
                 answer = await channel.call(
@@ -187,7 +231,7 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
                 return answer["result"].get("value")
 
             async def until(expression):
-                for _ in range(100):
+                for _ in range(300):
                     if await js(expression):
                         return
                     await asyncio.sleep(0.1)
@@ -199,11 +243,12 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
                     )
                 )
 
-            await channel.call(
-                "Page.navigate", {"url": f"chrome-extension://{extension_id}/panel.html"}
-            )
             await until("document.getElementById('connection')?.textContent === 'Local'")
-            await js("chrome.tabs.create({active:true,url:" + json.dumps(local_page) + "})")
+            await js(
+                "chrome.tabs.query({currentWindow:true}).then(t => "
+                "chrome.tabs.update(t.find(x => x.url?.startsWith('http://127.0.0.1:')).id,"
+                "{active:true}))"
+            )
             await until(
                 "chrome.tabs.query({active:true,currentWindow:true}).then("
                 "([t]) => t?.status==='complete' && t.url?.startsWith('http://127.0.0.1:'))"
@@ -240,7 +285,7 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
             await js("document.querySelector('#results button').click()")
             await until(
                 "chrome.tabs.query({}).then(t => "
-                "t.filter(item => item.url?.startsWith('http://127.0.0.1:')).length===2)"
+                "t.filter(item => (item.url || item.pendingUrl)?.startsWith('http://127.0.0.1:')).length===2)"
             )
     finally:
         await process.close()

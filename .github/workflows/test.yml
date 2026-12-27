@@ -32,7 +32,6 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
           echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - run: uv run --managed-python --python 3.13 --extra test pytest
       - name: Exercise the unpacked panel in Chrome for Testing
         if: runner.os == 'macOS'
         run: |
@@ -42,3 +41,4 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/chrome.zip" "$RUNNER_TEMP/chrome"
           export PEACH_TEST_EXTENSION="$RUNNER_TEMP/chrome/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
           uv run --managed-python --python 3.13 --extra test pytest tests/test_companion.py -k unpacked
+      - run: uv run --managed-python --python 3.13 --extra test pytest
