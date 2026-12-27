@@ -4,6 +4,7 @@ Runs only where PEACH_VV8_IMAGE names an image built from docker/Dockerfile and 
 digest, on a native x86_64 Linux Docker daemon. test.yml builds one on GitHub's runner.
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -14,6 +15,7 @@ import pytest
 from peach.cdp import FORBIDDEN
 from peach.cli import main
 from peach.lab import serve
+from peach.vv8 import TraceReader
 
 IMAGE = os.environ.get("PEACH_VV8_IMAGE", "")
 pytestmark = pytest.mark.skipif(not IMAGE, reason="PEACH_VV8_IMAGE is not set")
@@ -92,10 +94,21 @@ def test_a_scan_of_the_lab_is_traced_by_the_engine(scanned, capsys):
     assert report["native_trace_coverage"] is True, details
     assert report["isolate_ids"], details
     assert report["host_operation_count"] > 0, details
-    # lab/passive.js reads navigator.userAgent and navigator.webdriver, and the page runs
-    # eval and new Function: the engine must have seen the script and its dynamic children.
-    traced = {item["url"] for item in report["dynamic_scripts"]} | set(report["origin_values"])
-    assert any("host.docker.internal" in value for value in report["origin_values"]), details
-    assert report["dynamic_scripts"], details
+    # The page runs eval and new Function: each is traced as a child of the page's script.
+    page_url = f"http://host.docker.internal:{scanned['port']}/"
+    assert {item["loader_url"] for item in report["dynamic_scripts"]} == {page_url}, details
+    assert len(report["dynamic_scripts"]) >= 2, details
+    # lab/passive.js reads navigator.userAgent and navigator.webdriver. The engine saw both,
+    # and the source it recorded is byte for byte the response the capture stored.
+    scripts = [
+        item for log in sorted((capture / "traces").iterdir()) for item in TraceReader().read(log)
+    ]
+    passive = next(item for item in scripts if item.url.endswith("/collectors/passive.js"))
+    read = {operation.fields[-1] for operation in passive.operations if operation.kind == "g"}
+    assert {'"userAgent"', '"webdriver"'} <= read, read
+    lab_source = (Path(__file__).parents[1] / "lab/passive.js").read_bytes()
+    assert passive.source_complete, details
+    assert passive.source_sha256 == hashlib.sha256(lab_source).hexdigest(), details
+    assert passive.source_sha256 == script["body"]["sha256"], details
     unhandled = [item for item in report["warnings"] if item.get("kind") == "native-format-unhandled"]
     assert len(unhandled) < 20, unhandled[:5]
