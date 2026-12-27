@@ -67,9 +67,29 @@ jobs:
           chmod +x dist/peach
           PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
 
+  # A release is not published unless a real VisibleV8 engine has scanned the lab with it.
+  verify-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # visiblev8/vv8-base 1deefc6_147.0.7727.137, linux/amd64
+      VV8_BASE: visiblev8/vv8-base@sha256:7a2e8228b4f98d3ba0d3fdfc9304ef70afa6091d53df4e9a1d6c02d8309f49c6
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build the scanner image and give it a digest
+        run: |
+          docker run -d -p 5000:5000 --name registry registry:2
+          docker pull -q "$VV8_BASE"
+          docker build -q -f docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
+          docker push -q localhost:5000/peach-vv8:test
+          image=$(docker image inspect localhost:5000/peach-vv8:test --format '{{index .RepoDigests 0}}')
+          echo "PEACH_VV8_IMAGE=$image" >> "$GITHUB_ENV"
+      - run: uv run --managed-python --python 3.13 --extra test pytest tests/test_scan_native.py -x
+
   # A prerelease until verify-release has run what GitHub serves.
   publish:
-    needs: [build, verify-build]
+    needs: [build, verify-build, verify-scan]
     runs-on: ubuntu-latest
     permissions:
       contents: write

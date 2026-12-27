@@ -136,7 +136,7 @@ Analysis verifies the capture inventory and rejects failed runs. Keep reports an
 ## Limits
 
 - Live targets need `authorized: true` and an exact host allowlist. `scan` also reads the site's `robots.txt` and stops if it disallows the URL.
-- `scan` needs a VisibleV8 image that you build yourself, pinned by `@sha256:` digest, on a native linux/amd64 Docker daemon. Emulation is refused. No image is bundled, and `scan` has not been run end to end against a real image. See [`VALIDATION.md`](VALIDATION.md) and [`docker/Dockerfile`](docker/Dockerfile).
+- `scan` needs a VisibleV8 image pinned by `@sha256:` digest on a native linux/amd64 Docker daemon. Emulation is refused, so it does not run on an Apple Silicon Mac. No image is bundled: build [`docker/Dockerfile`](docker/Dockerfile) on a base the VisibleV8 project publishes, as [`test.yml`](.github/workflows/test.yml) does. Every release is scanned this way against the lab before it is published. No production site has been scanned.
 - `client` drives Chrome headless over the DevTools protocol, which a page can detect. After the dwell it reads `navigator.webdriver` with one `Runtime.evaluate`, and that command appears in `cdp-commands.json`. `scan` never sends `Runtime` or `Debugger` commands.
 - Firefox captures have the DOM, and a screenshot if the recipe asks for one, but no network records.
 - `--thumbnail` works with Chrome only.

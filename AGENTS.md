@@ -24,3 +24,16 @@ runs the suite on GitHub's Linux and Intel Mac runners. Follow it with
   `main`. A release is only published if it passes on Linux and an Intel Mac.
 - This preference does not lift the rule above: no tests, Chrome or overlay on this Mac
   without being asked for that run.
+
+## Run every major subsystem
+
+The owner's rule: each major subsystem is run for real as part of any work on it. "It
+needs something this Mac does not have" is a reason to run it elsewhere, not to skip it.
+
+- `client`, `analyze`, `compare`, `replay`, the overlay and the companion run in
+  `test.yml` on GitHub's Linux and Intel Mac runners.
+- `scan` runs in the `scan` job of `test.yml` and in `verify-scan` of `release.yml`: it
+  builds `docker/Dockerfile` on the VisibleV8 project's published base and scans the lab.
+  It cannot run on this Mac, which is ARM; peach refuses emulation.
+- The Firefox adapter (`src/peach/bidi.py`) has still never been run against a real
+  Firefox. Until it has, say so whenever it comes up.
