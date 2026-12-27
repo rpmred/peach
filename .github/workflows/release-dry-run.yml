@@ -2,6 +2,11 @@ name: release-dry-run
 
 on:
   workflow_dispatch:
+    inputs:
+      repeat_intel:
+        description: Run four Intel Mac checks instead of one Mac and one Linux check
+        type: boolean
+        default: false
 
 # Exercise the release build and local archives without publishing a tag.
 permissions:
@@ -36,7 +41,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, ubuntu-latest]
+        os: ${{ fromJSON(inputs.repeat_intel && '["macos-26-intel"]' || '["macos-26-intel","ubuntu-latest"]') }}
+        copy: ${{ fromJSON(inputs.repeat_intel && '[1,2,3,4]' || '[1]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -52,7 +58,7 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
           echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - run: uv run --managed-python --python 3.13 --extra test pytest
+      - run: uv run --managed-python --python 3.13 --extra test pytest --durations=6
       - run: |
           chmod +x dist/peach
           PEACH_URL="file://$PWD/dist" python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
