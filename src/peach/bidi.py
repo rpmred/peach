@@ -7,9 +7,8 @@ import base64
 import json
 import os
 import socket
+import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
-from urllib.request import urlopen
 
 from .cdp import JSONSocket, stop
 from .errors import EngineUnavailable
@@ -19,6 +18,7 @@ from .storage import Store, scratch
 METHODS = frozenset(
     {
         "session.status",
+        "session.new",
         "browsingContext.create",
         "browsingContext.getTree",
         "browsingContext.navigate",
@@ -29,38 +29,47 @@ METHODS = frozenset(
 )
 
 
-def _http_json(port: int):
-    with urlopen(f"http://127.0.0.1:{port}/session", timeout=1) as response:
-        packet = json.loads(response.read(65_536))
-    value = packet.get("value", packet)
-    capabilities = value.get("capabilities", value)
-    remote = capabilities.get("webSocketUrl")
-    if not remote:
-        raise EngineUnavailable("Direct BiDi did not expose its webSocketUrl")
-    parsed = urlsplit(remote)
-    if (
-        parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.scheme != "ws"
-        or parsed.port != port
-    ):
-        raise EngineUnavailable("Only explicitly selected loopback BiDi endpoints are used")
-    return remote
+def _listening(port: int) -> str:
+    """The session socket's address, once Firefox is accepting connections on it.
+
+    Firefox serves WebDriver BiDi on the debugging port itself, at /session. There is
+    no HTTP document to ask first.
+    """
+    with socket.create_connection(("127.0.0.1", port), timeout=1):
+        return f"ws://127.0.0.1:{port}/session"
 
 
-async def endpoint(port: int, timeout_seconds: float = 15):
+async def endpoint(port: int, timeout_seconds: float = 15, process=None, log=None):
     if not isinstance(port, int) or not 1 <= port <= 65_535:
         return None
     try:
         async with asyncio.timeout(timeout_seconds):
             while True:
+                if process is not None and process.returncode is not None:
+                    raise EngineUnavailable(
+                        f"Firefox exited with status {process.returncode} before its "
+                        f"protocol was ready{_last_line(log)}"
+                    )
                 try:
-                    return await asyncio.to_thread(_http_json, port)
-                except (OSError, ValueError, KeyError):
+                    return await asyncio.to_thread(_listening, port)
+                except OSError:
                     await asyncio.sleep(0.05)
     except TimeoutError as error:
         raise EngineUnavailable(
-            f"Direct Firefox BiDi endpoint timed out after {timeout_seconds}s"
+            f"Direct Firefox BiDi endpoint timed out after {timeout_seconds}s{_last_line(log)}"
         ) from error
+
+
+def _last_line(log) -> str:
+    """What Firefox last wrote to stderr, to say why it is not answering."""
+    if log is None:
+        return ""
+    try:
+        log.seek(max(0, log.seek(0, 2) - 4096))
+        lines = log.read().decode(errors="replace").strip().splitlines()
+    except (OSError, ValueError):
+        return ""
+    return f": {lines[-1][:300]}" if lines else ""
 
 
 async def run_binary(binary: Path, recipe, target: str):
@@ -78,6 +87,7 @@ async def _visit(binary: Path, recipe, target: str, store: Store):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
+        log = tempfile.TemporaryFile(mode="a+b")
         process = await asyncio.create_subprocess_exec(
             str(binary),
             "--no-remote",
@@ -85,16 +95,22 @@ async def _visit(binary: Path, recipe, target: str, store: Store):
             profile,
             "--remote-debugging-port",
             str(port),
+            # Firefox refuses a socket whose Origin it was not told to expect.
+            "--remote-allow-origins",
+            "http://localhost",
             "--headless",
             "about:blank",
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=log,
             start_new_session=True,
         )
         try:
-            address = await endpoint(port, min(15, recipe.budget.command_seconds))
+            # A first start builds the profile, which takes far longer than a command.
+            address = await endpoint(port, 60, process, log)
             async with JSONSocket(address, raw_methods(), recipe.budget.command_seconds) as ws_bidi:
+                # Nothing else is answered until a session exists.
+                await ws_bidi.call("session.new", {"capabilities": {}})
                 tree = await ws_bidi.call("browsingContext.getTree", {"maxDepth": 0})
                 contexts = tree.get("contexts", [])
                 if contexts:
@@ -152,6 +168,7 @@ async def _visit(binary: Path, recipe, target: str, store: Store):
                 )
         finally:
             await stop(process)
+            log.close()
     store.finish(
         {
             "mode": "client",

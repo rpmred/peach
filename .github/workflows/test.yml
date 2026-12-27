@@ -32,6 +32,8 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           # The runner's /usr/bin/chromium is an unpacked zip whose sandbox Ubuntu blocks.
           echo "PEACH_CHROMIUM=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          # The Firefox adapter is run for real here: fail, do not skip, if Firefox is gone.
+          echo "PEACH_REQUIRE_FIREFOX=1" >> "$GITHUB_ENV"
       - name: Inspect the Apple Silicon archive on Intel
         if: runner.os == 'macOS'
         run: |
