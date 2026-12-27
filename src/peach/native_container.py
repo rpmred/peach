@@ -47,6 +47,17 @@ async def main() -> None:
     finally:
         if browser.process and browser.process.returncode is None:
             await browser.close()
+    if config.get("policy_only"):
+        # A robots.txt was read. No page ran, so there is no trace to require.
+        store.finish(
+            {
+                "mode": "scan",
+                "status": "blocked" if result["blocked"] else "captured",
+                "target": config["target"],
+                "policy_only": True,
+            }
+        )
+        return
     all_logs = []
     for directory in (Path("/work/output"), Path("/work/traces")):
         if directory.is_dir():

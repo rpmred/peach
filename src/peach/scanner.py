@@ -26,33 +26,118 @@ FORBIDDEN_COMMANDS = {
 }
 
 
-def check_robots(url: str):
+AGENT = "PeachResearchBrowser/0.1"
+# As much of a robots.txt as Google reads. Large sites' files run well past 64 KiB.
+ROBOTS_LIMIT = 512_000
+
+
+class RobotsUnreachable(ConfigurationError):
+    """The site gave no answer at all to a request for its robots.txt."""
+
+
+def _policy_url(url: str) -> str:
+    return urlsplit(url)._replace(path="/robots.txt", query="", fragment="").geturl()
+
+
+def _policy(data: bytes, url: str, **how) -> dict:
+    if len(data) > ROBOTS_LIMIT:
+        raise ConfigurationError("Robots document exceeds the authorization check limit")
+    parser = urllib.robotparser.RobotFileParser()
+    parser.parse(data.decode("utf-8", errors="replace").splitlines())
+    allowed = bool(parser.can_fetch(AGENT, url))
+    return {"allowed": allowed, "status": 200, "url": _policy_url(url), **how}
+
+
+def check_robots(url: str, timeout: float = 20):
     """One permission-bearing robots lookup per scan, not another crawl task."""
-    origin = urlsplit(url)
-    policy_url = origin._replace(path="/robots.txt", query="", fragment="").geturl()
-    request = urllib.request.Request(policy_url, headers={"User-Agent": "PeachResearchBrowser/0.1"})
+    policy_url = _policy_url(url)
+    headers = {"User-Agent": AGENT, "Accept": "text/plain, */*;q=0.1", "Accept-Language": "en"}
+    request = urllib.request.Request(policy_url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            data = response.read(65_537)
-        if len(data) > 65_536:
-            raise ConfigurationError("Robots document exceeds the authorization check limit")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            data = response.read(ROBOTS_LIMIT + 1)
     except urllib.error.HTTPError as error:
         return {"allowed": error.code in {404, 410}, "status": error.code, "url": policy_url}
     except urllib.error.URLError as error:
-        raise ConfigurationError(
+        raise RobotsUnreachable(
             "Robots policy was inaccessible; authorization cannot be inferred"
         ) from error
-    except (OSError, ValueError) as error:
+    except OSError as error:
+        raise RobotsUnreachable(
+            f"The site did not answer a request for its robots policy: {type(error).__name__}"
+        ) from error
+    except ValueError as error:
         raise ConfigurationError(
             f"Could not resolve target robots policy: {type(error).__name__}"
         ) from error
-    parser = urllib.robotparser.RobotFileParser()
-    parser.parse(data.decode("utf-8", errors="replace").splitlines())
-    return {
-        "allowed": bool(parser.can_fetch("PeachResearchBrowser/0.1", url)),
-        "status": 200,
-        "url": policy_url,
-    }
+    return _policy(data, url)
+
+
+def _job(root: Path, job: dict) -> None:
+    for child in ("engine", "output", "traces", "profile"):
+        (root / child).mkdir(mode=0o777)
+    root.chmod(0o777)
+    (root / "profile").chmod(0o777)
+    fixed = {"version": 1, "executable": "/opt/chromium.org/chromium/chrome"}
+    (root / "job.json").write_text(json.dumps({**fixed, **job}))
+
+
+def _run(engine, root: Path, lab: bool, limit: float) -> int:
+    try:
+        return subprocess.run(engine.arguments(root, lab), timeout=limit, check=False).returncode
+    except subprocess.TimeoutExpired as error:
+        raise EngineUnavailable(
+            f"Native scanner container did not finish within {limit:g} seconds"
+        ) from error
+
+
+def engine_robots(engine, url: str, hostnames: list[str], lab: bool = False) -> dict:
+    """Read robots.txt with the engine's own browser.
+
+    Some sites answer nothing but a browser. The policy is then asked for by the browser
+    that would make the visit, in a container and profile of its own, so the visit itself
+    still starts from a clean profile.
+    """
+    unreachable = "Robots policy was inaccessible to the engine as well; authorization unknown"
+    with scratch("peach-vv8-policy-") as directory:
+        root = Path(directory)
+        budget = Budget(dwell_seconds=2.0)
+        _job(
+            root,
+            {
+                "authorized": True,
+                "target": _policy_url(url),
+                "allow_hosts": hostnames,
+                "allow_local": lab,
+                "budget": {name: getattr(budget, name) for name in Budget.__dataclass_fields__},
+                "screenshot": False,
+                "policy_only": True,
+            },
+        )
+        if _run(engine, root, lab, 120):
+            raise ConfigurationError(unreachable)
+        source = engine_directory(root)
+        try:
+            network = json.loads((source / "network.json").read_text())
+            document = next(item for item in network if item.get("main_document"))
+            status = int(document.get("status") or 0)
+            if status != 200:
+                if not status:
+                    raise ConfigurationError(unreachable)
+                allowed = status in {404, 410}
+                return {
+                    "allowed": allowed,
+                    "status": status,
+                    "url": _policy_url(url),
+                    "fetched_by": "engine",
+                }
+            body = Path(document["body"]["path"])
+            if body.is_absolute() or body.parts[0] != "bodies" or ".." in body.parts:
+                raise ConfigurationError(unreachable)
+            data = (source / body).read_bytes()
+        except (OSError, ValueError, KeyError, TypeError, StopIteration, IndexError) as error:
+            raise ConfigurationError(unreachable) from error
+    return _policy(data, url, fetched_by="engine")
 
 
 def execute(options, image: str, context: str = ""):
@@ -63,9 +148,15 @@ def execute(options, image: str, context: str = ""):
     requested = options.target
     origin = urlsplit(requested)
     lab = options.allow_local and origin.hostname in {"127.0.0.1", "localhost", "::1"}
-    robots = {"allowed": True, "lab_exception": True} if lab else check_robots(requested)
+    if lab:
+        robots = {"allowed": True, "lab_exception": True}
+    else:
+        try:
+            robots = check_robots(requested)
+        except RobotsUnreachable:
+            robots = engine_robots(engine, requested, options.allow_hosts)
     if not robots["allowed"]:
-        raise ConfigurationError("Robots policy disallows this target")
+        raise ConfigurationError(f"Robots policy disallows this target: {robots['url']}")
     if lab:
         if context or os.getenv("PEACH_ALLOW_CONTAINER_LOCAL") != "1":
             raise ConfigurationError(
@@ -81,37 +172,20 @@ def execute(options, image: str, context: str = ""):
     # The container writes here as another user, so some of it may not be removable.
     with scratch("peach-vv8-job-") as directory:
         root = Path(directory)
-        for child in ("engine", "output", "traces", "profile"):
-            (root / child).mkdir(mode=0o777)
-        root.chmod(0o777)
-        (root / "profile").chmod(0o777)
         budget = {name: getattr(options.budget, name) for name in Budget.__dataclass_fields__}
-        (root / "job.json").write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "authorized": options.authorized,
-                    "target": target,
-                    "allow_hosts": hostnames,
-                    "allow_local": options.allow_local,
-                    "budget": budget,
-                    "screenshot": options.screenshot,
-                    "executable": "/opt/chromium.org/chromium/chrome",
-                }
-            )
+        _job(
+            root,
+            {
+                "authorized": options.authorized,
+                "target": target,
+                "allow_hosts": hostnames,
+                "allow_local": options.allow_local,
+                "budget": budget,
+                "screenshot": options.screenshot,
+            },
         )
-        command = engine.arguments(root, lab)
-        limit = options.budget.dwell_seconds + 180
-        try:
-            completed = subprocess.run(command, timeout=limit, check=False)
-        except subprocess.TimeoutExpired as error:
-            raise EngineUnavailable(
-                f"Native scanner container did not finish within {limit:g} seconds"
-            ) from error
-        if completed.returncode:
-            raise EngineUnavailable(
-                f"Native scanner container returned exit status {completed.returncode}"
-            )
+        if status := _run(engine, root, lab, options.budget.dwell_seconds + 180):
+            raise EngineUnavailable(f"Native scanner container returned exit status {status}")
         source = engine_directory(root)
         internal_store = Store(options.output, new_run_id())
         with internal_store.failing_as({"mode": "scan", "target": requested}):

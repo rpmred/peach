@@ -75,6 +75,14 @@ class Handler(BaseHTTPRequestHandler):
         if prefix in FIXTURE_ROUTES:
             filename, content_type = FIXTURE_ROUTES[prefix]
             body = (FIXTURE_DIR / filename).read_bytes()
+        elif prefix == "/lab/framed.html":
+            # A frame from another host name: localhost, when the page is on 127.0.0.1.
+            port = self.server.server_address[1]
+            body = (
+                "<!doctype html><title>Framed</title>"
+                f'<iframe src="http://localhost:{port}/"></iframe>'
+            ).encode()
+            content_type = "text/html; charset=utf-8"
         elif prefix == "/robots.txt":
             body = b"User-agent: *\nDisallow: /private\n"
             content_type = "text/plain"

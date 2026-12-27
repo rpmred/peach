@@ -94,12 +94,24 @@ class Network:
         self.local = local
         self.requests = {}
         self.on_finished = None
+        self.main_frame = None
+        self.dropped = 0
         self.early = {}
         self.extra = {}
         self.starts = {}
         self.headers_done = {}
         self.total = 0
         self.warnings = []
+
+    def top_level(self, params) -> bool:
+        """Whether a document request navigates the page itself.
+
+        A frame inside the page loading a document from another host is a resource of the
+        page, like its scripts and images, and is recorded as one. Until the page's own
+        frame is known, every document is treated as the page's.
+        """
+        frame = params.get("frameId")
+        return self.main_frame is None or frame is None or frame == self.main_frame
 
     def response_meta(self, identity: str, response: dict):
         record = self.requests.get(identity)
@@ -140,14 +152,20 @@ class Network:
                 self.response_meta(identity, redirect)
             request = params.get("request", {})
             url = request.get("url", "")
-            if params.get("type") == "Document" and not navigation_allowed(
-                url, self.hosts, self.local
+            if (
+                params.get("type") == "Document"
+                and self.top_level(params)
+                and not navigation_allowed(url, self.hosts, self.local)
             ):
-                raise CDPError("Navigation is outside authorized target hosts")
+                host = (urlsplit(url).hostname or "")[:200]
+                raise CDPError(f"Navigation is outside authorized target hosts: {host}")
             is_new = identity not in self.requests
             if is_new:
                 if len(self.requests) >= self.budget.max_requests:
-                    raise CDPError("Request metadata budget exceeded")
+                    # Counted, not kept. The page goes on being captured within its budget;
+                    # ending the capture here would throw away everything already recorded.
+                    self.dropped += 1
+                    return
                 self.requests[identity] = NetworkRecord(
                     identity, url, params.get("type", ""), request.get("method", "")
                 )
@@ -512,6 +530,7 @@ async def capture(
             navigation = await socket.call("Page.navigate", {"url": target})
             if navigation.get("errorText"):
                 raise CDPError(navigation["errorText"])
+            network.main_frame = navigation.get("frameId")
             await socket.dwell(budget.dwell_seconds)
             # A request that finishes from here on is recorded, without its body.
             network.on_finished = None
@@ -595,6 +614,10 @@ async def capture(
         main_frame = tree["frameTree"]["frame"]["id"]
         for item in network.requests.values():
             item.main_document = item.resource_type == "Document" and item.frame_id == main_frame
+        if network.dropped:
+            network.warnings.append(
+                {"requests_not_recorded": network.dropped, "limit": budget.max_requests}
+            )
         network.storage(store, bodies, fallback)
         store.json("page.json", page)
         store.json("cdp-commands.json", socket.audit())
@@ -608,6 +631,7 @@ async def capture(
             ),
             "body_bytes": network.total,
             "body_capture_warnings": len(network.warnings),
+            "requests_not_recorded": network.dropped,
         }
         if replay:
             result["replay"] = replay.summary()

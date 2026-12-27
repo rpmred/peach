@@ -112,3 +112,18 @@ def test_a_scan_of_the_lab_is_traced_by_the_engine(scanned, capsys):
     assert passive.source_sha256 == script["body"]["sha256"], details
     unhandled = [item for item in report["warnings"] if item.get("kind") == "native-format-unhandled"]
     assert len(unhandled) < 20, unhandled[:5]
+
+
+def test_robots_can_be_read_through_the_engine(scanned):
+    from peach.engine import NativeDocker
+    from peach.scanner import engine_robots
+
+    origin = f"http://host.docker.internal:{scanned['port']}"
+    engine, hosts = NativeDocker(IMAGE), ["host.docker.internal"]
+    assert engine_robots(engine, f"{origin}/private/report", hosts, lab=True) == {
+        "allowed": False,
+        "status": 200,
+        "url": f"{origin}/robots.txt",
+        "fetched_by": "engine",
+    }
+    assert engine_robots(engine, f"{origin}/public", hosts, lab=True)["allowed"] is True

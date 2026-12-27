@@ -77,14 +77,18 @@ class TraceReader:
         self._records: dict[str, tuple[str, tuple[str, ...]]] = {}
 
     def read(self, path: Path):
-        if path.stat().st_size > 67_108_864:
-            raise AnalysisError("Native trace exceeds 64 MiB")
+        # As large as a scan's trace budget may be set: a commercial page's trace runs to
+        # tens of megabytes, and a reader that refused them could only read the lab's.
+        if path.stat().st_size > TRACE_LIMIT:
+            raise AnalysisError("Native trace exceeds 256 MiB")
         self.trace_file = path.name
         with path.open(encoding="utf-8", errors="replace") as stream:
             for number, raw in enumerate(stream, 1):
                 line = raw.rstrip("\n")
-                if len(line) > 4_194_304:
-                    raise AnalysisError("Native event line exceeds 4 MiB")
+                if len(line) > 16_777_216:
+                    # One oversized record is skipped and noted; the rest is still evidence.
+                    self.warnings.append({"kind": "record-too-long", "line": number})
+                    continue
                 if not line:
                     continue
                 tag = line[0]
@@ -167,8 +171,8 @@ class TraceReader:
             complete = True
         encoded = source.encode()
         self.total_source_bytes += len(encoded)
-        if self.total_source_bytes > 4_194_304:
-            raise AnalysisError("Native script source exceeds 4 MiB")
+        if self.total_source_bytes > TRACE_LIMIT:
+            raise AnalysisError("Native script source exceeds 256 MiB")
         key = (self.trace_file, self.current_isolate, script_id)
         self.scripts[key] = Script(
             script_id=script_id,
@@ -251,6 +255,7 @@ def _parse_origin(raw: str) -> str:
     return _unescape(first)[:2048]
 
 
+TRACE_LIMIT = 268_435_456
 # Distinct operation records remembered per trace.
 RECORD_CACHE = 200_000
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", ":": ":", "\\": "\\"}

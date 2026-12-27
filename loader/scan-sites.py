@@ -19,6 +19,9 @@ def scan(image, dwell, url):
     host = urlsplit(url).hostname
     command = [*PEACH, "scan", url, "--engine-image", image, "--authorized"]
     command += ["--dwell-seconds", dwell, "--output", "captures"]
+    # A commercial page makes several hundred requests and megabytes of trace.
+    command += ["--max-requests", "500", "--max-body-bytes", "4194304"]
+    command += ["--max-total-bytes", "67108864", "--max-trace-bytes", "268435456"]
     for allowed in sorted({host, host.removeprefix("www.")}):
         command += ["--allow-host", allowed]
     run = subprocess.run(command, capture_output=True, text=True)
@@ -27,15 +30,6 @@ def scan(image, dwell, url):
         summary["error"] = [line[:400] for line in run.stderr.strip().splitlines()[-12:]]
         return summary
     capture = Path(json.loads(run.stdout)["capture"])
-    report = subprocess.run(
-        [*PEACH, "analyze", str(capture), "--output", f"reports/{host}"],
-        capture_output=True,
-        text=True,
-    )
-    if report.returncode:
-        summary["analyze_error"] = report.stderr.strip()[-600:]
-        return summary
-    analysis = json.loads(report.stdout)
     network = json.loads((capture / "network.json").read_text())
     manifest = json.loads((capture / "manifest.json").read_text())
     cookies, headers = set(), Counter()
@@ -58,6 +52,19 @@ def scan(image, dwell, url):
         hosts=Counter(urlsplit(item["url"]).hostname for item in network).most_common(40),
         cookies=sorted(cookies),
         headers=sorted(headers),
+        result=manifest.get("capture_result"),
+        trace_bytes=sum(log.stat().st_size for log in (capture / "traces").iterdir()),
+    )
+    report = subprocess.run(
+        [*PEACH, "analyze", str(capture), "--output", f"reports/{host}"],
+        capture_output=True,
+        text=True,
+    )
+    if report.returncode:
+        summary["analyze_error"] = report.stderr.strip()[-600:]
+        return summary
+    analysis = json.loads(report.stdout)
+    summary.update(
         findings=[
             {
                 "detector": item["detector"],

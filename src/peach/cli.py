@@ -11,6 +11,8 @@ from pathlib import Path
 from . import __version__
 from .errors import PeachError
 
+SCAN_LIMITS = ("max_requests", "max_body_bytes", "max_total_bytes", "max_trace_bytes")
+
 
 def build_parser():
     parser = argparse.ArgumentParser(
@@ -47,6 +49,12 @@ def build_parser():
     scan.add_argument("--output", type=Path, default=Path("captures"))
     scan.add_argument("--screenshot", action="store_true")
     scan.add_argument("--dwell-seconds", type=float, default=8.0)
+    for limit in SCAN_LIMITS:
+        scan.add_argument(
+            f"--{limit.replace('_', '-')}",
+            type=int,
+            help=f"Budget for this scan; see {limit} in a recipe's budget",
+        )
     analysis = commands.add_parser("analyze", help="Offline analysis only")
     analysis.add_argument("capture", type=Path)
     analysis.add_argument("--output", type=Path)
@@ -162,7 +170,10 @@ def scan_options(args):
         args.screenshot,
         # The container reads its dwell from the budget. Left at the default here,
         # --dwell-seconds was accepted and then ignored.
-        Budget(dwell_seconds=args.dwell_seconds),
+        Budget(
+            dwell_seconds=args.dwell_seconds,
+            **{name: getattr(args, name) for name in SCAN_LIMITS if getattr(args, name)},
+        ),
     )
 
 
