@@ -79,13 +79,22 @@ def test_a_scan_of_the_lab_is_traced_by_the_engine(scanned, capsys):
 
     report = run(capsys, "analyze", str(capture), "--output", str(scanned["work"] / "report"))
     details = {key: report[key] for key in ("warnings", "native_trace_records", "isolate_ids")}
+    # What the engine really wrote: the first records of each kind, for a failure message.
+    samples = {}
+    for log in sorted((capture / "traces").iterdir()):
+        for line in log.read_text(errors="replace").splitlines():
+            kept = samples.setdefault(line[:1], [])
+            if len(kept) < 4:
+                kept.append(line[:160])
+    details["samples"] = samples
+    details["trace_files"] = [log.name for log in (capture / "traces").iterdir()]
     assert report["native_trace_coverage"] is True, details
     assert report["isolate_ids"], details
     assert report["host_operation_count"] > 0, details
     # lab/passive.js reads navigator.userAgent and navigator.webdriver, and the page runs
     # eval and new Function: the engine must have seen the script and its dynamic children.
     traced = {item["url"] for item in report["dynamic_scripts"]} | set(report["origin_values"])
-    assert any("host.docker.internal" in value for value in report["origin_values"]), traced
+    assert any("host.docker.internal" in value for value in report["origin_values"]), details
     assert report["dynamic_scripts"], details
     unhandled = [item for item in report["warnings"] if item.get("kind") == "native-format-unhandled"]
     assert len(unhandled) < 20, unhandled[:5]
