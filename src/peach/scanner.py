@@ -84,7 +84,10 @@ def _job(root: Path, job: dict) -> None:
 
 def _run(engine, root: Path, lab: bool, limit: float) -> int:
     try:
-        return subprocess.run(engine.arguments(root, lab), timeout=limit, check=False).returncode
+        # The container's own output goes to stderr: stdout is for peach's result alone.
+        return subprocess.run(
+            engine.arguments(root, lab), timeout=limit, check=False, stdout=2
+        ).returncode
     except subprocess.TimeoutExpired as error:
         raise EngineUnavailable(
             f"Native scanner container did not finish within {limit:g} seconds"

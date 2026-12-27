@@ -85,7 +85,11 @@ def scan(image, dwell, url):
 
 def main(image, dwell, *urls):
     for url in urls:
-        print("SITE-RESULT " + json.dumps(scan(image, dwell, url)), flush=True)
+        try:
+            summary = scan(image, dwell, url)
+        except Exception as error:  # noqa: BLE001 - one site's failure must not hide the others
+            summary = {"site": url, "exit": None, "error": [f"{type(error).__name__}: {error}"]}
+        print("SITE-RESULT " + json.dumps(summary), flush=True)
 
 
 main(*sys.argv[1:])

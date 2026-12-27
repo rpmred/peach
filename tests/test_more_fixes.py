@@ -33,7 +33,8 @@ def test_a_scan_that_overruns_is_an_error_not_a_traceback(tmp_path, monkeypatch,
     monkeypatch.delenv("PEACH_DOCKER_CONTEXT", raising=False)
     monkeypatch.setattr(scanner.NativeDocker, "preflight", lambda self: {"family": "chromium"})
 
-    def overrun(command, timeout, check):
+    def overrun(command, timeout, check, stdout):
+        assert stdout == 2  # The container never writes to peach's stdout.
         raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(scanner.subprocess, "run", overrun)
