@@ -74,3 +74,40 @@ def test_failed_download_cannot_demote_an_apple_release(tmp_path):
     assert result.returncode != 0
     assert (tmp_path / "calls").read_text().splitlines() == ["release download"]
     assert not (tmp_path / "smoke").exists()
+
+
+@pytest.mark.parametrize(
+    "exit_code,expected", [(0, "Checked on Apple Silicon."), (1, "--prerelease")]
+)
+def test_native_verdict_requires_a_completed_smoke_attempt(tmp_path, exit_code, expected):
+    for name, script in {
+        "uname": "echo Darwin arm64",
+        "python3": """test -f "${PEACH_URL#file://}/peach-Darwin-arm64.tgz" || exit 2
+echo smoke >>attempts
+exit "$SMOKE_EXIT"
+""",
+        "gh": """case "$2" in
+download) for directory in "$@"; do :; done
+          touch "$directory/peach" "$directory/peach-Darwin-arm64.tgz" ;;
+view) echo "Original notes" ;;
+edit) echo "$*" >verdict ;;
+*) exit 1 ;;
+esac
+""",
+    }.items():
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nset -eu\n" + script + "\n")
+        tool.chmod(0o700)
+    result = subprocess.run(
+        [LOADER / "check-apple-silicon.sh", "0.19"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PEACH_CHROMIUM": str(tmp_path / "python3"),
+            "SMOKE_EXIT": str(exit_code),
+        },
+    )
+    assert result.returncode == exit_code
+    assert (tmp_path / "attempts").read_text().splitlines() == ["smoke"] * (1 + exit_code)
+    assert expected in (tmp_path / "verdict").read_text()

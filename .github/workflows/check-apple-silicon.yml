@@ -50,7 +50,8 @@ jobs:
         env:
           VERSION: ${{ needs.find.outputs.release }}
         run: |
-          if [[ "$(loader/unchecked-apple-silicon.sh)" != "$VERSION" ]]; then
+          current=$(loader/unchecked-apple-silicon.sh)
+          if [[ "$current" != "$VERSION" ]]; then
             echo "Release already checked or superseded."
             exit 0
           fi
