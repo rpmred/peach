@@ -91,3 +91,14 @@ def test_operations_read_as_before_and_repeats_share_their_text(tmp_path):
     assert list(last["fields"]) == ["9", "{Canvas}", '"toDataURL"']
     serialized = reader.serialize()[0]["operations"][0]
     assert serialized["isolate_id"] == "0x1" and list(serialized["fields"])[1] == "{Navigator}"
+
+
+def test_characters_written_as_two_utf16_escapes_are_put_back_together(tmp_path):
+    log = tmp_path / "native.log"
+    log.write_text(
+        '~0x1\n@?\n$1:"https\\://shop.test/a.js":var face = "\\ud83d\\ude00"\n'
+        '$2:"https\\://shop.test/b.js":var half = "\\ud83d"\n'
+    )
+    whole, half = TraceReader().read(log)
+    assert whole.source_sha256 == hashlib.sha256('var face = "😀"'.encode()).hexdigest()
+    assert half.source_sha256 == hashlib.sha256('var half = "\ufffd"'.encode()).hexdigest()

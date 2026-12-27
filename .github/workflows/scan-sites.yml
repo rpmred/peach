@@ -42,3 +42,11 @@ jobs:
         run: |
           read -r -a sites <<< "$SITES"
           uv run --managed-python --python 3.13 python loader/scan-sites.py "$PEACH_VV8_IMAGE" "$DWELL" "${sites[@]}"
+      # Kept for a day, so the visit need not be repeated to analyze it again.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures
+          path: captures
+          retention-days: 1
+          if-no-files-found: ignore

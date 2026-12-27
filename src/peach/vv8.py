@@ -169,7 +169,14 @@ class TraceReader:
             complete = False
         else:
             complete = True
-        encoded = source.encode()
+        try:
+            encoded = source.encode()
+        except UnicodeEncodeError:
+            # The engine writes text as UTF-16 units, so a character outside the basic
+            # plane, an emoji say, arrives as two escapes. Put the halves back together;
+            # a half with no partner becomes the replacement character.
+            source = source.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+            encoded = source.encode()
         self.total_source_bytes += len(encoded)
         if self.total_source_bytes > TRACE_LIMIT:
             raise AnalysisError("Native script source exceeds 256 MiB")
