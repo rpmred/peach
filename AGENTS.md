@@ -18,4 +18,9 @@ runs the suite on GitHub's Linux and Intel Mac runners. Follow it with
 - `ruff check src` has 26 known findings; do not add to them. It starts nothing and is fine to run.
 - Chrome on Linux does not start when `TMPDIR` is a long path. A test that sets `TMPDIR`
   for a browser must use a short directory, not one under pytest's `tmp_path`.
-- Every push to `main` publishes a release, so work on a branch.
+- Every push to `main` publishes a release, and the owner wants that used: default to
+  committing, pushing and cutting a new release over leaving work unpushed or asking
+  first. For a code change, push a branch so `test.yml` runs the suite, then merge to
+  `main`. A release is only published if it passes on Linux and an Intel Mac.
+- This preference does not lift the rule above: no tests, Chrome or overlay on this Mac
+  without being asked for that run.
