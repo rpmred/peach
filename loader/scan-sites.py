@@ -29,7 +29,12 @@ def scan(image, dwell, url):
     if run.returncode:
         summary["error"] = [line[:400] for line in run.stderr.strip().splitlines()[-12:]]
         return summary
-    capture = Path(json.loads(run.stdout)["capture"])
+    summary.update(summarize(Path(json.loads(run.stdout)["capture"]), host))
+    return summary
+
+
+def summarize(capture, host):
+    summary = {}
     network = json.loads((capture / "network.json").read_text())
     manifest = json.loads((capture / "manifest.json").read_text())
     cookies, headers = set(), Counter()
@@ -37,7 +42,7 @@ def scan(image, dwell, url):
         cookies |= set(record.get("cookies_set") or []) | set(record.get("cookies_sent") or [])
         for hop in record.get("redirects") or []:
             cookies |= set(hop.get("cookies_set") or [])
-        headers.update(record.get("response_headers") or {})
+        headers.update((record.get("response_headers") or {}).keys())
     documents = [item for item in network if item.get("resource_type") == "Document"]
     summary.update(
         status=manifest.get("status"),
@@ -52,6 +57,14 @@ def scan(image, dwell, url):
         hosts=Counter(urlsplit(item["url"]).hostname for item in network).most_common(40),
         cookies=sorted(cookies),
         headers=sorted(headers),
+        # Without their query strings: enough to see whose script it is.
+        scripts=sorted(
+            {
+                item["url"].split("?", 1)[0][:110]
+                for item in network
+                if item.get("resource_type") == "Script"
+            }
+        )[:80],
         result=manifest.get("capture_result"),
         trace_bytes=sum(log.stat().st_size for log in (capture / "traces").iterdir()),
     )
@@ -92,4 +105,5 @@ def main(image, dwell, *urls):
         print("SITE-RESULT " + json.dumps(summary), flush=True)
 
 
-main(*sys.argv[1:])
+if __name__ == "__main__":
+    main(*sys.argv[1:])
