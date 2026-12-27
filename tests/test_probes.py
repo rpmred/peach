@@ -112,3 +112,85 @@ def test_a_capture_with_no_trace_has_no_probes(tmp_path):
     (finding,) = result["findings"]
     assert (finding["status"], finding["automation_probes"]) == ("present", [])
     assert json.dumps(result)
+
+
+def analyzed(tmp_path, traces, network=()):
+    store = Store(tmp_path, new_run_id())
+    store.json("network.json", [record("https://shop.test/", kind="Document"), *network])
+    for name, text in traces.items():
+        store.bytes(f"traces/{name}", text.encode())
+    store.finish({"mode": "scan", "status": "captured", "engine": {"family": "chromium"}})
+    return analyze(store.directory)
+
+
+def test_asking_the_page_for_a_selenium_attribute_is_a_probe_and_setting_one_is_not(tmp_path):
+    result = analyzed(
+        tmp_path,
+        {
+            "vv8.log": '~0x1\n@?\n$1:"https\\://cdn.shop.test/check.js":x\n'
+            '$2:"https\\://cdn.shop.test/tool.js":y\n!1\n'
+            'c20:%getAttribute:{54437,HTMLHtmlElement}:"webdriver"\n'
+            'c21:%hasAttribute:{54437,HTMLHtmlElement}:"__webdriver_script_fn"\n'
+            '!2\nc22:%setAttribute:{54437,HTMLHtmlElement}:"webdriver":"true"\n'
+            'c23:%postMessage:{376176,Window}:"webdriver"\n'
+        },
+    )
+    (probe,) = result["automation_probes"]
+    assert probe["script"] == "https://cdn.shop.test/check.js"
+    assert probe["properties"] == ["__webdriver_script_fn", "webdriver"]
+
+
+def test_two_inline_scripts_in_one_page_are_two_scripts(tmp_path):
+    result = analyzed(
+        tmp_path,
+        {
+            "vv8.log": '~0x1\n@?\n$1:"https\\://shop.test/":first inline\n'
+            '$2:"https\\://shop.test/":second inline\n'
+            '!1\ng1:{1,Navigator}:"webdriver"\n!2\ng2:{2,Window}:"callPhantom"\n'
+        },
+    )
+    read = sorted(item["properties"] for item in result["automation_probes"])
+    assert read == [["callPhantom"], ["webdriver"]]
+    names = sorted(item["detector"] for item in result["findings"])
+    assert len(names) == 2 and all(
+        name.startswith("Unnamed script at https://shop.test/ (") for name in names
+    )
+
+
+def test_the_same_file_running_in_two_frames_is_one_script(tmp_path):
+    frame = (
+        '~0x{0}\n@?\n$7:"https\\://www.gstatic.com/recaptcha/releases/r1/recaptcha__en.js":same'
+        '\n!7\ng1:{{1,Navigator}}:"webdriver"\n'
+    )
+    result = analyzed(tmp_path, {"page.log": frame.format(1), "frame.log": frame.format(2)})
+    (probe,) = result["automation_probes"]
+    assert (probe["detector"], probe["scripts"], probe["reads"]) == ("reCAPTCHA", 2, 2)
+
+
+def test_a_script_is_named_by_text_only_that_products_script_carries(tmp_path):
+    result = analyzed(
+        tmp_path,
+        {
+            "vv8.log": '~0x1\n@?\n'
+            '$1:"https\\://shop.test/a1/b2":var s = window.bmak["x"]\n'
+            '$2:"https\\://cdn.shop.test/bundle.js":// BEGIN ASSET FWCIMAssets - 4.0\n'
+            '$3:"https\\://shop.test/":window.ue_csm = window\n'
+            # Names a product in its source, and never looks for automation.
+            '$4:"https\\://shop.test/app.js":if (window.bmak) track()\n'
+            '!1\ng1:{1,Navigator}:"webdriver"\n!2\ng2:{1,Navigator}:"webdriver"\n'
+            '!3\ng3:{1,Navigator}:"webdriver"\n!4\ng4:{1,Navigator}:"userAgent"\n'
+        },
+    )
+    named = {item["script"]: item for item in result["automation_probes"]}
+    assert {address: item["detector"] for address, item in named.items()} == {
+        "https://shop.test/a1/b2": "Akamai",
+        "https://cdn.shop.test/bundle.js": "Amazon FWCIM",
+        "https://shop.test/": "Amazon CSM",
+    }
+    assert all(item["attributed_by"] == "source" for item in named.values())
+    kinds = {item["detector"]: item["kind"] for item in result["findings"]}
+    assert kinds == {
+        "Akamai": "access defence",
+        "Amazon FWCIM": "the site's own",
+        "Amazon CSM": "the site's own",
+    }

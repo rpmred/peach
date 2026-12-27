@@ -37,6 +37,8 @@ KINDS = {
     "Integral Ad Science": "ad traffic verification",
     "DoubleVerify": "ad traffic verification",
     "Google ad traffic quality": "ad traffic verification",
+    "Amazon FWCIM": "the site's own",
+    "Amazon CSM": "the site's own",
 }
 # Properties that exist only under an automation tool, or only say whether one is driving
 # the browser. A script that reads one is looking for automation; nothing else uses them.
@@ -59,6 +61,31 @@ PROBES = frozenset(
         "__lastWatirPrompt",
     }
 )
+# Calls that ask whether a name is there. Selenium marks the page's root element, so a
+# script looks for it with getAttribute("webdriver") as well as by reading a property.
+CHECKS = frozenset(
+    {
+        "%getAttribute",
+        "%hasAttribute",
+        "%getAttributeNode",
+        "%hasOwnProperty",
+        "%getOwnPropertyDescriptor",
+        "%__lookupGetter__",
+    }
+)
+# Text that only a product's own script carries: Akamai's sensor keeps its state in
+# "bmak", and Amazon's two say what they are. Used only to name a script that the engine
+# has already seen looking for automation, never to find one.
+SOURCE_MARKS = {
+    "Akamai": ["bmak"],
+    "Amazon FWCIM": ["FWCIMAssets"],
+    "Amazon CSM": ["ue_csm"],
+    "HUMAN / PerimeterX": ["_pxAppId"],
+    "DataDome": ["ddjskey"],
+    "Kasada": ["KPSDK"],
+    "Imperva": ["reese84"],
+}
+MARKS = tuple(text for texts in SOURCE_MARKS.values() for text in texts)
 PROBE_PREFIXES = (
     "__webdriver",
     "__$webdriver",
@@ -119,15 +146,24 @@ def signals(network) -> dict:
     return found
 
 
+def _probe_name(text: str) -> str:
+    """The automation-only property a quoted name in a trace record is, or nothing."""
+    if len(text) < 2 or text[0] != '"' or text[-1] != '"':
+        return ""
+    name = text[1:-1]
+    return name if name in PROBES or name.startswith(PROBE_PREFIXES) else ""
+
+
 def _probe(fields) -> str:
     """The automation-only property that a property read names, or nothing."""
-    if len(fields) < 3:
+    return _probe_name(fields[2]) if len(fields) >= 3 else ""
+
+
+def _probe_call(fields) -> str:
+    """The automation-only name a call asks about, as in getAttribute("webdriver")."""
+    if len(fields) < 4 or fields[1] not in CHECKS:
         return ""
-    name = fields[2]
-    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
-        return ""
-    name = name[1:-1]
-    return name if name in PROBES or name.startswith(PROBE_PREFIXES) else ""
+    return next((name for name in map(_probe_name, fields[3:6]) if name), "")
 
 
 def _address(url: str) -> str:
@@ -135,11 +171,12 @@ def _address(url: str) -> str:
 
 
 def probing(traces, probed, network) -> list[dict]:
-    """The scripts the engine saw reading automation-only properties, by address.
+    """The scripts the engine saw looking for automation-only properties.
 
-    A script is named after a product when its address is that product's, or when a POST
-    to the script's own address was answered with that product's cookie: a sensor posts
-    what it collected back to where it was served from. Otherwise it is left unnamed.
+    A script is named after a product, in this order: when its address is that product's;
+    when a POST to the script's own address was answered with that product's cookie, since
+    a sensor posts what it collected back to where it was served from; or when its source
+    carries text only that product's script has. Otherwise it is left unnamed.
     """
     by_key = {(item.trace_file, item.isolate_id, item.script_id): item for item in traces}
     answered = {}
@@ -161,9 +198,11 @@ def probing(traces, probed, network) -> list[dict]:
             if owner.url:
                 break
             owner = by_key.get((script.trace_file, script.isolate_id, parent), owner)
-        address = _address(owner.url)
+        # One entry per script file: the same file running in two frames is one script,
+        # and two inline scripts in one page are two.
         group = groups.setdefault(
-            address, {"scripts": 0, "reads": Counter(), "hashes": set(), "ids": []}
+            (_address(owner.url), owner.source_sha256),
+            {"owner": owner, "scripts": 0, "reads": Counter(), "hashes": set(), "ids": []},
         )
         group["scripts"] += 1
         group["reads"].update(counts)
@@ -171,14 +210,20 @@ def probing(traces, probed, network) -> list[dict]:
         if script.source_complete:
             group["hashes"].add(script.source_sha256)
     found = []
-    for address, group in groups.items():
+    for (address, digest), group in groups.items():
         names = vendor_names(address)
         detector, how = (names[0], "address") if names else (None, None)
         if detector is None and len(answered.get(address, ())) == 1:
             detector, how = next(iter(answered[address])), "cookie"
+        if detector is None:
+            marks = group["owner"].marks
+            carried = [name for name, texts in SOURCE_MARKS.items() if set(texts) & set(marks)]
+            if carried:
+                detector, how = carried[0], "source"
         found.append(
             {
                 "script": address or "(no address)",
+                "sha256": digest,
                 "detector": detector,
                 "attributed_by": how,
                 "scripts": group["scripts"],
@@ -188,14 +233,18 @@ def probing(traces, probed, network) -> list[dict]:
                 "source_sha256": sorted(group["hashes"]),
             }
         )
-    return sorted(found, key=lambda item: (-item["reads"], item["script"]))
+    return sorted(found, key=lambda item: (-item["reads"], item["script"], item["sha256"]))
 
 
 def with_probes(findings, probes) -> list[dict]:
     """Findings, with what the engine saw each product's scripts look for."""
     by_name = {item["detector"]: item for item in findings}
+    unnamed = Counter(probe["script"] for probe in probes if not probe["detector"])
     for probe in probes:
         name = probe["detector"] or f"Unnamed script at {probe['script'][:200]}"
+        if not probe["detector"] and unnamed[probe["script"]] > 1:
+            # Several inline scripts in one page: told apart by what they contain.
+            name += f" ({probe['sha256'][:12]})"
         finding = by_name.get(name)
         if finding is None:
             finding = by_name[name] = {
@@ -392,7 +441,7 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
                 continue
             if not record.is_file() or record.is_symlink() or record.suffix not in {".log", ".txt"}:
                 raise AnalysisError("Unexpected native trace file")
-            reader = TraceReader()
+            reader = TraceReader(MARKS)
             traces += reader.read(record)
             warnings += reader.warnings
         if manifest["mode"] == "scan" and not traces:
@@ -419,11 +468,13 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
                     any("toDataURL" in part for part in op.fields),
                     any("hardwareConcurrency" in part for part in op.fields),
                     _probe(op.fields),
+                    _probe_call(op.fields),
                 )
             to_data_url += found[0]
             hardware_concurrency += found[1]
-            if found[2] and op.kind == "g":
-                probed.setdefault(id(script), Counter())[found[2]] += 1
+            asked = found[2] if op.kind == "g" else found[3] if op.kind == "c" else ""
+            if asked:
+                probed.setdefault(id(script), Counter())[asked] += 1
     probes = probing(traces, probed, network)
     findings = with_probes(findings, probes)
     urls = {}

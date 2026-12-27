@@ -143,7 +143,7 @@ peach scan https://www.example.com/ --engine-image IMAGE@sha256:… --authorized
 peach analyze captures/<run-id> --output reports/example
 ```
 
-A script is named by its address, or by the product cookie that a POST to the script's own address is answered with, which is how a sensor served from an unguessable first-party path is recognised. A script that matches neither is reported unnamed, with its address and what it read. Products that look for automation on behalf of advertisers are marked `ad traffic verification`; the rest are `access defence`.
+A script is named by its address; or by the product cookie that a POST to the script's own address is answered with, which is how a sensor served from an unguessable first-party path is recognised; or by text that only that product's script carries. A script that matches none of these is reported unnamed, with its address and what it read. Asking the page's root element for a Selenium attribute counts as looking, the same as reading a property. Products that look for automation on behalf of advertisers are marked `ad traffic verification`, a site's own code is marked `the site's own`, and the rest are `access defence`.
 
 `scan` cannot run on an Apple Silicon Mac. [`scan-sites.yml`](.github/workflows/scan-sites.yml) runs it on GitHub's Linux runner for the addresses you give it, and keeps the captures for a day:
 

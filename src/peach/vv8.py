@@ -58,10 +58,13 @@ class Script:
     active_lines: list[int] = field(default_factory=list)
     observed_properties: list[str] = field(default_factory=list)
     operations: list[Operation] = field(default_factory=list)
+    # Which of the reader's marks the source contains. The source itself is not kept.
+    marks: tuple[str, ...] = ()
 
 
 class TraceReader:
-    def __init__(self):
+    def __init__(self, marks: tuple[str, ...] = ()):
+        self.marks = marks
         self.scripts: dict[tuple[str, str, int], Script] = {}
         self.active_key: tuple[str, str, int] | None = None
         self.active_id: int | None = None
@@ -191,6 +194,7 @@ class TraceReader:
             trace_file=self.trace_file,
             isolate_id=self.current_isolate,
             origin=self.current_origin,
+            marks=tuple(mark for mark in self.marks if mark in source),
         )
         if self.active_id == script_id:
             self.active_key = key
