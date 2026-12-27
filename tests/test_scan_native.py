@@ -88,6 +88,7 @@ def test_a_scan_of_the_lab_is_traced_by_the_engine(scanned, capsys):
                 kept.append(line[:160])
     details["samples"] = samples
     details["trace_files"] = [log.name for log in (capture / "traces").iterdir()]
+    print("ENGINE-WROTE " + json.dumps(details)[:12000])
     assert report["native_trace_coverage"] is True, details
     assert report["isolate_ids"], details
     assert report["host_operation_count"] > 0, details
