@@ -64,6 +64,7 @@ class NetworkRecord:
     body_fallback: bool = False
     frame_id: str = ""
     main_document: bool = False
+    finished: bool = False
     request_body: dict | None = None
     request_headers: dict = field(default_factory=dict)
     response_headers: dict = field(default_factory=dict)
@@ -223,6 +224,8 @@ class Network:
             self.requests[identity].error = params.get("errorText", "")[:300]
             self.ended(identity, params)
         elif kind == "Network.loadingFinished":
+            if identity in self.requests:
+                self.requests[identity].finished = True
             self.ended(identity, params)
             if self.on_finished:
                 self.on_finished(identity)

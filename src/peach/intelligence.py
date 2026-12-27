@@ -35,7 +35,7 @@ def classify(digest, indicators, denied):
     if {"key-event", "storage-reference"}.intersection(indicators) and (
         "outbound-api" in indicators or "cross-host-post" in indicators
     ):
-        return "review", "input or storage references with network activity"
+        return "review", "input or storage references alongside network indicators"
     return "unknown", "insufficient evidence"
 
 
@@ -55,6 +55,7 @@ def script_response(record):
         record.get("resource_type") == "Script"
         and 200 <= (record.get("status") or 0) < 300
         and record.get("status") not in {204, 205, 206}
+        and record.get("finished", True)
         and not record.get("error")
     )
 
@@ -128,9 +129,12 @@ def remember(directory: Path, rows, *, clear=False):
     """Opt-in, bounded history. Never store page text, URLs, source, or cookies."""
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / "scripts.sqlite3"
+    if path.is_symlink():
+        raise AnalysisError("History database must be a regular file")
     path.touch(mode=0o600, exist_ok=True)
     now = int(time.time())
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA secure_delete=ON")
         db.execute("""CREATE TABLE IF NOT EXISTS scripts (
             digest TEXT PRIMARY KEY, first_seen INTEGER, last_seen INTEGER, sightings INTEGER
         )""")

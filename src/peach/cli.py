@@ -161,6 +161,8 @@ def scan_options(args):
 
 
 def dispatch(args):
+    import sqlite3
+
     try:
         if args.command == "companion":
             from .companion import install
@@ -232,7 +234,7 @@ def dispatch(args):
                     failure = {key: item[key] for key in ("failure", "message", "target")}
                     print(json.dumps(failure), file=sys.stderr)
                     return_code = 2
-    except (PeachError, ValueError, KeyError, json.JSONDecodeError, OSError) as failure:
+    except (PeachError, ValueError, KeyError, sqlite3.Error, OSError) as failure:
         result = {"failure": type(failure).__name__, "message": str(failure)}
         print(json.dumps(result), file=sys.stderr)
         return_code = 2

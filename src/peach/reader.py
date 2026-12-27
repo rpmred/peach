@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import socket
 from html.parser import HTMLParser
 from pathlib import Path
@@ -48,6 +49,7 @@ async def validate_target(url):
         or parts.port not in (443, None)
         or "@" in parts.netloc
         or "%" in parts.netloc
+        or not re.fullmatch(r"[a-z0-9.-]+", host)
         or local_host(host)
         or "." not in host
     ):
@@ -172,13 +174,18 @@ async def read_page(url):
         with scratch("peach-read-") as directory:
             browser = BrowserProcess(binary, Path(directory), 0)
             destination = f"[{address}]" if ":" in address else address
-            browser.arguments.extend(
-                [
-                    f"--host-resolver-rules=MAP {host} {destination}, MAP * ~NOTFOUND",
-                ]
+            browser.arguments.append(
+                f"--host-resolver-rules=MAP {host} {destination}, MAP * ~NOTFOUND"
             )
             try:
-                await browser.start()
+                # Stop can arrive while the OS is still creating the process. Finish
+                # acquiring its handle so the finally block can reap it in that case.
+                launch = asyncio.create_task(browser.start())
+                try:
+                    await asyncio.shield(launch)
+                except asyncio.CancelledError:
+                    await launch
+                    raise
                 endpoint = await wait_discovery(0, browser, 25)
                 return await read_document(endpoint, url)
             finally:

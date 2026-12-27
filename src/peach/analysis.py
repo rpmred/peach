@@ -153,7 +153,7 @@ def vendor_names(url):
             if domain and "." in domain:
                 if host != domain and not host.endswith("." + domain):
                     continue
-                if separator and not path.startswith("/" + route):
+                if separator and path != "/" + route and not path.startswith("/" + route + "/"):
                     continue
             elif separator:
                 if token.endswith("/"):
@@ -216,9 +216,15 @@ def extract_evidence(network, scripts):
 
 def analyze(path: Path, output: Path | None = None, *, history=None, denylist=None):
     root, manifest = load_capture(path)
+    if output is not None and output.resolve().is_relative_to(root):
+        raise AnalysisError("Keep analysis reports outside the capture")
     network = json.loads((root / "network.json").read_text())
-    if not isinstance(network, list):
-        raise AnalysisError("Network capture must be an array")
+    if not isinstance(network, list) or not all(
+        isinstance(entry, dict) and isinstance(entry.get("url"), str)
+        and isinstance(entry.get("status", 0), int)
+        for entry in network
+    ):
+        raise AnalysisError("Expected network records with URL and optional numeric status")
     traces = []
     warnings = []
     trace_dir = root / "traces"
@@ -299,7 +305,7 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
                 "loader_url": urls.get(
                     (script.trace_file, script.isolate_id, script.parent_chain[0]), ""
                 ),
-                "source_sha256": script.source_sha256,
+                "source_sha256": script.source_sha256 if script.source_complete else None,
                 "source_complete": script.source_complete,
                 "active_script_executions": len(script.active_lines),
             }

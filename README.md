@@ -6,7 +6,7 @@
 
 # Peach
 
-Peach loads a page in a real browser and saves what the page did: every request, the script and response bodies, the final DOM. It then analyzes the saved capture offline. It is a measurement tool for studying bot-detection scripts on targets you are authorized to test. It does not spoof fingerprints, solve CAPTCHAs or retry a 401, 403 or 429. Those are recorded as `blocked`.
+Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks, solve CAPTCHAs or disguise automation.
 
 ## Install
 
@@ -19,7 +19,21 @@ curl -fLO https://github.com/rpmred/peach/releases/latest/download/peach && chmo
 
 The download is a small loader. On first run it fetches Python, Tk and Peach from the same release, checks the SHA-256 and unpacks them under `~/.cache/peach/<version>`.
 
-## Quick start
+## Connect the companion
+
+1. Run `./peach companion`. Copy the folder printed under `load_unpacked`.
+2. In Google Chrome, open `chrome://extensions`, enable Developer mode, click **Load unpacked** and select that folder. Copy the ID shown for Peach Companion.
+3. Run `./peach companion EXTENSION_ID` with that ID. It registers a local Native Messaging host for this extension only. Open the Peach toolbar icon on an ordinary web page and choose **Review this tab**.
+
+The extension is distributed unpacked. Repeat setup after changing installation paths or versions. The host needs the installed Python environment or the release cache to remain available. No server listens on a port for companion commands.
+
+**This tab** shows up to 24 clickable headings. Click a heading to scroll to it. A review inspects up to 128 script elements in the top document. It hashes up to 1 MiB of eligible inline JavaScript in the tab where Web Crypto is available. The host gets digests, static indicators and external script addresses stripped of credentials, query and fragment. External references do not establish loading, execution or content. Review is a snapshot. Click the toolbar icon again after switching to a new site.
+
+**Read alongside** accepts up to five explicitly entered public HTTPS addresses, one at a time. Use only pages you are authorized to read. A disposable Chrome profile requests each page without your login. The reader disables JavaScript, denies downloads and refuses redirects and subresources through its page connection. Pages that require scripts may be incomplete. A 401, 403 or 429 ends the queue. **Pause queue** lets the current page finish. **Stop all** cancels it and clears the queue. **Open in my browser** starts a fresh visit in your normal Chrome session. The last five results stay in the panel until you close it.
+
+**Local history** is off by default. When enabled it retains up to 10,000 digests with observation counts and dates. Entries unseen for 30 days are removed on the next history update. **Clear history** clears the companion database. You can place a trusted SHA-256 list in `malicious.sha256` in the data directory printed at setup. Peach includes no reputation feed. Remove the extension in Chrome and the registered JSON file shown at setup to disconnect. The data directory is separate.
+
+## Research quick start
 
 ```sh
 peach lab --port 8765                         # a local test page; leave it running
@@ -43,6 +57,7 @@ Collapsed:
 
 | Command | What it does |
 | --- | --- |
+| `peach companion [EXTENSION_ID]` | Locate the unpacked Chrome panel or register its local host |
 | `peach client RECIPE [--thumbnail]` | Visit each URL in a recipe with Chrome, or with Firefox over WebDriver BiDi |
 | `peach client RECIPE --replay CAPTURE` | Repeat a visit offline, answering every request from an earlier capture |
 | `peach scan URL --engine-image IMAGE --authorized` | Visit one URL with VisibleV8 Chromium in Docker and keep its native V8 trace |
@@ -63,7 +78,7 @@ authorized: true              # you attest that you may test this target
 target: http://127.0.0.1:8765/
 allow_hosts: [127.0.0.1]      # exact host names, no wildcards
 allow_local: true             # required for loopback and private addresses
-screenshot: false             # true saves page.png
+screenshot: false             # off by default, true saves page.png
 output: captures
 budget:
   dwell_seconds: 8            # how long the page is left to run
@@ -101,9 +116,22 @@ Each visit writes `captures/run-<id>/`:
 | `capture-warnings.json` | Bodies that could not be saved, and why |
 | `artifacts.json` | SHA-256 of every file above |
 
-Cookies are recorded by name only. Their values and `Authorization` headers are never written, so a capture is safe to keep and to pass on.
+**Treat research captures and reports as sensitive.** Peach removes cookie values and redacts Authorization and Proxy-Authorization in header records. URLs, other headers, form submissions, response bodies, page content and optional screenshots can still expose credentials or personal information. Review them before sharing. Delete captures and reports when you no longer need them.
 
-`analyze` refuses a capture whose files do not match `artifacts.json`, and a run whose status is `failed`. It reports a defence as `loaded` when one of its scripts was requested, `present` when only its cookie or header was seen, and `executed` when a VisibleV8 trace shows its script running. None of these is the defence's verdict.
+## Script evidence
+
+```sh
+peach analyze captures/<run-id> --output reports/lab
+# Optional, with your own trusted whitespace-separated list of SHA-256 digests
+peach analyze captures/<run-id> --history ~/.local/share/peach --denylist known.sha256
+```
+
+Analysis verifies the capture inventory and rejects failed runs. Keep reports and history outside the capture. Each analysis with history enabled counts a digest once, even if several scripts share it. The example uses the same history directory as the companion.
+
+- **Loaded** requires a successful script response. **Present** reports cookie or header evidence. **Executed** requires native operations attributed to a matching script. A product name alone says nothing about whether the script is harmful or whether the site accepted the visit.
+- The JSON `scripts` array separates response fingerprints and browser-reported network initiators from engine observations. Repeated URLs leave attribution ambiguous. Fallback bodies and incomplete trace sources do not get definitive fingerprints.
+- **Known-malicious** requires an exact match on your trusted list. **Review** flags static clues such as instruction-like text or combinations of input and networking references. Ordinary apps can trigger these heuristics. **Unknown** makes no safety claim.
+- A main document response with HTTP 401, 403 or 429 marks the visit blocked. Subresource errors stay in the network evidence. Older captures without frame labels cannot establish this outcome in offline analysis.
 
 ## Limits
 

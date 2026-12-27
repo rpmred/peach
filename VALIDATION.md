@@ -18,3 +18,22 @@ Test task environment supplies:
 - no production third party, CAPTCHA or access-control bypass was tested or guaranteed.
 
 Build and use supplied Dockerengine only after full image-digest and split-container security checks.
+
+## Companion acceptance checks
+
+The table describes repeatable checks in the branch workflow. Use the CI result for the commit being shipped. The recorder and the companion have different observation scopes.
+
+| Capability | Acceptance check | Coverage boundary |
+| --- | --- | --- |
+| Chromium integration | Real loopback visit, redirects, process teardown | Installed Chrome on Linux and Intel macOS |
+| Script collection | Compare the lab script's stored digest with its report entry | Available response bodies |
+| Script identification | Ignore images, partial responses, errors, lookalikes and query-only matches | Heuristic product identification |
+| Behavioral analysis | Attribute the lab API call to its initiating script and count per-script trace operations | Live CDP network events and VV8 fixtures |
+| Malicious script classification | Verify a listed digest, suspicious indicators and unknown scripts separately | User-supplied list and review flags |
+| Persistent script intelligence | Reopen history, check repeated sightings and clear it | Local digests, counts and dates |
+| Active tab integration | Load the extension, review the lab page and select a heading | A test-only loopback permission simulates the toolbar grant |
+| Background browsing | Read a loopback page through a fresh browser, refuse redirects and handle 429 | Static page preview |
+| Consumer interface | Load the panel document and check its outline and script list in Chrome for Testing | Unpacked build, no store publication |
+| User takeover and coordination | Stop a job, disconnect its port, reject concurrent reads and hand control back | A fresh user visit does not transfer browser state |
+
+The extension test uses a disposable extension copy and opens its panel document as a Chrome extension tab. It exercises the real browser and native messaging channel. It does not automate the toolbar gesture or test Chrome Web Store installation. The isolated reader test substitutes an approved loopback destination for the public address check. No real third-party site is used as a test target.

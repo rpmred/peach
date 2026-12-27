@@ -307,3 +307,17 @@ def test_the_document_is_kept_as_the_server_sent_it(lab_capture):
     assert served == (Path(__file__).parents[1] / "lab/index.html").read_bytes()
     # page.html is the DOM afterwards, which the browser has rewritten.
     assert (lab_capture["capture"] / "page.html").read_bytes() != served
+
+
+def test_real_script_fingerprint_and_behavior(lab_capture):
+    from peach.analysis import analyze
+
+    report = analyze(lab_capture["capture"])
+    script = record_for(lab_capture, "/collectors/passive.js")
+    (observed,) = [row for row in report["scripts"] if row["url"] == script["url"]]
+    assert observed["sha256"] == script["body"]["sha256"]
+    assert observed["initiated_requests"] == 1
+    assert "outbound-api" in observed["indicators"]
+    assert observed["classification"] == "review"
+    assert record_for(lab_capture, "/")["main_document"]
+    assert not script["main_document"]

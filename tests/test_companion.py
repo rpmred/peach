@@ -175,7 +175,7 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
     await process.start()
     try:
         endpoint = await wait_discovery(0, process, 45)
-        methods = {"Page.navigate", "Runtime.evaluate", "Target.createTarget"}
+        methods = {"Page.navigate", "Runtime.evaluate"}
         async with JSONSocket(endpoint, methods, 10) as channel:
 
             async def js(expression):
@@ -191,13 +191,19 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
                     if await js(expression):
                         return
                     await asyncio.sleep(0.1)
-                pytest.fail(str(await js("[location.href,document.body?.innerText]")))
+                pytest.fail(
+                    str(
+                        await js(
+                            "chrome.tabs.query({}).then(t => [location.href,document.body?.innerText,t])"
+                        )
+                    )
+                )
 
             await channel.call(
                 "Page.navigate", {"url": f"chrome-extension://{extension_id}/panel.html"}
             )
             await until("document.getElementById('connection')?.textContent === 'Local'")
-            await channel.call("Target.createTarget", {"url": local_page})
+            await js("chrome.tabs.create({active:true,url:" + json.dumps(local_page) + "})")
             await until(
                 "chrome.tabs.query({active:true,currentWindow:true}).then("
                 "([t]) => t?.status==='complete' && t.url?.startsWith('http://127.0.0.1:'))"
@@ -211,5 +217,57 @@ async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
             await js("document.querySelector('#snapshot .jump').click()")
             await js("document.getElementById('forget').click()")
             await until("document.getElementById('notice').textContent === 'History cleared.'")
+            # Exercise user controls synchronously, before the native host refuses
+            # these private destinations. No network request is permitted.
+            assert await js("""(() => {
+                for (const n of [1,2]) {
+                    ui.url.value = 'https://127.0.0.1/' + n;
+                    ui.request.requestSubmit();
+                }
+                ui.pause.click();
+                const queued = paused && pending.length === 1;
+                ui.pause.click();
+                ui.stop.click();
+                return queued && stopping && pending.length === 0;
+            })()""")
+            await until("document.getElementById('progress').textContent === 'Stopped.'")
+            # A local fixture result exercises the explicit handoff with an inert title.
+            await js(
+                "active = new URL(" + json.dumps(local_page) + ");"
+                "receive({status:'ready', title:'<img src=x>', headings:[]})"
+            )
+            assert await js("document.querySelector('#results img') === null")
+            await js("document.querySelector('#results button').click()")
+            await until(
+                "chrome.tabs.query({}).then(t => "
+                "t.filter(item => item.url?.startsWith('http://127.0.0.1:')).length===2)"
+            )
     finally:
         await process.close()
+
+
+async def test_real_cancel_reaps_browser_and_removes_profile(monkeypatch, local_page):
+    if not chromium_executable(SimpleNamespace(browser_executable="")):
+        pytest.skip("Chrome required")
+    ready = asyncio.Event()
+    spawned = []
+
+    async def keep_open(port, browser, seconds):
+        spawned.append((browser.process, browser.profile))
+        ready.set()
+        await asyncio.sleep(90)
+
+    async def loopback(url):
+        return "127.0.0.1", "127.0.0.1"
+
+    monkeypatch.setattr(reader, "validate_target", loopback)
+    monkeypatch.setattr(reader, "wait_discovery", keep_open)
+    task = asyncio.create_task(reader.read_page(local_page))
+    try:
+        await asyncio.wait_for(ready.wait(), 20)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    ((process, profile),) = spawned
+    assert process.returncode is not None
+    assert not profile.exists()
