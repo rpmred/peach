@@ -50,7 +50,9 @@ async def needs_window(path):
 
 
 async def test_window_paints_the_loading_page(recipe):
-    path = recipe()
+    # Long enough for a busy machine to paint: at 1.5 seconds an Intel Mac runner
+    # once reached the end of the visit before the browser had sent its first frame.
+    path = recipe(budget={"dwell_seconds": 6})
     await needs_window(path)
     try:
         result = await execute_recipe(path, thumbnail=True)
