@@ -153,7 +153,11 @@ python3 -m venv .venv
 
 Tests use loopback pages only. The ones that need Chrome or a display are skipped when there is none. Pushing a branch runs the suite on Linux and on an Intel Mac through [`test.yml`](.github/workflows/test.yml).
 
-Every push to `main` builds the next version, runs it on Linux and on an Intel Mac, and publishes it as the latest release through [`release.yml`](.github/workflows/release.yml). The Apple Silicon archive is published without being run first, because GitHub has not yet had a runner free for it. [`check-apple-silicon.yml`](.github/workflows/check-apple-silicon.yml) runs it when one turns up, and takes the release back to a prerelease if it fails. To run the same check on your own Apple Silicon Mac (it starts Chrome and shows the overlay for a few seconds):
+Every push to `main` builds the next version, runs it on Linux and on an Intel Mac, and publishes it as the latest release through [`release.yml`](.github/workflows/release.yml). Before publishing, the Intel Mac verifies the Apple Silicon archive against the loader's checksum, checks the required files and uses `lipo` to verify the ARM64 architecture of the interpreter and native libraries.
+
+After publication, [the native check](.github/workflows/check-apple-silicon.yml) runs the released loader and Chrome on an Apple Silicon Mac. If GitHub cancels the job before assigning a machine, the workflow retries up to four times, alternating between macOS 15 and 26. A newer commit on main stops retries for the older check. Only a successful native run adds “Checked on Apple Silicon” to release notes. If no runner becomes available, verification stays pending. Two failed native smoke attempts demote the release to a prerelease. A missing browser or failed asset download does not.
+
+To run the same check on your own Apple Silicon Mac (it starts Chrome and shows the overlay for a few seconds):
 
 ```sh
 loader/check-apple-silicon.sh $(loader/unchecked-apple-silicon.sh)

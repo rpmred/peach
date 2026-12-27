@@ -6,8 +6,9 @@ name: retry-release
 
 on:
   workflow_run:
-    workflows: [release]
+    workflows: [release, check-apple-silicon]
     types: [completed]
+    branches: [main]
 
 permissions:
   actions: write
@@ -15,7 +16,8 @@ permissions:
 jobs:
   retry:
     if: >-
-      github.event.workflow_run.conclusion != 'success'
+      github.event.workflow_run.name == 'release'
+      && github.event.workflow_run.conclusion != 'success'
       && github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-latest
     env:
@@ -28,3 +30,24 @@ jobs:
             (.jobs | any(.conclusion == "cancelled" and (.steps | length) == 0))
             and (.jobs | all(.conclusion != "failure"))')
           if [ "$dropped" = true ]; then gh run rerun "$RUN" --failed; fi
+
+  retry-apple-silicon:
+    if: >-
+      github.event.workflow_run.name == 'check-apple-silicon'
+      && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Retry only if GitHub could not assign a Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: loader/retry-apple-silicon.sh "$RUN" "$ATTEMPT" "$SHA"

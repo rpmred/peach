@@ -36,8 +36,8 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # The Apple Silicon archive is published without being run: GitHub has never had a
-  # runner free for it. check-apple-silicon.yml runs it afterwards if one turns up.
+  # The Intel Mac inspects the ARM archive before publishing. The native
+  # smoke test runs separately so ARM capacity cannot stall a release.
   verify-build:
     needs: build
     strategy:
@@ -53,6 +53,9 @@ jobs:
         with:
           name: release
           path: dist
+      - name: Verify the Apple Silicon archive without executing it
+        if: runner.os == 'macOS'
+        run: loader/verify-apple-archive.sh dist
       - if: runner.os == 'Linux'
         run: |
           Xvfb :99 -screen 0 1280x800x24 &

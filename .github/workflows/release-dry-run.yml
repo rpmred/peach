@@ -52,6 +52,9 @@ jobs:
         with:
           name: release
           path: dist
+      - name: Verify the Apple Silicon archive without executing it
+        if: runner.os == 'macOS'
+        run: loader/verify-apple-archive.sh dist
       - if: runner.os == 'Linux'
         run: |
           Xvfb :99 -screen 0 1280x800x24 &

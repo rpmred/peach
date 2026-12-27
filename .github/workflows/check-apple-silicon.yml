@@ -1,9 +1,7 @@
 name: check-apple-silicon
 
-# Run the latest release on an Apple Silicon Mac, after it has been published. Nothing
-# waits for this: GitHub has cancelled every job this repository has queued for such a
-# runner, so the release no longer depends on getting one. If the release turns out not
-# to run there, it is taken back to a prerelease and the one before it is latest again.
+# Only a real arm64 Mac can mark the release verified. The retry workflow
+# handles hosted jobs cancelled before GitHub assigned a runner.
 
 on:
   workflow_run:
@@ -13,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: check-apple-silicon
+  group: check-apple-silicon-${{ github.sha }}
 
 permissions:
   contents: read
@@ -37,7 +35,9 @@ jobs:
   check:
     needs: find
     if: needs.find.outputs.release != ''
-    runs-on: macos-latest
+    # macos-latest and macos-26 can use the same image. Alternate between
+    # distinct ARM images on reruns, never substitute an Intel host.
+    runs-on: ${{ (github.run_attempt == 2 || github.run_attempt == 4) && 'macos-26' || 'macos-15' }}
     timeout-minutes: 20
     permissions:
       contents: write
@@ -46,4 +46,12 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
-      - run: loader/check-apple-silicon.sh ${{ needs.find.outputs.release }}
+      - name: Smoke test the published build on native Apple Silicon
+        env:
+          VERSION: ${{ needs.find.outputs.release }}
+        run: |
+          if [[ "$(loader/unchecked-apple-silicon.sh)" != "$VERSION" ]]; then
+            echo "Release already checked or superseded."
+            exit 0
+          fi
+          loader/check-apple-silicon.sh "$VERSION"
