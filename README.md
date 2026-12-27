@@ -162,3 +162,9 @@ To run the same check on your own Apple Silicon Mac (it starts Chrome and shows 
 ```sh
 loader/check-apple-silicon.sh $(loader/unchecked-apple-silicon.sh)
 ```
+
+Or have the Mac check each new release by itself. Every ten minutes it asks GitHub for an unchecked release, and runs the check only if nobody has touched the Mac for ten minutes. Nothing appears on screen: Chrome is headless and the overlay is not opened, which the release notes say. It is not a GitHub runner, so pull requests cannot reach it. `uninstall` removes it.
+
+```sh
+loader/idle-check.sh install
+```

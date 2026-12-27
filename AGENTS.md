@@ -13,6 +13,10 @@ wants tests run on a remote Linux machine: push the branch and `.github/workflow
 runs the suite on GitHub's Linux and Intel Mac runners. Follow it with
 `gh run watch` and read failures with `gh run view --log-failed`.
 
+The one exception the owner chose, on 27 December 2026, is `loader/idle-check.sh`, installed
+as a launch agent. It checks each new release once, without the overlay, and only after ten
+minutes with nobody at the Mac. Leave those limits in place, and do not start it by hand.
+
 ## Checks
 
 - `ruff check src` has 26 known findings; do not add to them. It starts nothing and is fine to run.
