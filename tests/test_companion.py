@@ -1,0 +1,215 @@
+import asyncio
+import json
+import struct
+import subprocess
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from peach import companion, reader
+from peach.client import chromium_executable
+from peach.errors import CDPError, ConfigurationError
+from peach.lab import serve
+
+
+def frame(message):
+    data = json.dumps(message).encode()
+    return struct.pack("=I", len(data)) + data
+
+
+def test_native_registration_and_protocol(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(ValueError):
+        companion.install("bad id")
+    setup = companion.install("a" * 32)
+    manifest = json.loads(Path(setup["registered"]).read_text())
+    origin = "chrome-extension://" + "a" * 32 + "/"
+    assert manifest["allowed_origins"] == [origin]
+    extension = Path(setup["load_unpacked"])
+    config = json.loads((extension / "manifest.json").read_text())
+    assert "host_permissions" not in config
+    assert set(config["permissions"]) == {"activeTab", "scripting", "sidePanel", "nativeMessaging"}
+    assert (extension / config["side_panel"]["default_path"]).is_file()
+    assert subprocess.run([manifest["path"], "untrusted"]).returncode == 2
+    digest = "f" * 64
+    (companion.home() / "malicious.sha256").write_text(digest)
+    request = frame(
+        dict(
+            action="inspect",
+            scripts=[
+                {"url": "https://js.hcaptcha.com/api.js"},
+                {"sha256": digest},
+                {"indicators": ["key-event", "outbound-api"]},
+            ],
+        )
+    )
+    response = subprocess.run(
+        [manifest["path"], origin], input=request, stdout=subprocess.PIPE, check=True, timeout=15
+    ).stdout
+    assert len(response) - 4 == struct.unpack("=I", response[:4])[0]
+    a, b, c = json.loads(response[4:])["scripts"]
+    assert a["products"] == ["hCaptcha"] and a["classification"] == "unknown"
+    assert b["classification"] == "known-malicious"
+    assert c["classification"] == "review"
+    assert not (companion.home() / "scripts.sqlite3").exists()
+
+
+@pytest.mark.parametrize("disconnect", [True, False])
+async def test_stop_and_disconnect_tear_down_work(tmp_path, monkeypatch, disconnect):
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def read(url):
+        started.set()
+        try:
+            await asyncio.sleep(90)
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(companion, "read_page", read)
+    incoming = asyncio.StreamReader()
+    sent = []
+    worker = asyncio.create_task(companion.serve(incoming, sent.append, tmp_path))
+    message = frame(dict(action="read", authorized=True, url="https://shop.test/"))
+    incoming.feed_data(message)
+    await asyncio.wait_for(started.wait(), 2)
+    incoming.feed_data(message)
+    if not disconnect:
+        incoming.feed_data(frame(dict(action="stop")))
+    incoming.feed_eof()
+    await asyncio.wait_for(worker, 3)
+    assert closed.is_set() and sent[0]["status"] == "busy"
+    assert disconnect or sent[-1]["status"] == "stopped"
+
+
+async def test_no_arbitrary_actions_or_unapproved_reads(tmp_path):
+    for message in ({"action": "evaluate"}, {"action": "read", "url": "https://shop.test/"}):
+        incoming = asyncio.StreamReader()
+        incoming.feed_data(frame(message))
+        incoming.feed_eof()
+        with pytest.raises(ValueError):
+            await companion.serve(incoming, None, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://127.0.0.1/",
+        "http://example.test/",
+        "https://user@example.test/",
+        "https://a.test/p?q=secret",
+        "https://a.test/#token",
+        "https://internal.local/",
+        "https://a.test:8080/",
+        "file:///etc/hosts",
+        "https://a.test\\bad/",
+    ],
+)
+async def test_reject_unsafe_reader_destinations(url):
+    with pytest.raises(ConfigurationError):
+        await reader.validate_target(url)
+
+
+@pytest.fixture
+def local_page():
+    server = serve()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+async def test_isolated_reader(local_page, monkeypatch):
+    if not chromium_executable(SimpleNamespace(browser_executable="")):
+        pytest.skip("Chrome required")
+
+    async def loopback(url):
+        assert url.startswith(local_page)
+        return "127.0.0.1", "127.0.0.1"
+
+    monkeypatch.setattr(reader, "validate_target", loopback)
+    result = await reader.read_page(local_page)
+    assert result["status"] == "ready"
+    assert result["headings"] == ["Peach detector laboratory"]
+    assert result["title"] == "Authorized measurement lab"
+    assert "loopback" in result["preview"]
+    assert await reader.read_page(local_page + "limited") == {"status": "blocked", "code": 429}
+    with pytest.raises(CDPError):
+        await reader.read_page(local_page + "redirect")
+
+
+async def test_unpacked_extension_in_chrome(tmp_path, local_page, monkeypatch):
+    import hashlib
+    import os
+    import shutil
+
+    from peach.cdp import BrowserProcess, JSONSocket, wait_discovery
+
+    if not (binary := os.getenv("PEACH_TEST_EXTENSION")):
+        pytest.skip("Dedicated Chrome for Testing job")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = tmp_path.resolve() / "extension"
+    shutil.copytree(companion.install()["load_unpacked"], folder)
+    config = folder / "manifest.json"
+    manifest = json.loads(config.read_text())
+    # Simulate the temporary activeTab grant for this test server only.
+    manifest["host_permissions"] = ["http://127.0.0.1/*"]
+    config.write_text(json.dumps(manifest))
+    digest = hashlib.sha256(os.fsencode(folder)).digest()[:16]
+    extension_id = "".join(chr(97 + int(d, 16)) for d in digest.hex())
+    setup = companion.install(extension_id)
+    profile = tmp_path / "profile"
+    registry = profile / "NativeMessagingHosts"
+    registry.mkdir(parents=True)
+    shutil.copy(setup["registered"], registry)
+    process = BrowserProcess(Path(binary), profile, 0)
+    process.arguments.extend(
+        [f"--load-extension={folder}", f"--disable-extensions-except={folder}"]
+    )
+    await process.start()
+    try:
+        endpoint = await wait_discovery(0, process, 45)
+        methods = {"Page.navigate", "Runtime.evaluate", "Target.createTarget"}
+        async with JSONSocket(endpoint, methods, 10) as channel:
+
+            async def js(expression):
+                answer = await channel.call(
+                    "Runtime.evaluate",
+                    {"expression": expression, "returnByValue": True, "awaitPromise": True},
+                )
+                assert "exceptionDetails" not in answer, answer
+                return answer["result"].get("value")
+
+            async def until(expression):
+                for _ in range(100):
+                    if await js(expression):
+                        return
+                    await asyncio.sleep(0.1)
+                pytest.fail(str(await js("[location.href,document.body?.innerText]")))
+
+            await channel.call(
+                "Page.navigate", {"url": f"chrome-extension://{extension_id}/panel.html"}
+            )
+            await until("document.getElementById('connection')?.textContent === 'Local'")
+            await channel.call("Target.createTarget", {"url": local_page})
+            await until(
+                "chrome.tabs.query({active:true,currentWindow:true}).then("
+                "([t]) => t?.status==='complete' && t.url?.startsWith('http://127.0.0.1:'))"
+            )
+            await js("document.getElementById('inspect').click()")
+            await until(
+                "document.getElementById('snapshot').textContent.includes('3 of 3 scripts')"
+            )
+            assert "Peach detector laboratory" in await js("document.body.innerText")
+            assert await js("document.querySelectorAll('#snapshot .jump').length") == 1
+            await js("document.querySelector('#snapshot .jump').click()")
+            await js("document.getElementById('forget').click()")
+            await until("document.getElementById('notice').textContent === 'History cleared.'")
+    finally:
+        await process.close()

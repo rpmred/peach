@@ -53,6 +53,7 @@ def main(loader, version):
                 "target": url,
                 "allow_hosts": ["127.0.0.1"],
                 "allow_local": True,
+                "screenshot": True,
                 "output": str(work / "captures"),
                 "budget": {"dwell_seconds": 3},
             }

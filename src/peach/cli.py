@@ -18,6 +18,8 @@ def build_parser():
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
+    setup = commands.add_parser("companion", help="Locate or connect the Chrome side panel")
+    setup.add_argument("extension_id", nargs="?")
     client = commands.add_parser(
         "client", help="Authorized read-only native browser snapshot recipe"
     )
@@ -160,7 +162,11 @@ def scan_options(args):
 
 def dispatch(args):
     try:
-        if args.command == "client":
+        if args.command == "companion":
+            from .companion import install
+
+            result = install(args.extension_id)
+        elif args.command == "client":
             from .client import execute_recipe
 
             result = run(execute_recipe(args.recipe, args.thumbnail, args.replay))

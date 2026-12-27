@@ -18,8 +18,12 @@ def test_vendor_status_needs_independent_script_evidence():
     vendor = "https://js.hcaptcha.com/api.js"
     base = dict(url=vendor, status=200, resource_type="Script")
     for change in (
-        {"status": 404}, {"status": 206}, {"error": "failed"}, {"resource_type": "Image"},
-        {"url": url + "?next=hcaptcha.com"}, {"url": "https://fakehcaptcha.com/api.js"},
+        {"status": 404},
+        {"status": 206},
+        {"error": "failed"},
+        {"resource_type": "Image"},
+        {"url": url + "?next=hcaptcha.com"},
+        {"url": "https://fakehcaptcha.com/api.js"},
     ):
         assert extract_evidence([{**base, **change}], []) == []
     truncated = Script(2, vendor, None, "b" * 64, False, 1, active_lines=[1])
@@ -31,11 +35,18 @@ def test_history_is_minimal_opt_in_and_counts_sessions(tmp_path):
     store = Store(tmp_path, new_run_id())
     body = store.body(b"document.cookie; fetch('/api')", "text/javascript")
     url = "https://shop.test/ui.js?private=SECRET"
-    store.json("network.json", [
-        dict(url=url, status=200, resource_type="Script", body=body),
-        dict(url="https://other.test/", method="POST", status=403,
-             initiator={"type": "script", "url": url}),
-    ])
+    store.json(
+        "network.json",
+        [
+            dict(url=url, status=200, resource_type="Script", body=body),
+            dict(
+                url="https://other.test/",
+                method="POST",
+                status=403,
+                initiator={"type": "script", "url": url},
+            ),
+        ],
+    )
     store.finish({"mode": "client", "status": "captured"})
     history = tmp_path / "memory"
     result = analyze(store.directory)
@@ -57,11 +68,19 @@ def test_history_is_minimal_opt_in_and_counts_sessions(tmp_path):
 
 def test_document_denial_and_incomplete_body(tmp_path):
     store = Store(tmp_path, new_run_id())
-    store.json("network.json", [
-        dict(url="https://shop.test/", main_document=True, status=429),
-        dict(url="https://shop.test/ui.js", resource_type="Script", status=200,
-             body_fallback=True, body=store.body(b"partial")),
-    ])
+    store.json(
+        "network.json",
+        [
+            dict(url="https://shop.test/", main_document=True, status=429),
+            dict(
+                url="https://shop.test/ui.js",
+                resource_type="Script",
+                status=200,
+                body_fallback=True,
+                body=store.body(b"partial"),
+            ),
+        ],
+    )
     store.finish({"mode": "client", "status": "blocked"})
     report = analyze(store.directory)
     assert report["access_outcome"] == "explicit-denial"
@@ -71,9 +90,9 @@ def test_document_denial_and_incomplete_body(tmp_path):
 def test_referenced_body_must_belong_to_capture(tmp_path):
     store = Store(tmp_path, new_run_id())
     url = "https://shop.test/beacon"
-    store.json("network.json", [
-        dict(url=url, method="POST", status=200, body={"path": "../outside.json"})
-    ])
+    store.json(
+        "network.json", [dict(url=url, method="POST", status=200, body={"path": "../outside.json"})]
+    )
     store.finish({"mode": "client", "status": "captured"})
     with pytest.raises(AnalysisError):
         analyze(store.directory)

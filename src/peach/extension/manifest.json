@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Peach Companion",
+  "description": "Review this page and read public pages alongside it with a local Peach process.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel", "nativeMessaging"],
+  "icons": {"128": "peach.png"},
+  "action": {"default_title": "Use Peach on this tab"},
+  "background": {"service_worker": "worker.js"},
+  "side_panel": {"default_path": "panel.html"}
+}

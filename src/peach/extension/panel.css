@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light;
+  --ink: #203931;
+  --muted: #546962;
+  --line: #dedfd6;
+  --accent: #ffb18e;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: #faf9f4;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p { margin: 0 }
+header, .actions, form, label { display: flex; align-items: center; gap: 8px }
+header { padding: 14px 18px; background: var(--ink); color: white; font-size: 19px }
+header img { border-radius: 50% }
+header span { margin-left: auto; font-size: 12px; color: #ffe6d4 }
+main { padding: 0 18px; overflow-wrap: anywhere }
+section, footer { padding: 22px 0; border-bottom: 1px solid var(--line) }
+.eyebrow { color: #974427; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .12em }
+h1, h2 { font: 500 25px/1.25 Georgia, serif; margin-top: 5px }
+h3 { font-size: 15px; margin-top: 16px }
+p { margin: 8px 0 13px; color: var(--muted) }
+p:empty, .actions:has(#stop:disabled) { display: none }
+button, input { font: inherit; color: inherit; border: 1px solid #b8c2bb; border-radius: 9px; background: white; padding: 9px 12px }
+button { cursor: pointer; font-size: 13px; font-weight: 650; max-width: 100%; overflow-wrap: anywhere }
+button.primary { width: 100%; background: var(--accent); color: #3a271f; border-color: transparent }
+button:hover:not(:disabled) { filter: brightness(.94) }
+button:disabled { opacity: .6; cursor: default }
+:focus-visible { outline: 3px solid #257267; outline-offset: 2px }
+form { align-items: stretch; flex-direction: column }
+input[type=url] { width: 100%; min-width: 0 }
+input[type=checkbox] { accent-color: var(--ink) }
+label { font-weight: 600; font-size: 13px }
+.actions button { flex: 1 }
+#stop, .warning { color: #9c371e }
+article, details { background: white; border: 1px solid var(--line); margin-top: 12px; padding: 13px; border-radius: 12px }
+article h3 { margin-top: 4px }
+summary { cursor: pointer; font-weight: 650 }
+ul { padding-left: 18px; font-size: 13px }
+li + li { margin-top: 8px }
+.jump { background: transparent; border: none; text-align: left; padding: 6px 0; display: block; font-weight: 500; text-decoration: underline }
+small, footer { color: var(--muted); font-size: 12px }

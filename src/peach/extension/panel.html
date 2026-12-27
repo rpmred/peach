@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Peach Companion</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <img alt="" width="34" height="34" src="peach.png">
+    <strong>Peach</strong>
+    <span id="connection" role="status">Connecting</span>
+  </header>
+  <main>
+    <section>
+      <span class="eyebrow">This tab</span>
+      <h1>Explore the page</h1>
+      <p>Get a clickable outline and review script references. Page text stays in this panel.</p>
+      <button id="inspect" class="primary" disabled>Review this tab</button>
+      <p id="notice" role="status"></p>
+      <div id="snapshot"></div>
+    </section>
+    <section>
+      <span class="eyebrow">Background reader</span>
+      <h2>Read alongside</h2>
+      <p>Queue up to five public pages you have permission to read. Each opens in a fresh session with scripts off.</p>
+      <form id="request">
+        <label for="url">Public HTTPS address</label>
+        <input id="url" type="url" placeholder="https://example.org/article" maxlength="2048" required autocomplete="off">
+        <button id="add" class="primary" disabled>Read in background</button>
+      </form>
+      <p id="progress" role="status"></p>
+      <div class="actions">
+        <button id="pause" disabled>Pause queue</button>
+        <button id="stop" disabled>Stop all</button>
+      </div>
+      <div id="results"></div>
+    </section>
+    <footer>
+      <label><input id="remember" type="checkbox"> Remember inline script fingerprints</label>
+      <p>Only digests, counts and dates are saved locally for up to 30 days. Closing this panel stops background work.</p>
+      <button id="forget" disabled>Clear history</button>
+      <button id="retry" hidden>Reconnect</button>
+      <p id="setup"></p>
+    </footer>
+  </main>
+</body>
+</html>
