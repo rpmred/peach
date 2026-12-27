@@ -194,3 +194,57 @@ def test_a_script_is_named_by_text_only_that_products_script_carries(tmp_path):
         "Amazon FWCIM": "the site's own",
         "Amazon CSM": "the site's own",
     }
+
+
+def test_a_script_that_only_names_automation_tools_is_reported_as_naming_them(tmp_path):
+    result = analyzed(
+        tmp_path,
+        {
+            "vv8.log": '~0x1\n@?\n'
+            '$1:"https\\://shop.test/chunks/filter.js":'
+            "let known = /bot|crawler|HeadlessChrome|PhantomJS/i.test(navigator.userAgent)\n"
+            # MathML's mphantom element is not PhantomJS.
+            '$2:"https\\://shop.test/chunks/sanitize.js":["mpadded","mphantom","mroot"]\n'
+            '$3:"https\\://shop.test/rum.js":dtrum.init(); root.hasAttribute("webdriver")\n'
+            '$4:"https\\://cdn.dv.tech/dvbm.js":if (navigator.webdriver) report("Selenium")\n'
+            '!1\ng1:{1,Navigator}:"userAgent"\n!4\ng2:{1,Navigator}:"webdriver"\n'
+        },
+    )
+    mentions = {item["script"]: item for item in result["automation_mentions"]}
+    # The one seen looking is a probe, not a mention.
+    assert set(mentions) == {"https://shop.test/chunks/filter.js", "https://shop.test/rum.js"}
+    assert mentions["https://shop.test/chunks/filter.js"]["names"] == [
+        "headlesschrome",
+        "phantomjs",
+    ]
+    assert mentions["https://shop.test/rum.js"]["detector"] == "Dynatrace"
+    findings = {item["detector"]: item for item in result["findings"]}
+    unnamed = findings["Unnamed script at https://shop.test/chunks/filter.js"]
+    assert (unnamed["status"], unnamed["confidence"]) == ("mentions", "low")
+    assert unnamed["automation_probes"] == []
+    dynatrace = findings["Dynatrace"]
+    assert (dynatrace["status"], dynatrace["kind"]) == ("mentions", "performance monitoring")
+    assert dynatrace["names_in_source"] == ["webdriver"]
+    assert findings["DoubleVerify"]["status"] == "executed"
+
+
+def test_a_flag_the_server_wrote_into_the_page_is_reported_with_its_value(tmp_path):
+    store = Store(tmp_path, new_run_id())
+    served = (
+        '<script>self.__next_f.push([1,"{\\"isBot\\":false,\\"isBotFlag\\":true}"])</script>'
+        '<script type="application/json">{"context":{"isBot":"false","isBottom":true}}</script>'
+    )
+    body = store.body(served.encode(), "text/html")
+    page = record("https://shop.test/", kind="Document", main_document=True, body=body)
+    store.json("network.json", [page])
+    store.bytes("page.html", b'<html>{"isBot":true}</html>')
+    store.finish({"mode": "client", "status": "captured", "engine": {"family": "chromium"}})
+    result = analyze(store.directory)
+    # Read from the page as the server sent it, not from the DOM afterwards.
+    assert result["page_flags"] == [
+        {"name": "isBot", "value": "false", "count": 2, "page": "https://shop.test/"}
+    ]
+    (finding,) = result["findings"]
+    assert finding["detector"] == "Flag in the page: isBot"
+    assert (finding["status"], finding["verdict"]) == ("flagged", "isBot=false")
+    assert finding["kind"] == "the site's own" and finding["vendor_verdict_known"] is True

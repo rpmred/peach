@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +40,7 @@ KINDS = {
     "Google ad traffic quality": "ad traffic verification",
     "Amazon FWCIM": "the site's own",
     "Amazon CSM": "the site's own",
+    "Dynatrace": "performance monitoring",
 }
 # Properties that exist only under an automation tool, or only say whether one is driving
 # the browser. A script that reads one is looking for automation; nothing else uses them.
@@ -80,12 +82,21 @@ SOURCE_MARKS = {
     "Akamai": ["bmak"],
     "Amazon FWCIM": ["FWCIMAssets"],
     "Amazon CSM": ["ue_csm"],
+    "Dynatrace": ["dtrum"],
     "HUMAN / PerimeterX": ["_pxAppId"],
     "DataDome": ["ddjskey"],
     "Kasada": ["KPSDK"],
     "Imperva": ["reese84"],
 }
 MARKS = tuple(text for texts in SOURCE_MARKS.values() for text in texts)
+# Automation tools by name, in any capitals. A script that carries one tests for it some
+# way the engine does not log, most often a pattern run against the user agent.
+TOOL_NAMES = ("headlesschrome", "phantomjs", "puppeteer", "playwright", "selenium", "webdriver")
+# A flag the server wrote into the page saying what it took the visitor for.
+PAGE_FLAG = re.compile(
+    r'\\?"(isBot|is_bot|isRobot|isCrawler|isAutomated|isHeadless|botDetected|bot_detected)'
+    r'\\?"\s*:\s*\\?"?(true|false|0|1)\b'
+)
 PROBE_PREFIXES = (
     "__webdriver",
     "__$webdriver",
@@ -192,12 +203,7 @@ def probing(traces, probed, network) -> list[dict]:
         counts = probed.get(id(script))
         if not counts:
             continue
-        # Code made by eval or new Function belongs to the script that made it.
-        owner = script
-        for parent in script.parent_chain:
-            if owner.url:
-                break
-            owner = by_key.get((script.trace_file, script.isolate_id, parent), owner)
+        owner = _owner(script, by_key)
         # One entry per script file: the same file running in two frames is one script,
         # and two inline scripts in one page are two.
         group = groups.setdefault(
@@ -211,15 +217,7 @@ def probing(traces, probed, network) -> list[dict]:
             group["hashes"].add(script.source_sha256)
     found = []
     for (address, digest), group in groups.items():
-        names = vendor_names(address)
-        detector, how = (names[0], "address") if names else (None, None)
-        if detector is None and len(answered.get(address, ())) == 1:
-            detector, how = next(iter(answered[address])), "cookie"
-        if detector is None:
-            marks = group["owner"].marks
-            carried = [name for name, texts in SOURCE_MARKS.items() if set(texts) & set(marks)]
-            if carried:
-                detector, how = carried[0], "source"
+        detector, how = _whose(address, group["owner"], answered)
         found.append(
             {
                 "script": address or "(no address)",
@@ -234,6 +232,77 @@ def probing(traces, probed, network) -> list[dict]:
             }
         )
     return sorted(found, key=lambda item: (-item["reads"], item["script"], item["sha256"]))
+
+
+def _owner(script, by_key):
+    """The script file some code belongs to: eval and new Function code is its maker's."""
+    owner = script
+    for parent in script.parent_chain:
+        if owner.url:
+            break
+        owner = by_key.get((script.trace_file, script.isolate_id, parent), owner)
+    return owner
+
+
+def _whose(address, owner, answered):
+    """The product a script is, and what says so, or (None, None)."""
+    names = vendor_names(address)
+    if names:
+        return names[0], "address"
+    if len(answered.get(address, ())) == 1:
+        return next(iter(answered[address])), "cookie"
+    carried = [name for name, texts in SOURCE_MARKS.items() if set(texts) & set(owner.marks)]
+    return (carried[0], "source") if carried else (None, None)
+
+
+def mentioning(traces, probes) -> list[dict]:
+    """Scripts that name automation tools in their source and were not seen looking.
+
+    Weaker than a probe: the engine did not see this code look for anything. It is how a
+    test of the user agent shows up, since running a pattern over a string is not logged.
+    """
+    by_key = {(item.trace_file, item.isolate_id, item.script_id): item for item in traces}
+    seen = {(probe["script"], probe["sha256"]) for probe in probes}
+    found = {}
+    for script in traces:
+        names = sorted(set(script.marks) & set(TOOL_NAMES))
+        if not names:
+            continue
+        owner = _owner(script, by_key)
+        address = _address(owner.url) or "(no address)"
+        if (address, owner.source_sha256) in seen:
+            continue
+        detector, how = _whose(_address(owner.url), owner, {})
+        entry = found.setdefault(
+            (address, owner.source_sha256),
+            {
+                "script": address,
+                "sha256": owner.source_sha256,
+                "detector": detector,
+                "attributed_by": how,
+                "names": set(),
+            },
+        )
+        entry["names"] |= set(names)
+    return sorted(
+        ({**entry, "names": sorted(entry["names"])} for entry in found.values()),
+        key=lambda item: (item["script"], item["sha256"]),
+    )
+
+
+def page_flags(root: Path, network) -> list[dict]:
+    """Flags in the page as the server sent it that say what it took the visitor for."""
+    document = next((item for item in network if item.get("main_document")), None)
+    relative = ((document or {}).get("body") or {}).get("path") or "page.html"
+    path = root / relative
+    if ".." in Path(relative).parts or not path.is_file() or path.stat().st_size > 16_777_216:
+        return []
+    counts = Counter(PAGE_FLAG.findall(path.read_text(encoding="utf-8", errors="replace")))
+    address = (document or {}).get("url", "")
+    return [
+        {"name": name, "value": value, "count": count, "page": address}
+        for (name, value), count in sorted(counts.items())
+    ]
 
 
 def with_probes(findings, probes) -> list[dict]:
@@ -275,11 +344,58 @@ def with_probes(findings, probes) -> list[dict]:
         finding["automation_probes"] = sorted(
             {*finding.get("automation_probes", []), *probe["properties"]}
         )
+    return findings
+
+
+def with_mentions(findings, mentions, flags) -> list[dict]:
+    """Findings, with the scripts that only name automation and the page's own flags."""
+    by_name = {item["detector"]: item for item in findings}
+    unnamed = Counter(item["script"] for item in mentions if not item["detector"])
+    blank = {
+        "confidence": "low",
+        "cookies": [],
+        "headers": [],
+        "native_executed_script_ids": [],
+        "source_hashes": [],
+        "inferred_block": False,
+        "vendor_verdict_known": False,
+    }
+    for mention in mentions:
+        name = mention["detector"] or f"Unnamed script at {mention['script'][:200]}"
+        if not mention["detector"] and unnamed[mention["script"]] > 1:
+            name += f" ({mention['sha256'][:12]})"
+        finding = by_name.get(name)
+        if finding is None:
+            finding = by_name[name] = {"detector": name, "status": "mentions", "evidence": []}
+            finding.update(blank)
+            findings.append(finding)
+        if mention["script"] not in finding["evidence"]:
+            finding["evidence"].append(mention["script"])
+        finding["names_in_source"] = sorted(
+            {*finding.get("names_in_source", []), *mention["names"]}
+        )
+    for flag in flags:
+        # The one place a capture shows a verdict: the server's own, written in the page.
+        finding = {
+            "detector": f"Flag in the page: {flag['name']}",
+            "status": "flagged",
+            "evidence": [flag["page"]],
+            "verdict": f"{flag['name']}={flag['value']}",
+            **blank,
+            "confidence": "high",
+            "vendor_verdict_known": True,
+        }
+        findings.append(finding)
     for finding in findings:
         finding.setdefault("automation_probes", [])
-        named = not finding["detector"].startswith("Unnamed script at ")
-        finding["kind"] = KINDS.get(finding["detector"], "access defence") if named else "unnamed"
-    return sorted(findings, key=lambda item: item["detector"])
+        finding.setdefault("names_in_source", [])
+        if finding["detector"].startswith("Unnamed script at "):
+            finding["kind"] = "unnamed"
+        elif finding["detector"].startswith("Flag in the page: "):
+            finding["kind"] = "the site's own"
+        else:
+            finding["kind"] = KINDS.get(finding["detector"], "access defence")
+    return sorted(findings, key=lambda item: item["detector"].lower())
 
 
 def load_capture(path: Path):
@@ -441,7 +557,7 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
                 continue
             if not record.is_file() or record.is_symlink() or record.suffix not in {".log", ".txt"}:
                 raise AnalysisError("Unexpected native trace file")
-            reader = TraceReader(MARKS)
+            reader = TraceReader(MARKS, TOOL_NAMES)
             traces += reader.read(record)
             warnings += reader.warnings
         if manifest["mode"] == "scan" and not traces:
@@ -476,7 +592,9 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
             if asked:
                 probed.setdefault(id(script), Counter())[asked] += 1
     probes = probing(traces, probed, network)
-    findings = with_probes(findings, probes)
+    mentions = mentioning(traces, probes)
+    flags = page_flags(root, network)
+    findings = with_mentions(with_probes(findings, probes), mentions, flags)
     urls = {}
     for script in traces:
         urls.setdefault((script.trace_file, script.isolate_id, script.script_id), script.url)
@@ -497,6 +615,8 @@ def analyze(path: Path, output: Path | None = None, *, history=None, denylist=No
         "input_manifest": manifest,
         "findings": findings,
         "automation_probes": probes,
+        "automation_mentions": mentions,
+        "page_flags": flags,
         "scripts": rows,
         "network_count": len(network),
         "access_outcome": "explicit-denial" if blocked else "not-inferred",

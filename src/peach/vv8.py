@@ -63,8 +63,11 @@ class Script:
 
 
 class TraceReader:
-    def __init__(self, marks: tuple[str, ...] = ()):
+    def __init__(self, marks: tuple[str, ...] = (), folded: tuple[str, ...] = ()):
+        # Text to note the presence of in each script's source: marks as written, and
+        # folded ones in any mix of capitals.
         self.marks = marks
+        self.folded = folded
         self.scripts: dict[tuple[str, str, int], Script] = {}
         self.active_key: tuple[str, str, int] | None = None
         self.active_id: int | None = None
@@ -194,7 +197,8 @@ class TraceReader:
             trace_file=self.trace_file,
             isolate_id=self.current_isolate,
             origin=self.current_origin,
-            marks=tuple(mark for mark in self.marks if mark in source),
+            marks=tuple(mark for mark in self.marks if mark in source)
+            + (tuple(mark for mark in self.folded if mark in source.lower()) if self.folded else ()),
         )
         if self.active_id == script_id:
             self.active_key = key
