@@ -1,15 +1,17 @@
 # peach-code
 
-This directory is the shared data contract. A browser and an agent can consume the [v1 schema](observation-v1.schema.json) and [decision examples](examples.json) independently. No provider API, transport or browser engine is required.
+This directory is the **single source of truth** for Peach's cross-module data contracts. Hosts (`peach-desktop`, `peach-mobile`, future unified Chromium core) and the shared agent (`peach-agent`) validate against these schemas in CI.
 
-## Observation rules
+## Contracts
 
-* Issue a fresh opaque `id` for every observation, even on the same page. Keep the actual tab, document, URL and node bindings in the browser. A reference is unique within one observation. Duplicate labels are allowed. Producers must reject duplicate references.
-* A `live` observation may offer `scrollToHeading`. A `preview` represents an isolated, completed read. It has no active document, action references or capabilities. Opening its source is a separate user decision.
-* Labels, titles and excerpts are untrusted page text. The schema excludes input values, source, cookies, browser handles and URLs as separate fields. Text can itself contain private data. The host controls disclosure. A schema match never grants permission to share.
-* The host serializes updates per surface. Reject unknown versions, ignore results from superseded requests and revoke references immediately when control changes. JSON Schema checks the shape. The browser enforces identity and lifetime.
-* A heading proposal consists of the observation ID and heading ref. A missing or superseded observation returns `stale`. A missing capability or unresolved reference returns `unavailable`. A matching proposal returns `ready`. Only the host can execute it. Desktop reports `applied` once it calls scroll on the original element, or returns `stale` or `unavailable`. Never replay an old action against a fresh observation.
+* **[messages-v2.schema.json](messages-v2.schema.json)** — Active v2 host ↔ agent JSON contract (`hello`, `task`, `observation`, `proposal` including `batch` / `press` / `hover` / `invoke_tool` / `upload` / `download`, `decision`, `receipt`, `grant`, `presence`, `control`, `handoff`, `status`, `user_action`, `get`, `scan`, `wall`, `adjustment`, `approval`, `error`).
+* **[messages-v2.examples.json](messages-v2.examples.json)** — Shared valid and invalid examples validated by both Python (`tests/test_spec_messages.py`) and Kotlin (`peach-agent`).
+* **[model-v2.schema.json](model-v2.schema.json)** — Internal agent ↔ host model-adapter contract (`askModel` and `modelAnswer`).
+* **[spec-v2-draft.md](spec-v2-draft.md)** — Full protocol semantics, safety rules, and owner decisions (every JSON block in the spec is validated against `messages-v2.schema.json` in CI).
+* **[observation-v1.schema.json](observation-v1.schema.json)** & **[examples.json](examples.json)** — Legacy v1 heading-only observation contract kept for `PageContext` compatibility.
 
-## Extending the contract
+## Contract Change Rules
 
-Add a capability only with a concrete browser operation and examples covering success, stale state and refusal. Use a new version for incompatible changes. Version 2 is a [draft](spec-v2-draft.md), and nothing implements it yet. Keep model-specific tools and prompts outside this directory.
+1. Never edit `messages-v2.schema.json`, `model-v2.schema.json`, or `spec-v2-draft.md` in isolation across diverging branches—update them together in one PR against `main` with valid + invalid examples in `messages-v2.examples.json`.
+2. Every host enforces policy using the shared `HostGuard` rules in `peach-agent` (`Guard.kt` / `PeachGuard`) so neither our own loop nor any external agent can bypass origin, secret-field, submit, or grave-action checks.
+3. Keep browser handles, cookies, model endpoints, and transport details out of this directory.

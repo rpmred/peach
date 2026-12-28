@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Peach agent-model adapter messages v2",
+  "description": "Internal messages between peach-agent and the host's model adapter (spec-v2-draft.md section 16). Unknown fields are ignored.",
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/askModel"
+    },
+    {
+      "$ref": "#/$defs/modelAnswer"
+    }
+  ],
+  "$defs": {
+    "askModel": {
+      "type": "object",
+      "required": [
+        "type",
+        "observation",
+        "task",
+        "rules",
+        "prompt"
+      ],
+      "properties": {
+        "type": {
+          "const": "askModel"
+        },
+        "observation": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "task": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "page": {
+          "type": "object"
+        },
+        "steps_left": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "again": {
+          "type": "string"
+        },
+        "judge": {
+          "type": "string"
+        },
+        "helper": {
+          "type": "boolean"
+        }
+      }
+    },
+    "modelAnswer": {
+      "type": "object",
+      "required": [
+        "type",
+        "observation",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "modelAnswer"
+        },
+        "observation": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -852,5 +852,315 @@
     "frames": true
    }
   }
+ },
+ {
+  "name": "a combobox lists its options, frames, tools, and dialogs cleanly",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-2",
+   "surface": "s-1",
+   "url": "https://shop.example/kettle",
+   "title": "Kettle",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "combobox",
+     "name": "Size",
+     "enabled": true,
+     "options": [
+      "Small",
+      "Medium",
+      "Large"
+     ],
+     "selected": "Medium"
+    }
+   ],
+   "frames": [
+    {
+     "id": "f-1",
+     "origin": "https://pay.example",
+     "readable": false
+    }
+   ],
+   "tools": [
+    {
+     "name": "search_catalog",
+     "description": "Search products by keyword",
+     "submits": "no"
+    }
+   ],
+   "dialogs": [
+    {
+     "kind": "confirm",
+     "text": "Leave this page?"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": false
+   }
+  }
+ },
+ {
+  "name": "a batch proposal fills and selects in one round-trip",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-20",
+   "observation": "o-2",
+   "action": "batch",
+   "steps": [
+    {
+     "action": "type",
+     "ref": "e1",
+     "text": "Blue kettle",
+     "clear": true
+    },
+    {
+     "action": "select",
+     "ref": "e0",
+     "option": "Large"
+    },
+    {
+     "action": "press",
+     "key": "Enter"
+    }
+   ]
+  }
+ },
+ {
+  "name": "an empty batch proposal is refused",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-21",
+   "observation": "o-2",
+   "action": "batch",
+   "steps": []
+  }
+ },
+ {
+  "name": "a batch step that misses required fields is refused",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-22",
+   "observation": "o-2",
+   "action": "batch",
+   "steps": [
+    {
+     "action": "type",
+     "ref": "e1"
+    }
+   ]
+  }
+ },
+ {
+  "name": "a press proposal carries a key",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-23",
+   "observation": "o-2",
+   "action": "press",
+   "key": "Enter",
+   "modifiers": [
+    "shift"
+   ]
+  }
+ },
+ {
+  "name": "a press proposal without a key is refused",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-24",
+   "observation": "o-2",
+   "action": "press"
+  }
+ },
+ {
+  "name": "a hover proposal names a ref",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-25",
+   "observation": "o-2",
+   "action": "hover",
+   "ref": "e0"
+  }
+ },
+ {
+  "name": "an invoke_tool proposal names a tool and arguments",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-26",
+   "observation": "o-2",
+   "action": "invoke_tool",
+   "tool": "search_catalog",
+   "arguments": {
+    "query": "kettle"
+   }
+  }
+ },
+ {
+  "name": "an invoke_tool proposal without a tool name is refused",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-27",
+   "observation": "o-2",
+   "action": "invoke_tool"
+  }
+ },
+ {
+  "name": "an upload proposal uses an opaque file_id",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-28",
+   "observation": "o-2",
+   "action": "upload",
+   "ref": "e3",
+   "file_id": "file-1"
+  }
+ },
+ {
+  "name": "an upload proposal without file_id is refused",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-29",
+   "observation": "o-2",
+   "action": "upload",
+   "ref": "e3"
+  }
+ },
+ {
+  "name": "a finished message can report not_sure",
+  "valid": true,
+  "message": {
+   "type": "finished",
+   "task": "k-1",
+   "outcome": "not_sure",
+   "text": "I read two plans and could not confirm the third."
+  }
+ },
+ {
+  "name": "a status message signals unsure state for the overlay",
+  "valid": true,
+  "message": {
+   "type": "status",
+   "task": "k-1",
+   "surface": "s-1",
+   "state": "unsure",
+   "reason": "The page did not change after the last step."
+  }
+ },
+ {
+  "name": "a status message with an unknown state is refused",
+  "valid": false,
+  "message": {
+   "type": "status",
+   "task": "k-1",
+   "state": "confused"
+  }
+ },
+ {
+  "name": "a user_action reports a hardware press without secrets",
+  "valid": true,
+  "message": {
+   "type": "user_action",
+   "surface": "s-1",
+   "action": "click",
+   "role": "button",
+   "name": "Place order",
+   "submitted": true
+  }
+ },
+ {
+  "name": "a surface message can announce closure",
+  "valid": true,
+  "message": {
+   "type": "surface",
+   "surface": "s-1",
+   "owner": "agent",
+   "visible": false,
+   "state": "closed"
+  }
+ },
+ {
+  "name": "a hello message can declare device_lock presence, batch, tools, and parallel_get",
+  "valid": true,
+  "message": {
+   "type": "hello",
+   "spec": 2,
+   "host": "peach-mobile",
+   "actions": [
+    "click",
+    "type",
+    "select",
+    "press",
+    "hover",
+    "scroll",
+    "navigate",
+    "back",
+    "wait",
+    "read",
+    "batch",
+    "invoke_tool"
+   ],
+   "background": true,
+   "handoff": "live",
+   "get": true,
+   "parallel_get": 3,
+   "scan": "remote",
+   "picture": true,
+   "batch": true,
+   "tools": true,
+   "status": true,
+   "follow": true,
+   "adaptation": false,
+   "presence": "device_lock",
+   "passkeys": false
+  }
+ },
+ {
+  "name": "a receipt for a batch carries per-step outcomes and optional new_surface",
+  "valid": true,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-20",
+   "result": "applied",
+   "effect": "navigated",
+   "new_surface": "s-2",
+   "steps": [
+    {
+     "index": 0,
+     "result": "applied",
+     "effect": "changed",
+     "matches": true
+    },
+    {
+     "index": 1,
+     "result": "applied",
+     "effect": "changed"
+    },
+    {
+     "index": 2,
+     "result": "applied",
+     "effect": "navigated"
+    }
+   ]
+  }
  }
 ]

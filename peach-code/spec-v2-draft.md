@@ -1,6 +1,6 @@
 # Peach spec v2 (draft for comment)
 
-Status: draft, 28 December 2026. A first agent and a first Chrome host exist on the branch `step2-host`, and are not in `main`. [v1](observation-v1.schema.json) stays in force until this is agreed. This is the only Peach spec. It joins the desktop team's draft and the mobile team's `peach-agent` draft.
+Status: consolidated on `main`, 28 December 2026. The schema (`messages-v2.schema.json`), internal model-adapter schema (`model-v2.schema.json`), shared examples (`messages-v2.examples.json`), `peach-agent` (KMP state machine + standalone host-side `HostGuard`), desktop engine test bed (`peach-desktop`), and Android baseline (`peach-mobile`) live together on `main`. See `docs/PM.md` and `docs/decisions/` for GitHub PM workflow and settled ADRs.
 
 Sections 1 to 15 are the messages between a host and the agent. Sections 16 to 21 say how to build the agent and what to build first. **Section 22 lists what the owner has settled and what is still open.**
 
@@ -66,9 +66,13 @@ The host sends `hello` first, so the agent knows what this host can do.
 
 * `handoff` is `live` (the same page changes hands with its state) or `none`.
 * `scan` is `local`, `remote` or `none`.
-* `get` says whether this host can run Get (section 11).
+* `get` says whether this host can run Get (section 11). Optional `parallel_get` (1..16) declares how many concurrent `get` fetches the host supports for fast multi-page comparison.
 * `picture` says whether the host can add a picture of the page to an observation (section 5).
-* `presence` is `biometric` or `none`. A host reporting `none` can only do jobs that need no Touch ID (section 8a).
+* `batch` (optional boolean) says whether the host executes compound `batch` proposals (`type`, `select`, `click`, `press`) in a single round-trip.
+* `tools` (optional boolean) says whether the host can surface structured page or host fast-path tools (`observation.tools` + `invoke_tool`, e.g., WebMCP or deterministic shortcuts).
+* `status` and `follow` (optional booleans) say whether the host renders agent `status` overlays and reports user hardware actions via `user_action` (section 8b).
+* `helper` (optional boolean, default `false`) says whether the host has a second, stronger local/configured model for judging and retry escalation. It is strictly opt-in; no cloud fallback is added without explicit user consent (section 17).
+* `presence` is `biometric`, `device_lock` or `none`. A host reporting `none` can only do jobs that need no Touch ID or device lock (section 8a).
 * `passkeys` says whether a person can sign in to other people's sites with a passkey here (section 20).
 * The agent must not propose anything outside `actions`.
 
@@ -117,7 +121,7 @@ A surface is one page that the host controls.
 
 * `owner` is `user` (a page the user shared) or `agent` (a page the agent opened).
 * An agent surface starts signed out. Without any grant, the agent may read, navigate, click and search there (section 8a).
-* The host tells the agent when a surface opens, changes owner, or closes.
+* The host tells the agent when a surface opens, changes owner, or closes (`"state": "closed"`).
 
 ## 5. Observation
 
@@ -152,7 +156,10 @@ An observation is the host's description of one surface at one moment.
 * `barrier.kind` is one of `none`, `missing`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. `missing` is a dead link (HTTP 404 or 410). It is a wrong turn and not a refusal, so the agent may go back. A `captcha` is a wall only when it stands in the way of the whole page. A contact page with a robot test in its form can still be read. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
 * **The list starts with what is on the screen, for controls and for text.** What is further away comes after, nearest first. So scrolling always shows the agent something new, however long the page is.
 * `elements` lists only what a person could act on. That includes what a site builds from web components (open shadow roots). A part that cannot be read makes `complete` false. `role` and `name` follow the accessibility tree where the host has one.
-* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`, and so are fields for a card number, a security code or a one-time code. A list to choose from carries `options`, because the agent cannot pick an option it was not shown. It says which one is chosen only if the page or the agent chose it, not the person.
+* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`, and so are fields for a card number, a security code or a one-time code. A list to choose from carries `options`, because the agent cannot pick an option it was not shown. It carries `selected` only if the page or the agent chose it, not the person.
+* Optional `frames` lists visible iframes (`{id, origin, readable}`) so unreadable cross-origin frames (such as payment frames) are explicit, and readable iframe controls carry `frame`.
+* Optional `tools` lists structured tools exposed by the site (such as WebMCP) or deterministic host fast-paths (`{name, description, submits, parameters}`) so our agent loop can execute verified tasks in one turn instead of multiple slow clicks.
+* Optional `dialogs` lists pending browser dialogs (`alert`, `confirm`, `prompt`, `beforeunload`, `permission`).
 * `checked` is `true` or `false` on anything that can be ticked or chosen: checkboxes, radio buttons, switches, tabs and list options. Without it the agent cannot tell a filter it has already set from one it still has to set.
 * `group` names what a control belongs to when its own name is not enough: the month above a day in a calendar, the product beside an "Add to cart" button, the question above a set of choices. The host fills it in when two controls on the page have the same role and name, and may do so at any time.
 * `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer. A link is `no` only if all it can do is open another address. A link to `#` or to its own page, or one that says it is a button, is `unsure`: shops build "Place order" that way.
@@ -189,8 +196,16 @@ The agent asks for one action at a time.
 | `navigate` | `url` | navigate |
 | `back` | none | navigate |
 | `click` | `ref`, or `at` (a point in the picture) | interact. Submit if `submits` is `yes`. For `unsure`, see section 8a |
-| `type` | `ref`, `text` | interact. Never into a field marked `secret`: the person fills those in |
+| `hover` | `ref`, or `at` | read / interact |
+| `type` | `ref`, `text`, optional `clear` | interact. Never into a field marked `secret`: the person fills those in |
 | `select` | `ref`, `option` | interact |
+| `press` | `key`, optional `ref`, `modifiers` | interact (e.g., `Enter`, `Escape`, `Tab`, `ArrowDown`) |
+| `batch` | `steps` (1–20 ordered `type`/`select`/`click`/`press` steps) | host validates every sub-step before executing any; stops at first failure/stale/needs_presence |
+| `invoke_tool` | `tool`, optional `arguments` | read if tool `submits: "no"`, interact/submit otherwise |
+| `upload` | `ref`, `file_id` (opaque host-picked handle) | upload |
+| `download` | `ref` | download |
+
+Optional `surface` on `proposal` routes actions on multi-surface hosts. Every `proposal` (including every sub-step of a `batch` and every `invoke_tool`) passes the host-side `HostGuard` before execution.
 
 The host turns `at` into the smallest control at that point and then treats it as a click on that control, with the same checks. A point with no known control counts as `unsure`.
 
@@ -247,6 +262,7 @@ Just before acting, the host checks the real element again. If it was removed, r
 * A receipt for `type` carries `"matches": true` or `false`: whether the field now holds what was typed. Field contents are never sent, so this is how the agent checks its own typing.
 * `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user. What the person types in reply is given to the model as it is. Only a plain `yes` counts as a yes.
 * **After an unclear send, the host asks before anything else is sent to that site in that job, whatever the next button is called.** "Pay" often comes back as "Try again". Names are not enough to stop a second payment, so this check is the browser's.
+* A receipt for `batch` carries per-step outcomes in `steps` (`[{index, result, effect, matches?}]`). A press that opens a new tab may carry `new_surface`. A `read` or `invoke_tool` receipt may carry `output`.
 * A receipt always carries the observation taken after the action, unless the surface is gone.
 * A receipt for an action that needed its own confirmation carries `"presence": "<proof id>"`. A refused or failed confirmation gives `"result": "failed"` with `"effect": "none"`, and the host must not have touched the page.
 
@@ -380,7 +396,12 @@ The owner's view as a user, on 28 December, passed on by the desktop session and
 
 **A question is still asked in three cases:** the steps in section 8a that always come back to the person, something that may already have been sent, and **when the person is not looking at the page.** A colour that nobody sees is a job that has silently stopped. So if the page is not in front of them, one notification says where the agent is waiting, and a tap opens that page live (section 19a). It is sent once.
 
-Carrying on after the person's press, in step 4, is the spec owner's reading of "follow". The owner has not confirmed it. Not built.
+Carrying on after the person's press, in step 4, is the spec owner's reading of "follow". The owner has not confirmed it. The wire messages for this flow are `status` (agent → host) and `user_action` (host → agent, never carrying typed text):
+
+```json
+{"type": "status", "task": "k-1", "surface": "s-7", "state": "unsure", "reason": "The page did not change."}
+{"type": "user_action", "surface": "s-7", "action": "click", "role": "button", "name": "Next", "submitted": false}
+```
 
 ## 9. Interruption
 
@@ -583,17 +604,13 @@ v1's `live` observation is a section 5 observation holding only headings, with `
 
 ## 16. The agent
 
-**How much agent does Peach need?** The owner, on 28 December: some loop of our own that we control, but it is open what it has to do, and Peach is not in a race with full agents such as Mika. The spec owner's suggestion, not yet confirmed:
+**How much agent does Peach need?** Settled by the owner on 28 December (ADR-0003): **we manage the agent loop ourselves** across browser platforms rather than relying on an off-device API key, specifically so we can **control and speed up browser tasks** (batched multi-field proposals, deterministic host/WebMCP tools, parallel `get` reads, and shared host-side guardrails).
 
-* **Peach's part is the browser and the hands:** show the agent a page, act with real input, ask the person, hand over, stop. That is worth having whichever agent is used.
-* **The thinking can come from outside.** Another agent on the device could send the same proposals this document describes, and get the same answers. The host already decides about every proposal, so it does not matter who sent it.
-* **An agent from outside gets in only when the person lets it in,** for one job, with the same limits, the same stop, and no open port. How it connects is not designed yet, and nothing is built for it.
-* **Every rule that protects the person belongs to the browser side, written once.** Today they are scattered: "never send twice" and "never fill in a password" live in our agent, and "what counts as sending" lives in one Chrome extension. A new browser would have to write the second kind again, and an agent from outside would never meet the first kind. They move into one guard in shared code, which every proposal passes in every browser, whoever sent it. This is the part of `peach-agent` that is needed whichever way the question above is answered.
-* **Our own loop stays as small as it is:** turn one request into steps on web pages, check each one, ask, finish. No memory beyond the task, no skills, no plug-ins, no talking to other agents.
+* **Peach owns both the hands and the fast loop:** `peach-agent` stays actively developed (unfrozen) and decoupled from the browser engine choice via `peach-code`.
+* **Every rule that protects the person lives in one standalone host-side guard (`HostGuard` / `PeachGuard` in `Guard.kt`):** Every proposal—whether from `peach-agent`, a `batch` step, an `invoke_tool` call, or an external agent the user allows in—passes the exact same guard on the host boundary.
+* **The loop stays focused on browsing:** no shell, no arbitrary file tools, no unbounded plugins; speed comes from structured browser primitives (`batch`, `invoke_tool`, `parallel_get`, `press`, `options`, `ai_page_content`).
 
-So the loop below is frozen at what it does today, apart from repairs, until the browser is good.
-
-`peach-agent` is a Kotlin Multiplatform library. It browses for one person. It is not a coding agent: no shell, no file tools, no plugins.
+`peach-agent` is a Kotlin Multiplatform library (JVM, JS ES modules, macOS native framework).
 
 It is a plain state machine. The host gives it one event, and it returns the messages to send. It never waits, opens a page, calls the model or starts a timer itself. This is a sketch and has not been compiled.
 
@@ -961,6 +978,9 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 | Decision | Where it lives |
 |---|---|
+| **GitHub Issues + Milestones + ADRs** is the project management system (no Linear for now), with `main` as single trunk and CI contract checks (28 December) | `docs/PM.md`, `docs/decisions/ADR-0002`, `AGENTS.md` |
+| **We manage and actively develop our own fast, controlled agent loop** (`peach-agent`) plus standalone host-side `HostGuard`, decoupled from the browser engine decision (28 December) | Sections 6, 16, `docs/decisions/ADR-0003` |
+| **Chromium everywhere is the simpler direction** ("reverse Electron": shared Chromium core with platform-specific UI chrome, leveraging our iOS alternative-browser-engine entitlement), while keeping the adapter seam intact while mobile Chromium mechanics are proven (28 December) | Section 19, `docs/decisions/ADR-0001` |
 | The browser never lies about what the human is using, and it never tells a site that an agent is there (28 December, replacing the teams' wording) | Rule 11, sections 12 and 18 |
 | Always with the person's consent. For the merchant and the buyer alike. Never sold to people who run bots (28 December) | Rule 12, section 12 |
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
@@ -992,11 +1012,11 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Peach as its own browser on iPhone. The owner said "we probably should" | Step 6 | **Yes, where Apple allows our engine** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
 
-## 23. Who owns this file
+## 23. Governance and ownership
 
-On 28 December the owner of Peach made the mobile session the owner of this spec, and told it not to wait for the desktop session for anything. Turns and signatures are gone.
+Project management and module coordination live in **GitHub Issues, Milestones, and `docs/decisions/` ADRs** (see `docs/PM.md` and `AGENTS.md`):
 
-1. The spec owner edits this file. Everyone else sends what they want changed, with what they saw or measured.
-2. Nobody waits for an answer before building. If the code and this file disagree, tell the spec owner, who changes one of them.
-3. Never mark something as settled by the owner of Peach unless they said it.
+1. `main` is the single trunk. Contract changes (`peach-code/`) ship with updated schemas, examples, and CI passing across all consumers.
+2. Each module (`mod:code`, `mod:agent`, `mod:desktop`, `mod:mobile`, `mod:browser-core`, `mod:scan`) tracks work in GitHub Issues and merges short-lived branches to `main` once CI is green.
+3. Never mark something as settled by the owner of Peach unless they said it; record settled owner decisions in `docs/decisions/ADR-*.md`.
 4. Start each commit message with what changed and why.

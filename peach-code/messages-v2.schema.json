@@ -86,9 +86,21 @@
       "$ref": "#/$defs/approval"
     },
     {
+      "$ref": "#/$defs/status"
+    },
+    {
+      "$ref": "#/$defs/user_action"
+    },
+    {
       "$ref": "#/$defs/error"
     }
   ],
+  "properties": {
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
   "$defs": {
     "hello": {
       "type": "object",
@@ -129,7 +141,13 @@
               "back",
               "click",
               "type",
-              "select"
+              "select",
+              "press",
+              "hover",
+              "batch",
+              "invoke_tool",
+              "upload",
+              "download"
             ]
           }
         },
@@ -145,6 +163,11 @@
         "get": {
           "type": "boolean"
         },
+        "parallel_get": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
         "scan": {
           "enum": [
             "local",
@@ -153,6 +176,18 @@
           ]
         },
         "helper": {
+          "type": "boolean"
+        },
+        "tools": {
+          "type": "boolean"
+        },
+        "batch": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "boolean"
+        },
+        "follow": {
           "type": "boolean"
         },
         "picture": {
@@ -164,6 +199,7 @@
         "presence": {
           "enum": [
             "biometric",
+            "device_lock",
             "none"
           ]
         },
@@ -329,6 +365,7 @@
         "outcome": {
           "enum": [
             "done",
+            "not_sure",
             "needs_person",
             "blocked",
             "stopped",
@@ -395,6 +432,12 @@
         "grant": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "state": {
+          "enum": [
+            "open",
+            "closed"
+          ]
         }
       }
     },
@@ -565,6 +608,105 @@
               "group": {
                 "type": "string",
                 "maxLength": 500
+              },
+              "options": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "selected": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "frame": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              }
+            }
+          }
+        },
+        "frames": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "origin",
+              "readable"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "readable": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "description"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "submits": {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unsure"
+                ]
+              },
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "dialogs": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "alert",
+                  "confirm",
+                  "prompt",
+                  "beforeunload",
+                  "permission"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
               }
             }
           }
@@ -652,6 +794,10 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,64}$"
         },
+        "surface": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
         "action": {
           "enum": [
             "read",
@@ -661,7 +807,13 @@
             "back",
             "click",
             "type",
-            "select"
+            "select",
+            "press",
+            "hover",
+            "batch",
+            "invoke_tool",
+            "upload",
+            "download"
           ]
         },
         "ref": {
@@ -694,8 +846,47 @@
         "text": {
           "type": "string"
         },
+        "clear": {
+          "type": "boolean"
+        },
         "option": {
           "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "modifiers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shift",
+              "ctrl",
+              "alt",
+              "meta"
+            ]
+          }
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "file_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/batch_step"
+          }
         },
         "at": {
           "type": "array",
@@ -844,6 +1035,254 @@
             "required": [
               "ref",
               "option"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "press"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "key"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "hover"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "ref"
+                ]
+              },
+              {
+                "required": [
+                  "at"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "batch"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "steps"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "invoke_tool"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "tool"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "upload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref",
+              "file_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "download"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref"
+            ]
+          }
+        }
+      ]
+    },
+    "batch_step": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "click",
+            "type",
+            "select",
+            "press"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "at": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "clear": {
+          "type": "boolean"
+        },
+        "option": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "modifiers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shift",
+              "ctrl",
+              "alt",
+              "meta"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "click"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "ref"
+                ]
+              },
+              {
+                "required": [
+                  "at"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "type"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref",
+              "text"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "select"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "ref",
+              "option"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "press"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "key"
             ]
           }
         }
@@ -1087,6 +1526,51 @@
           "items": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        "new_surface": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "index",
+              "result",
+              "effect"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "result": {
+                "enum": [
+                  "applied",
+                  "failed",
+                  "interrupted",
+                  "outcome_unknown"
+                ]
+              },
+              "effect": {
+                "enum": [
+                  "navigated",
+                  "changed",
+                  "scrolled",
+                  "none"
+                ]
+              },
+              "matches": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }
@@ -1373,6 +1857,51 @@
           "items": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        "new_surface": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "index",
+              "result",
+              "effect"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "result": {
+                "enum": [
+                  "applied",
+                  "failed",
+                  "interrupted",
+                  "outcome_unknown"
+                ]
+              },
+              "effect": {
+                "enum": [
+                  "navigated",
+                  "changed",
+                  "scrolled",
+                  "none"
+                ]
+              },
+              "matches": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }
@@ -1672,6 +2201,81 @@
         "expires": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": [
+        "type",
+        "task",
+        "state"
+      ],
+      "properties": {
+        "type": {
+          "const": "status"
+        },
+        "task": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "state": {
+          "enum": [
+            "working",
+            "unsure",
+            "waiting_person",
+            "paused"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "user_action": {
+      "type": "object",
+      "required": [
+        "type",
+        "surface",
+        "action"
+      ],
+      "properties": {
+        "type": {
+          "const": "user_action"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "action": {
+          "enum": [
+            "click",
+            "type",
+            "select",
+            "submit",
+            "navigate",
+            "press"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "group": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "submitted": {
+          "type": "boolean"
         }
       }
     },
