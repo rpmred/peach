@@ -63,7 +63,13 @@ class WebKitGtkPage:
         self.reader = reader.replace("export function", "function")
         self.window = Gtk.Window(title="Peach")
         self.window.set_default_size(1280, 800)
+        # The reader is put into its world when each page starts. A world that is only ever
+        # evaluated in keeps nothing from one call to the next: run 52335280837.
         self.view = WebKit2.WebView()
+        self.view.get_user_content_manager().add_script(WebKit2.UserScript.new_for_world(
+            self.reader, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START,
+            "reader", None, None,
+        ))
         self.window.add(self.view)
         self.window.show_all()
         self.window.present()
@@ -116,7 +122,7 @@ class WebKitGtkPage:
 
     def run(self, call):
         """Run one call of page.js, such as collect("o-1"), in a world the page's scripts cannot reach."""
-        return self.evaluate(f"{self.reader}\nJSON.stringify({call})", "reader")
+        return self.evaluate(f"JSON.stringify({call})", "reader")
 
     def as_the_page(self, expression):
         """Evaluate in the page's own world, as the page's scripts would. Only tests need this."""
