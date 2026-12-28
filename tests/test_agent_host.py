@@ -57,14 +57,14 @@ PAGES = {
     "<label>Code <input id='code' oninput=\"this.value = this.value.replace(/[0-9]/g, '')\"></label> "
     "<label>Size <select id='size'><option>Small<option>Medium<option>Large</select></label> "
     "<label>Card number <input id='card' autocomplete='cc-number'></label> "
-    "<label>Find <input id='find'></label> <button type='button' id='tip'>Delivery</button>"
+    "<label>Find <input id='seek'></label> <button type='button' id='tip'>Delivery</button>"
     "<p id='said'></p><script>"
     "const tell = (what, e, is) => navigator.sendBeacon('/' + what + '?in=' + e.target.id + "
     "'&is=' + encodeURIComponent(is) + '&trusted=' + e.isTrusted);"
     "addEventListener('input', e => tell('typed', e, e.target.value), true);"
     "addEventListener('keydown', e => e.key.length > 1 && tell('key', e, e.key), true);"
     "tip.addEventListener('mouseenter', e => { said.textContent = 'Free delivery over 20.'; tell('hover', e, '') });"
-    "find.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + find.value });"
+    "seek.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + seek.value });"
     "</script>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
     "<label>Email <input name='email' type='email'></label><button>Subscribe</button></form>",
@@ -570,7 +570,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 assert 'selected: "Medium"' in desk.shown[4], desk.shown[4]
                 assert "Free delivery over 20." in desk.shown[5], desk.shown[5]
                 assert "hover?in=tip&is=&trusted=true" in seen, seen
-                assert "key?in=find&is=Enter&trusted=true" in seen, seen
+                assert "key?in=seek&is=Enter&trusted=true" in seen, seen
                 assert "Looking for kettle" in desk.shown[7], desk.shown[7]
                 # Nothing was typed into the card field, and the model was told why.
                 assert not [s for s in seen if s.startswith("typed?in=card")], seen
