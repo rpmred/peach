@@ -31,7 +31,13 @@ export function collect(id) {
     const ids = el.getAttribute("aria-labelledby");
     let found = el.getAttribute("aria-label") ||
       (ids && ids.split(/\s+/).map(i => document.getElementById(i)?.innerText ?? "").join(" ")) ||
-      (el.labels?.length ? [...el.labels].map(label => label.innerText).join(" ") : "");
+      (el.labels?.length ? [...el.labels].map(label => {
+        // A list inside its own label is not part of its name: "Size", not "Size Small Medium Large".
+        if (!label.querySelector("select")) return label.innerText;
+        const copy = label.cloneNode(true);
+        for (const list of copy.querySelectorAll("select")) list.remove();
+        return copy.textContent;
+      }).join(" ") : "");
     if (!clean(found) && presses(el)) found = el.type === "image" ? el.alt : el.value || el.type;
     if (!clean(found) && !field(el)) found = el.innerText || el.querySelector("img[alt]")?.alt;
     if (!clean(found)) found = el.getAttribute("placeholder") || el.getAttribute("title") ||
@@ -149,6 +155,9 @@ export function collect(id) {
     const ticked = checked(el, item.role);
     if (ticked !== undefined) item.checked = ticked;
     if (el.form && searches(el.form) && (item.submits === "yes" || el instanceof HTMLInputElement)) search.push(ref);
+    // Enter in a field that is in no form sends nothing by itself, and in a box of several lines it is a new line.
+    else if (!item.secret && (el instanceof HTMLTextAreaElement ||
+        (el instanceof HTMLInputElement && item.submits === "no" && !el.form))) search.push(ref);
     elements.push(item);
     nodes.set(ref, el);
     pressed.set(ref, where.shown);
@@ -257,6 +266,63 @@ export function locate(id, ref) {
   const reaches = hit && (shown === hit || shown.contains(hit) || el === hit ||
     [...(el.labels ?? [])].some(label => label.contains(hit)));
   return reaches ? {x, y} : {gone: "covered"};
+}
+
+// The three below are sent to the page one at a time, as locate is, so each finds its control itself.
+
+/** Where a link leads, for a page that is read without pressing the link. */
+export function leads(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  return el instanceof HTMLAnchorElement && /^https?:$/.test(el.protocol) ? {url: el.href} : {gone: "unavailable"};
+}
+
+/** Put the keyboard on a control, for a key that is meant for it. */
+export function focus(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  el.focus({preventScroll: false});
+  return document.activeElement === el ? {} : {gone: "unavailable"};
+}
+
+/** What a field holds now, so the host can say whether the typing arrived as it was meant. */
+export function holds(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  return {value: String(el.value ?? el.textContent ?? "")};
+}
+
+/**
+ * Choose an option of a list the browser draws itself. Its menu is not part of the page, so no
+ * press can reach it: the option is set and the page is told, the way Playwright's selectOption
+ * does it. These two events are the only input Peach makes that is not real.
+ */
+export function choose(id, ref, option) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  if (!(el instanceof HTMLSelectElement) || el.disabled) return {gone: "unavailable"};
+  const plain = text => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const wanted = plain(option);
+  const pick = [...el.options].find(each => !each.disabled && [each.textContent, each.label, each.value].some(text => plain(text) === wanted));
+  if (!pick) return {gone: "unavailable"};
+  if (!pick.selected) {
+    pick.selected = true;
+    el.dispatchEvent(new Event("input", {bubbles: true}));
+    el.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  return {chosen: plain(el.selectedOptions[0]?.textContent) === plain(pick.textContent)};
 }
 
 /** Start noting what changes, just before the host acts. */

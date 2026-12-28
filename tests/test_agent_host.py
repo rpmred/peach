@@ -50,6 +50,27 @@ PAGES = {
     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz</p>",
     "/red": "<title>Red kettle</title><h1>Red kettle</h1><p>The red kettle costs 30.</p>",
     "/blue": "<title>Blue kettle</title><h1>Blue kettle</h1><p>The blue kettle costs 20.</p>",
+    # Fields in no form, so nothing here sends anything. Each tells the site what real input reached it.
+    "/desk": "<title>Order desk</title><h1>Order desk</h1>"
+    "<label>Your name <input id='who'></label> <label>City <input id='city' value='Leeds'></label> "
+    # A field that rewrites what is typed: it keeps no digits.
+    "<label>Code <input id='code' oninput=\"this.value = this.value.replace(/[0-9]/g, '')\"></label> "
+    "<label>Size <select id='size'><option>Small<option>Medium<option>Large</select></label> "
+    "<label>Card number <input id='card' autocomplete='cc-number'></label> "
+    "<label>Find <input id='seek'></label> <button type='button' id='tip'>Delivery</button>"
+    "<p id='said'></p><script>"
+    "const tell = (what, e, is) => navigator.sendBeacon('/' + what + '?in=' + e.target.id + "
+    "'&is=' + encodeURIComponent(is) + '&trusted=' + e.isTrusted);"
+    "addEventListener('input', e => e.target.id !== 'size' && tell('typed', e, e.target.value), true);"
+    "addEventListener('change', e => e.target.id === 'size' && tell('chose', e, e.target.value), true);"
+    "addEventListener('keydown', e => e.key.length > 1 && tell('key', e, e.key), true);"
+    "tip.addEventListener('mouseenter', e => { said.textContent = 'Free delivery over 20.'; tell('hover', e, '') });"
+    "seek.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + seek.value });"
+    "</script>",
+    "/account": "<title>Account</title><h1>Account</h1><label>Nickname <input id='nick'></label> "
+    "<button type='button' onclick=\"navigator.sendBeacon('/closed')\">Close my account</button>"
+    "<script>addEventListener('input', e => navigator.sendBeacon('/typed?in=' + e.target.id + "
+    "'&is=' + encodeURIComponent(e.target.value)), true)</script>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
     "<label>Email <input name='email' type='email'></label><button>Subscribe</button></form>",
 }
@@ -149,6 +170,31 @@ def click(prompt, kind, name, group=None):
     found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"{belongs}', prompt, re.M)
     assert found, prompt
     return json.dumps({"action": "click", "ref": found[1], "expect": "the next page"})
+
+
+def step(prompt, kind, name, **fields):
+    """An answer that acts on the control with this name, read from the prompt as a model would."""
+    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
+    assert found, prompt
+    return json.dumps({"ref": found[1], **fields})
+
+
+def ref(prompt, kind, name):
+    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
+    assert found, prompt
+    return found[1]
+
+
+def in_turn(*answers):
+    """A model that gives these answers one after another, and keeps the prompts it was shown."""
+    left, shown = list(answers), []
+
+    def script(prompt):
+        shown.append(prompt)
+        return left.pop(0)(prompt)
+
+    script.shown = shown
+    return script
 
 
 def finish(text):
@@ -485,7 +531,212 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 model.script = subscribes
                 await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
                 await until(outcome("Peach needs you:"), "refused to send the form")
-                assert 'click "Subscribe": not allowed. It sends a form, and this job does not allow that.' in await js(steps)
+                assert (
+                    'click "Subscribe": not allowed. It sends a form, and this job does not allow that.'
+                    in await js(steps)
+                )
                 assert not [line for line in site.seen if line.startswith("POST /subscribe")]
+
+                # Issue 2: typing, emptying a field, choosing from a list, hovering and a key, all in
+                # a real page. The page reports each input it received and whether it was real.
+                site.seen.clear()
+                desk = in_turn(
+                    lambda p: step(p, "textbox", "Your name", action="type", text="Sam Lee"),
+                    lambda p: step(p, "textbox", "City", action="type", text="York", clear=True),
+                    lambda p: step(p, "textbox", "Code", action="type", text="A1B2"),
+                    lambda p: step(p, "combobox", "Size", action="select", option="Medium"),
+                    lambda p: step(p, "button", "Delivery", action="hover"),
+                    lambda p: step(p, "textbox", "Find", action="type", text="kettle"),
+                    lambda p: step(p, "textbox", "Find", action="press", key="Enter"),
+                    # A card's number is the person's to fill in: the agent does not propose it.
+                    lambda p: step(p, "textbox", "Card number", action="type", text="4111"),
+                    lambda p: finish("The desk is filled in."),
+                )
+                model.script = desk
+                await ask(f"Start at {site.address}/desk and fill in the order desk.")
+                await until(outcome("The desk is filled in."), "the desk was filled in")
+                assert await js(steps) == [
+                    'type "Your name": Sam Lee',
+                    'type "City": York',
+                    'type "Code": A1B2',
+                    'select "Size": Medium',
+                    'hover "Delivery"',
+                    'type "Find": kettle',
+                    'press "Find" Enter',
+                ], await js(steps)
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                # Every key was a real one, one character at a time.
+                assert "typed?in=who&is=Sam%20Lee&trusted=true" in seen, seen
+                assert [s for s in seen if s.startswith("typed?in=who")][
+                    0
+                ] == "typed?in=who&is=S&trusted=true"
+                # "Leeds" was emptied with a real Backspace before York went in.
+                assert "key?in=city&is=Backspace&trusted=true" in seen, seen
+                assert [s for s in seen if s.startswith("typed?in=city")][
+                    -1
+                ] == "typed?in=city&is=York&trusted=true"
+                # The page kept no digits of "A1B2", and the receipt said so: the model was told.
+                assert 'type "Code": A1B2 (the field does not hold it)' in desk.shown[3], (
+                    desk.shown[3]
+                )
+                assert 'type "Your name": Sam Lee (' not in desk.shown[3], desk.shown[3]
+                # The list shows what is chosen, the hover and the key did what a person's would.
+                # The page was told of the choice. It is the one input that is set, not pressed:
+                # the browser draws that menu outside the page. The next look does not repeat it (rule 6).
+                assert "chose?in=size&is=Medium&trusted=false" in seen, seen
+                assert 'selected: "' not in desk.shown[4], desk.shown[4]
+                assert "Free delivery over 20." in desk.shown[5], desk.shown[5]
+                assert "hover?in=tip&is=&trusted=true" in seen, seen
+                assert "key?in=seek&is=Enter&trusted=true" in seen, seen
+                assert "Looking for kettle" in desk.shown[7], desk.shown[7]
+                # Nothing was typed into the card field, and the model was told why.
+                assert not [s for s in seen if s.startswith("typed?in=card")], seen
+                assert "Only the person fills those in" in desk.shown[8], desk.shown[8]
+
+                # Enter in a form's field sends the form. That is not part of this job either.
+                site.seen.clear()
+                news = in_turn(
+                    lambda p: click(p, "link", "Newsletter"),
+                    lambda p: step(p, "textbox", "Email", action="type", text="sam@example.org"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="Enter"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="Enter"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="NumpadEnter"),
+                )
+                model.script = news
+                await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
+                await until(outcome("Peach needs you:"), "refused to send the form with Enter")
+                assert [
+                    s for s in await js(steps) if s.startswith('press "Email" Enter: not allowed.')
+                ]
+                assert not [line for line in site.seen if line.startswith("POST /subscribe")]
+
+                # Several steps in one turn of the model, each a real input, with one receipt.
+                site.seen.clear()
+                model.asked.clear()
+                together = in_turn(
+                    lambda p: json.dumps(
+                        {
+                            "action": "batch",
+                            "steps": [
+                                {
+                                    "action": "type",
+                                    "ref": ref(p, "textbox", "Your name"),
+                                    "text": "Ada",
+                                },
+                                {
+                                    "action": "type",
+                                    "ref": ref(p, "textbox", "City"),
+                                    "text": "Hull",
+                                    "clear": True,
+                                },
+                                {
+                                    "action": "select",
+                                    "ref": ref(p, "combobox", "Size"),
+                                    "option": "Large",
+                                },
+                            ],
+                        }
+                    ),
+                    lambda p: finish("Three fields are filled in."),
+                )
+                model.script = together
+                await ask(f"Start at {site.address}/desk and fill in the order desk.")
+                await until(outcome("Three fields are filled in."), "the batch was carried out")
+                assert await js(steps) == [
+                    'type "Your name": Ada',
+                    'type "City": Hull',
+                    'select "Size": Large',
+                ]
+                assert len(model.asked) == 2, len(model.asked)
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                assert "typed?in=who&is=Ada&trusted=true" in seen, seen
+                assert "typed?in=city&is=Hull&trusted=true" in seen, seen
+                assert "chose?in=size&is=Large&trusted=false" in seen, seen
+                assert (
+                    '- batch "3 steps": type "Your name": Ada; type "City": Hull; select "Size": Large\n'
+                    in together.shown[1]
+                )
+
+                # Two pages read at the same time, without pressing through to either.
+                site.seen.clear()
+                model.asked.clear()
+
+                def both(prompt):
+                    refs = re.findall(r'^(e\d+) link "Details"', prompt, re.M)
+                    assert len(refs) == 2, prompt
+                    return json.dumps({"action": "get", "refs": refs})
+
+                private_tabs = (
+                    "chrome.tabs.query({}).then(all => all.filter(tab => tab.incognito).length)"
+                )
+                tabs_before = await js(private_tabs)
+                compared = in_turn(both, lambda p: finish("The blue kettle is cheaper, at 20."))
+                model.script = compared
+                await ask(f"Start at {site.address}/shop and say which kettle is cheaper.")
+                await until(outcome("The blue kettle is cheaper, at 20."), "two pages were read")
+                assert sorted(await js(steps)) == ['get "Details"', 'get "Details"']
+                assert len(model.asked) == 2, len(model.asked)
+                assert "The red kettle costs 30." in compared.shown[1], compared.shown[1]
+                assert "The blue kettle costs 20." in compared.shown[1], compared.shown[1]
+                assert "Page: Shop" in compared.shown[1], compared.shown[1]
+                pages = sorted(line for line in site.seen if line.split()[1] in PAGES)
+                assert pages == ["GET /blue", "GET /red", "GET /shop"], pages
+                assert not [line for line in site.seen if "clicked" in line], site.seen
+                # The two pages that were only read are closed again. The agent's own page stays.
+                assert await js(private_tabs) == tabs_before + 1
+
+                # A step that is hard to take back, hidden among others. The agent would stop it
+                # first, so this goes straight to the host, as a faulty or hostile agent's would.
+                # The guard refuses all of it: nothing is typed and nothing is pressed.
+                await until(f"{attached}.then(n => n === 0)", "debugger detached")
+                site.seen.clear()
+                model.hold.clear()
+                await js(
+                    "import('./host.js').then(({Session}) => {"
+                    " const fed = [], shown = [];"
+                    f" const s = new Session({{model: {{address: {json.dumps(model.address)},"
+                    f" key: {json.dumps(model.key)}, name: 'second'}}, show: (kind, data) => shown.push(data.text)}});"
+                    " const feed = s.feed.bind(s);"
+                    " s.feed = event => /^p-(smuggled|plain)$/.test(event.proposal) ? fed.push(event) : feed(event);"
+                    " globalThis.direct = {s, fed, shown};"
+                    f" s.start({json.dumps(f'Start at {site.address}/account and say what the page is for.')});"
+                    " return true })"
+                )
+                await until(
+                    "!!direct.s.page || direct.s.over", "the host looked at the account page"
+                )
+                smuggled = await js(
+                    "(async () => {"
+                    " const {s, fed, shown} = direct;"
+                    " const of = name => s.page.elements.find(e => e.name === name).ref;"
+                    " const type = {action: 'type', ref: of('Nickname'), text: 'Sam'};"
+                    " const batch = (id, steps) => ({type: 'proposal', id, observation: s.page.id, action: 'batch', steps});"
+                    " await s.propose(batch('p-smuggled', [type, {action: 'click', ref: of('Close my account')}]));"
+                    " await s.propose(batch('p-plain', [type]));"
+                    " s.stop();"
+                    " return {fed, shown};"
+                    "})()"
+                )
+                model.hold.set()
+                assert smuggled["fed"][0] == {
+                    "type": "decision",
+                    "proposal": "p-smuggled",
+                    "decision": "denied",
+                }
+                assert smuggled["shown"][0].startswith("2 steps together: not allowed."), smuggled
+                # The same batch without the hidden step is carried out, so it was that step.
+                assert smuggled["fed"][1] == {
+                    "type": "decision",
+                    "proposal": "p-plain",
+                    "decision": "ready",
+                }
+                assert smuggled["fed"][2]["steps"] == [
+                    {"index": 0, "result": "applied", "effect": "changed", "matches": True}
+                ]
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                assert "closed" not in seen, seen
+                assert [s for s in seen if s.startswith("typed")][-1] == "typed?in=nick&is=Sam", (
+                    seen
+                )
         finally:
             await process.close()

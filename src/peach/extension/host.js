@@ -1,11 +1,13 @@
-// The desktop host of spec v2: observe, open, click, scroll, back, wait and stop.
+// The desktop host of spec v2: observe, open, click, type, select, press, hover, scroll, back, wait and stop.
 // Nothing here is tied to one browser: the page it drives comes from an adapter such as chrome.js,
 // and every proposal is checked by the shared PeachGuard from peach-agent.
 import {PeachAgent, PeachGuard} from "./peach-agent.mjs";
-import {collect, locate, watch, watched} from "./page.js";
+import {choose, collect, focus, holds, leads, locate, watch, watched} from "./page.js";
 import {ChromePage} from "./chrome.js";
 
-const ACTIONS = ["click", "scroll", "back", "wait"];
+const ACTIONS = ["click", "type", "select", "press", "hover", "scroll", "back", "wait", "batch"];
+// This host presses the control a ref names. It has no picture, so it is given no points.
+const NEEDS_REF = ["click", "type", "select", "hover"];
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 export class Session {
@@ -25,7 +27,7 @@ export class Session {
     this.timer = setTimeout(() => this.feed({type: "stop", task: this.id, reason: "limit"}), this.minutes * 60000);
     this.feed({
       type: "hello", spec: 2, host: "peach-desktop, " + this.Page.label,
-      actions: ACTIONS, background: true, handoff: "none", get: false, scan: "none", picture: false,
+      actions: ACTIONS, background: true, handoff: "none", get: true, parallel_get: 4, scan: "none", picture: false,
       adaptation: false, presence: "none", passkeys: false, helper: !!this.helper
     });
     this.feed({type: "task", id: this.id, text, limits: {steps: this.steps, minutes: this.minutes}});
@@ -45,7 +47,7 @@ export class Session {
     if (this.over) return;
     for (const raw of this.agent.on(JSON.stringify(event))) {
       const message = JSON.parse(raw);
-      const work = {observe: this.observe, askModel: this.askModel, open: this.open, proposal: this.propose}[message.type];
+      const work = {observe: this.observe, askModel: this.askModel, open: this.open, proposal: this.propose, get: this.get}[message.type];
       if (work) work.call(this, message).catch(error => this.fail(error));
       else if (message.type === "finished") this.finish(message);
       else this.show(message.type, message);
@@ -111,6 +113,53 @@ export class Session {
     this.feed({type: "receipt", proposal: message.id, result: "applied", effect: "navigated"});
   }
 
+  /**
+   * Read a page without going there: it opens behind the agent's page, in the same private
+   * window, is read once and closed. Several are read at the same time.
+   */
+  async get(message) {
+    const main = this.page_, page = this.page;
+    const here = this.addresses.get(page?.id) ?? this.surface?.asked ?? "http://unknown.invalid/";
+    const result = more => this.feed({type: "get_result", id: message.id, url: here, adjustments: [], ...more});
+    let url = message.url, name = message.url;
+    if (!url) {
+      // The address is the link's own, looked up in the page. The agent never writes one.
+      if (!main || !page || message.observation !== page.id) return result({outcome: "failed"});
+      const link = await main.run(page.world, leads, page.id, message.ref).catch(() => ({gone: "stale"}));
+      if (link.gone) return result({outcome: "failed"});
+      url = link.url.slice(0, 4096);
+      name = `"${page.elements.find(element => element.ref === message.ref)?.name ?? ""}"`;
+    }
+    const allowed = at => JSON.parse(this.guard.address(at, this.written.includes(new URL(at).host))).decision === "ready";
+    if (!main || !allowed(url)) {
+      this.show("step", {text: `get ${name}: not allowed`});
+      return result({url, outcome: "denied"});
+    }
+    const reader = new this.Page(() => {});
+    try {
+      if (await reader.open(url, main)) return result({url, outcome: "failed"});
+      await this.loaded({page: reader});
+      if (this.over) return;
+      const seen = await reader.run(await reader.world(), collect, "g-" + message.id);
+      const status = reader.response.status || seen.status;
+      const transport = status >= 100 && status <= 599 ? {transport: {status}} : {};
+      // The page may have sent the reader on to another address. That one is judged too.
+      if (!/^https?:\/\//.test(seen.url) || !allowed(seen.url)) return result({url, outcome: "denied", ...transport});
+      const outcome = reader.response.challenge ? "challenge" : seen.captcha ? "captcha" : status >= 400 ? "denied" : "usable";
+      this.show("step", {text: `get ${name}`});
+      result({
+        url: seen.url.slice(0, 4096), outcome, ...transport, title: seen.title.slice(0, 500),
+        ...(outcome === "usable" ? {text: seen.text.map(block => (block.level ? "#".repeat(block.level) + " " : "") + block.text).join("\n").slice(0, 8000)} : {})
+      });
+    } catch (error) {
+      if (this.over) return;
+      this.show("step", {text: `get ${name}: ${error?.message ?? error}`});
+      result({url, outcome: "failed"});
+    } finally {
+      await reader.shut();
+    }
+  }
+
   async observe(message) {
     const surface = this.surface;
     if (message.surface !== surface?.id) return;
@@ -153,6 +202,8 @@ export class Session {
     const checked = JSON.parse(this.guard.evaluate(
       JSON.stringify(message), page.observationJson, ACTIONS, null, [...page.search]
     ));
+    const parts = message.action === "batch" ? message.steps : [message];
+    if (checked.decision === "ready" && parts.some(part => NEEDS_REF.includes(part.action) && !part.ref)) return {decision: "unavailable"};
     if (checked.decision !== "ready") {
       // This host cannot confirm a step yet and says so in `hello`, so what needs that is refused.
       const mapped = checked.decision === "needs_presence" || checked.decision === "needs_approval" ? "denied" : checked.decision;
@@ -165,61 +216,138 @@ export class Session {
     return {decision: "ready", control};
   }
 
+  /** A step as the panel shows it. */
+  worded(step, page) {
+    const control = page?.elements.find(element => element.ref === step.ref);
+    return step.action + (control ? ` "${control.name}"` : step.by ? ` ${step.by}` : "") +
+      (step.action === "press" ? ` ${step.key === " " ? "Space" : step.key}` : step.action === "select" ? `: ${step.option}`
+        : step.action === "type" ? `: ${step.text}` : "");
+  }
+
+  /** Find a step's control again, as it is now, and start noting what changes. */
+  async aim(step, surface, page) {
+    try {
+      let spot;
+      if (step.action === "scroll") await surface.page.run(page.world, watch);
+      // A list the browser draws and a key for a control need no point: the control is found again by its ref.
+      if (step.ref && step.action === "press") spot = await surface.page.run(page.world, focus, page.id, step.ref);
+      else if (step.ref && step.action !== "select") spot = await surface.page.run(page.world, locate, page.id, step.ref);
+      if (step.action !== "scroll") await surface.page.run(page.world, watch);
+      return spot ?? {};
+    } catch {
+      return {gone: "stale"};
+    }
+  }
+
+  /** Carry out one step at the place aim() found. Returns what a receipt says of it. */
+  async act(step, spot, surface, page, back) {
+    let sent = false;
+    try {
+      if (step.action === "click") {
+        sent = true;
+        await surface.page.press(spot.x, spot.y);
+      } else if (step.action === "type") {
+        // A real press puts the keyboard in the field, then real keys.
+        sent = true;
+        await surface.page.press(spot.x, spot.y);
+        if (step.clear) await surface.page.empty();
+        await surface.page.text(step.text);
+      } else if (step.action === "select") {
+        const chosen = await surface.page.run(page.world, choose, page.id, step.ref, step.option);
+        if (chosen.gone) throw Error("the list has no such option");
+        sent = true;
+        if (!chosen.chosen) throw Error("the option did not stay chosen");
+      } else if (step.action === "press") {
+        sent = true;
+        await surface.page.key(step.key, step.modifiers ?? []);
+      } else if (step.action === "hover") {
+        sent = true;
+        await surface.page.hover(spot.x, spot.y);
+      } else if (step.action === "scroll" && step.by) {
+        sent = true;
+        await surface.page.wheel(page.width / 2, page.height / 2, (step.by === "page" ? 0.8 : -0.8) * page.height);
+      } else if (step.action === "back") {
+        sent = true;
+        await surface.page.back(back);
+      } else if (step.action === "wait") {
+        if (step.for === "settled") await this.loaded(surface, 10000);
+        else await sleep(step.for);
+      }
+    } catch (error) {
+      // Once input has gone out, the host cannot promise that it did not reach the page.
+      return {result: sent ? "outcome_unknown" : "failed", effect: "none", error: String(error?.message ?? error)};
+    }
+    let effect = await this.effect(surface, page.world, step.action);
+    const done = {result: "applied", effect};
+    if (step.action === "type" && effect !== "navigated") {
+      // Whether the field now holds what was meant. A page may rewrite what is typed, and then it does not.
+      const held = await surface.page.run(page.world, holds, page.id, step.ref).catch(() => ({gone: "stale"}));
+      if (!held.gone) {
+        done.matches = step.clear ? held.value === step.text : held.value.endsWith(step.text);
+        // A field's value is not something the watcher sees, so a field that took the text did change.
+        if (done.matches && effect === "none") done.effect = "changed";
+      }
+    }
+    if (step.action === "select" && effect === "none") done.effect = "changed";
+    return done;
+  }
+
   async propose(message) {
     const surface = this.surface, page = this.page;
     const answer = await this.decide(message, surface, page).catch(() => ({decision: "stale"}));
-    const name = answer.control ? ` "${answer.control.name}"` : message.by ? ` ${message.by}` : "";
-    const say = extra => this.show("step", {text: message.action + name + extra});
+    const steps = message.action === "batch" ? message.steps : [message];
+    const say = (step, extra) => this.show("step", {text: this.worded(step, page) + extra});
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     if (answer.decision !== "ready") {
-      say(answer.decision === "denied" ? `: not allowed. ${answer.reason}` : ": not possible on this page");
+      // One step of several was refused, so none of them is taken.
+      const lead = message.action === "batch" ? {action: `${steps.length} steps together`} : message;
+      say(lead, answer.decision === "denied" ? `: not allowed. ${answer.reason}` : ": not possible on this page");
       return decide(answer.decision);
     }
-    let spot;
-    try {
-      if (message.action === "scroll") await surface.page.run(page.world, watch);
-      if (message.ref) spot = await surface.page.run(page.world, locate, page.id, message.ref);
-      if (message.action !== "scroll") await surface.page.run(page.world, watch);
-    } catch {
-      spot = {gone: "stale"};
-    }
-    if (spot?.gone) {
-      say(": the page had changed");
+    let spot = await this.aim(steps[0], surface, page);
+    if (spot.gone) {
+      say(steps[0], ": the page had changed");
       return decide(spot.gone === "covered" ? "unavailable" : spot.gone);
     }
     decide("ready");
     this.page = null;
-    const receipt = (result, effect) => {
-      const payload = {type: "receipt", proposal: message.id, result, effect};
+    const receipt = (result, effect, more = {}) => {
+      const payload = {type: "receipt", proposal: message.id, result, effect, ...more};
       if (page?.observationJson) {
         this.guard.recordReceipt(JSON.stringify(message), page.observationJson, JSON.stringify(payload), null);
       }
       this.feed(payload);
     };
-    let sent = false;
-    try {
-      if (message.action === "click") {
-        sent = true;
-        await surface.page.press(spot.x, spot.y);
-      } else if (message.action === "scroll" && message.by) {
-        sent = true;
-        await surface.page.wheel(page.width / 2, page.height / 2, (message.by === "page" ? 0.8 : -0.8) * page.height);
-      } else if (message.action === "back") {
-        sent = true;
-        await surface.page.back(answer.back);
-      } else if (message.action === "wait") {
-        if (message.for === "settled") await this.loaded(surface, 10000);
-        else await sleep(message.for);
-      }
-    } catch (error) {
-      say(": " + (error?.message ?? error));
-      // Once input has gone out, the host cannot promise that it did not reach the page.
-      return receipt(sent ? "outcome_unknown" : "failed", "none");
+    if (message.action !== "batch") {
+      const {error, ...done} = await this.act(message, spot, surface, page, answer.back);
+      if (this.over) return;
+      say(message, error ? ": " + error : "");
+      const {result, effect, ...more} = done;
+      return receipt(result, effect, more);
     }
-    const effect = await this.effect(surface, page.world, message.action);
-    if (this.over) return;
-    say("");
-    receipt("applied", effect);
+    // Several steps in one turn. Each control is found again just before its step, as the page
+    // is then: a step whose control has gone or changed its name ends the batch there.
+    const taken = [];
+    for (const [index, step] of steps.entries()) {
+      if (index) spot = await this.aim(step, surface, page);
+      if (this.over) return;
+      if (spot.gone) {
+        say(step, ": the page had changed");
+        break;
+      }
+      const {error, ...done} = await this.act(step, spot, surface, page);
+      if (this.over) return;
+      say(step, error ? ": " + error : "");
+      taken.push({index, ...done});
+      // After another page has loaded, the rest was meant for a page that is gone.
+      if (done.result !== "applied" || done.effect === "navigated") break;
+    }
+    const last = taken.at(-1);
+    const all = taken.length === steps.length && last.result === "applied";
+    const result = all ? "applied" : last && last.result !== "applied" && (last.result === "outcome_unknown" || taken.length === 1)
+      ? last.result : taken.length ? "interrupted" : "failed";
+    const effect = ["navigated", "changed", "scrolled"].find(kind => taken.some(each => each.effect === kind)) ?? "none";
+    receipt(result, effect, {steps: taken});
   }
 
   /** What the host saw happen after acting: navigated, changed, scrolled or none. */
