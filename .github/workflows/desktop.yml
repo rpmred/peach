@@ -1,0 +1,145 @@
+name: desktop
+
+# The desktop engine test bed: one job for each engine, each asked the same things.
+# See peach-desktop/engines/README.md. Every engine opens a window, so they run on
+# GitHub's machines and never on the owner's Mac: see AGENTS.md.
+#
+# The weekly run below only starts once this file is on main: GitHub runs schedules from
+# the default branch alone. Until then the engines are built on pushes to a branch only.
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['peach-desktop/**', 'src/peach/extension/page.js', '.github/workflows/desktop.yml']
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    name: WebKit (Apple, Swift)
+    # No Apple Silicon job in this repository has ever been given a machine. Intel ones have.
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sw_vers && swift --version
+      - run: swift test
+        working-directory: peach-desktop
+
+  jcef:
+    name: Chromium Embedded (Java, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PEACH_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      # A window manager, because a window gets the keyboard from one and input goes to the window that has it.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; gradle test'
+        working-directory: peach-desktop/engines/jcef
+      - if: runner.os != 'Linux'
+        run: gradle test
+        working-directory: peach-desktop/engines/jcef
+
+  cefrs:
+    name: Chromium Embedded (Rust, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: peach-desktop/engines/cefrs
+    env:
+      # Where the engine's files are kept. cef-rs's build script reads this.
+      CEF_PATH: ${{ github.workspace }}/cef
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            cef
+            peach-desktop/engines/cefrs/target
+          key: cefrs-${{ runner.os }}-${{ hashFiles('peach-desktop/engines/cefrs/Cargo.lock') }}
+      # The engine is fetched the way tauri-apps/cef-rs fetches it in its own workflow: its
+      # export-cef-dir tool downloads CEF's prebuilt "minimal" archive for this machine.
+      - name: Fetch CEF
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo install export-cef-dir --version 158.1.1 --locked
+          export-cef-dir --force "$CEF_PATH"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
+      - run: cargo build --locked
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            cef
+            peach-desktop/engines/cefrs/target
+          key: cefrs-${{ runner.os }}-${{ hashFiles('peach-desktop/engines/cefrs/Cargo.lock') }}
+      # Asked six times, because one pass proves little: three with CEF's own mouse calls
+      # and three with Chromium's input command. See run.sh.
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; sh run.sh --no-sandbox'
+      - if: runner.os != 'Linux'
+        run: sh run.sh
+
+  electron:
+    name: Electron (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel, windows-latest]
+    defaults:
+      run:
+        working-directory: peach-desktop/engines/electron
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb openbox
+          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; npx electron --no-sandbox .'
+      - if: runner.os != 'Linux'
+        run: npx electron .
+
+  webkitgtk:
+    name: WebKit (Linux, GTK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; timeout -s KILL 240 /usr/bin/python3 -u peach-desktop/engines/webkitgtk/test.py'
