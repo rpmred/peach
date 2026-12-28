@@ -150,6 +150,8 @@ An observation is the host's description of one surface at one moment.
 * `barrier.kind` is one of `none`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
 * `elements` lists only what a person could act on. `role` and `name` follow the accessibility tree where the host has one.
 * A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`.
+* `checked` is `true` or `false` on anything that can be ticked or chosen: checkboxes, radio buttons, switches, tabs and list options. Without it the agent cannot tell a filter it has already set from one it still has to set.
+* `group` names what a control belongs to when its own name is not enough: the month above a day in a calendar, the product beside an "Add to cart" button, the question above a set of choices. The host fills it in when two controls on the page have the same role and name, and may do so at any time.
 * `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer.
 * Text that the page hides from a person must not appear. It is a common way to slip instructions to an agent.
 * `complete` says which parts were cut short by a limit or could not be read. An agent must not conclude something is absent from a part marked `false`.
@@ -642,6 +644,21 @@ Peach is changing quickly. These rules keep it from collapsing:
 
 A ten-step task goes right the whole way about 35% of the time at 90% per step, and about 60% at 95%. That is why the agent checks each step and can recover, and why early tasks stay short.
 
+**First scores, 28 December, on the owner's Mac.** 109 saved public steps and 30 of our own pages, each model cut to about 4 bits. None reaches the pass mark.
+
+| Model | What it was shown | Public steps | Our own pages |
+|---|---|---|---|
+| Qwen3.5-4B | Text and picture | 82 (75%) | 21 (70%) |
+| Qwen3.5-9B | Text and picture | 79 (72%) | 24 (80%) |
+| MolmoWeb2-4B | Picture, its own words | 77 (71%) | 17 (57%) |
+| Qwen3.5-4B, giving a reason first | Text and picture | 72 (66%) | 24 (80%) |
+| Qwen3.5-4B | Text | 67 (61%) | 16 (53%) |
+| Fara1.5-4B | Picture, its own words. Our set-up may hold it back | 58 (53%) | 16 (53%) |
+| H2O-Lightning-4B | Text, picks from a list | 44 (40%) | 19 (63%) |
+
+* **A picture helps, and a bigger model does not.** With about 100 steps, a gap under 10 points can be chance. The picture's gain is 14 points, on the same steps.
+* **Part of the ceiling is ours.** The 4B and 9B Qwen models gave the same wrong answer to 8 public steps. In one, the answer was right and our key was wrong. In at least three, the page we showed did not say what the model needed: which boxes were ticked, or which month a day belonged to. That is why `checked` and `group` are now in section 5.
+
 **The three models to test first.** The teams chose these. On 28 December the owner told the mobile team to download whatever it wants to test. All three grew from Qwen3.5-4B, so a difference in score comes from how a model works and not from where it started.
 
 | Kind | Model | Licence | Download, cut to about 4 bits | Know before the test |
@@ -725,7 +742,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -747,5 +764,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 7552465 | 28 December 2026 |
-| mobile | 7552465 | 28 December 2026 |
+| desktop | | |
+| mobile | | |
