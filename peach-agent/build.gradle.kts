@@ -23,4 +23,5 @@ kotlin {
 
 tasks.named<Test>("jvmTest") {
     inputs.file("../peach-code/examples.json")
+    inputs.files("steps/own.json", "steps/format.examples.json")
 }
