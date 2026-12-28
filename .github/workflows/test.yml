@@ -49,6 +49,14 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/chrome.zip" "$RUNNER_TEMP/chrome"
           export PEACH_TEST_EXTENSION="$RUNNER_TEMP/chrome/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
           uv run --managed-python --python 3.13 --extra test pytest tests/test_companion.py -k unpacked
+      - name: Fetch Chrome for Testing, which still loads an unpacked extension
+        if: runner.os == 'Linux'
+        run: |
+          version=$(curl -fsSL --retry 3 https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/chrome"
+          echo "PEACH_TEST_AGENT_HOST=$RUNNER_TEMP/chrome/chrome-linux64/chrome" >> "$GITHUB_ENV"
       - run: uv run --managed-python --python 3.13 --extra test pytest -rs
 
   # The one path that needs a real VisibleV8 engine: build the scanner image on the base
@@ -96,6 +104,11 @@ jobs:
           gradle-version: '8.11.1'
       - if: runner.os == 'Linux'
         run: gradle jvmTest jvmJar
+      - name: The agent inside the extension is the one this source builds
+        if: runner.os == 'Linux'
+        run: |
+          gradle extensionAgent
+          git diff --exit-code -- ../src/peach/extension
       - name: Assemble Android consumer
         if: runner.os == 'Linux'
         run: gradle -p smoke/android assembleDebug

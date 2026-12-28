@@ -1,0 +1,187 @@
+// These functions run inside the page, in a world of their own that the page's scripts
+// cannot reach. The host sends each one as text, so none may use anything outside itself.
+
+/** What a person could read and use on this page. Field contents never leave the page. */
+export function collect(id) {
+  const visible = el => el.checkVisibility({visibilityProperty: true, opacityProperty: true});
+  const clean = (text, most) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, most);
+  const ROLES = ["button", "link", "tab", "menuitem", "checkbox", "radio", "switch", "combobox",
+    "searchbox", "textbox"];
+  const CONTROLS = "a[href],button,input:not([type=hidden]),select,textarea,summary," +
+    ROLES.map(role => `[role=${role}]`).join(",") + ',[contenteditable=""],[contenteditable=true]';
+  const field = el => el instanceof HTMLInputElement || el instanceof HTMLSelectElement ||
+    el instanceof HTMLTextAreaElement;
+  const presses = el => el instanceof HTMLInputElement &&
+    ["submit", "button", "reset", "image"].includes(el.type);
+
+  function role(el) {
+    const given = el.getAttribute("role");
+    if (ROLES.includes(given)) return given;
+    if (el instanceof HTMLAnchorElement) return "link";
+    if (el instanceof HTMLSelectElement) return "combobox";
+    if (el instanceof HTMLInputElement) {
+      if (presses(el)) return "button";
+      if (el.type === "checkbox" || el.type === "radio") return el.type;
+      return el.type === "search" ? "searchbox" : "textbox";
+    }
+    return el instanceof HTMLButtonElement || el.localName === "summary" ? "button" : "textbox";
+  }
+
+  function name(el) {
+    const ids = el.getAttribute("aria-labelledby");
+    let found = el.getAttribute("aria-label") ||
+      (ids && ids.split(/\s+/).map(i => document.getElementById(i)?.innerText ?? "").join(" ")) ||
+      (el.labels?.length ? [...el.labels].map(label => label.innerText).join(" ") : "");
+    if (!clean(found) && presses(el)) found = el.type === "image" ? el.alt : el.value || el.type;
+    if (!clean(found) && !field(el)) found = el.innerText || el.querySelector("img[alt]")?.alt;
+    if (!clean(found)) found = el.getAttribute("placeholder") || el.getAttribute("title") ||
+      el.getAttribute("name");
+    return clean(found, 200);
+  }
+
+  // A form is a search when the page marks it as one, or when it has a single text field
+  // and sends it in the address (spec section 8a).
+  function searches(form) {
+    if (form.closest("[role=search]") || form.querySelector("input[type=search]")) return true;
+    const typed = [...form.elements].filter(el => el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLSelectElement || (el instanceof HTMLInputElement &&
+        !["hidden", "submit", "button", "reset", "image"].includes(el.type)));
+    return form.method === "get" && typed.length === 1 && typed[0].type === "text";
+  }
+
+  function submits(el) {
+    if (el instanceof HTMLAnchorElement) return /^https?:$/.test(el.protocol) ? "no" : "unsure";
+    const sends = (el instanceof HTMLButtonElement && el.type === "submit") ||
+      (el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image"));
+    if (sends) return el.form ? "yes" : "unsure";
+    if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) return "no";
+    if (el instanceof HTMLInputElement && !["checkbox", "radio", "button", "reset"].includes(el.type))
+      return "no";
+    return "unsure";
+  }
+
+  const nodes = new Map(), names = new Map();
+  const elements = [], text = [], boxes = {}, search = [];
+  const complete = {text: true, elements: true, frames: true};
+  for (const el of document.querySelectorAll(CONTROLS)) {
+    if (!visible(el) || el.closest("[aria-hidden=true],[inert]")) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    if (elements.length === 200) {
+      complete.elements = false;
+      break;
+    }
+    const ref = "e" + elements.length;
+    const item = {ref, role: role(el), name: name(el), submits: submits(el),
+      enabled: !el.disabled && el.getAttribute("aria-disabled") !== "true"};
+    if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && item.submits === "no"))
+      item.filled = el.value !== "";
+    if (el instanceof HTMLInputElement && el.type === "password") item.secret = true;
+    if (item.submits === "yes" && searches(el.form)) search.push(ref);
+    elements.push(item);
+    nodes.set(ref, el);
+    names.set(ref, item.name);
+    const left = Math.max(0, box.left), top = Math.max(0, box.top);
+    const right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
+    if (right > left && bottom > top) boxes[ref] = [left, top, right - left, bottom - top];
+  }
+
+  // Text, gathered by the nearest ancestor that starts a line of its own.
+  const inline = new Map();
+  const flows = el => {
+    if (!inline.has(el)) inline.set(el, /^(inline|contents)/.test(getComputedStyle(el).display));
+    return inline.get(el);
+  };
+  const SKIP = "script,style,noscript,template,button,select,textarea,svg,[aria-hidden=true],[inert]";
+  const blocks = new Map();
+  const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) {
+    const parent = node.parentElement;
+    if (!/\S/.test(node.data) || !parent || parent.closest(SKIP) || !visible(parent)) continue;
+    let block = parent;
+    while (block !== document.body && block.parentElement && flows(block)) block = block.parentElement;
+    blocks.set(block, (blocks.get(block) ?? "") + " " + node.data);
+  }
+  for (const [block, words] of blocks) {
+    const heading = /^H([1-6])$/.exec(block.tagName);
+    const kind = heading ? "heading" : {P: "paragraph", LI: "listitem", TD: "cell", TH: "cell"}[block.tagName] ?? "text";
+    // A long block becomes several items, so that none of it is silently cut.
+    for (let rest = clean(words); rest;) {
+      if (text.length === 400) {
+        complete.text = false;
+        break;
+      }
+      let cut = rest.length <= 500 ? rest.length : rest.lastIndexOf(" ", 500);
+      if (cut <= 0) cut = 500;
+      const ref = "t" + text.length;
+      text.push(heading ? {ref, role: kind, level: Number(heading[1]), text: rest.slice(0, cut)}
+        : {ref, role: kind, text: rest.slice(0, cut)});
+      nodes.set(ref, block);
+      rest = rest.slice(cut).trim();
+    }
+  }
+
+  // Frames from other sites are not read. A visible test for robots in one is a wall.
+  let captcha = false;
+  for (const frame of document.querySelectorAll("iframe")) {
+    const box = frame.getBoundingClientRect();
+    if (!visible(frame) || box.width < 30 || box.height < 30) continue;
+    complete.frames = false;
+    let from;
+    try {
+      from = new URL(frame.src);
+    } catch {
+      continue;
+    }
+    const google = /(^|\.)(google\.com|recaptcha\.net)$/.test(from.hostname) &&
+      /\/recaptcha\/(api2|enterprise)\/(anchor|bframe)/.test(from.pathname) &&
+      from.searchParams.get("size") !== "invisible";
+    if (google || /(^|\.)hcaptcha\.com$/.test(from.hostname) || from.hostname === "challenges.cloudflare.com")
+      captcha = true;
+  }
+
+  globalThis.peachPage = {id, nodes, names, name};
+  return {
+    url: location.href, title: document.title.slice(0, 500), ready: document.readyState,
+    status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0,
+    width: innerWidth, height: innerHeight, captcha, text, elements, boxes, complete, search
+  };
+}
+
+/** Bring one thing from the last look into view and say where its middle is. */
+export function locate(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  // Removed, replaced, hidden or renamed since the look: the look is out of date.
+  if (!el.isConnected || !el.checkVisibility({visibilityProperty: true, opacityProperty: true}) ||
+      (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  el.scrollIntoView({block: "center", inline: "center", behavior: "instant"});
+  const box = el.getBoundingClientRect();
+  const x = Math.min(innerWidth - 1, Math.max(0, box.left + box.width / 2));
+  const y = Math.min(innerHeight - 1, Math.max(0, box.top + box.height / 2));
+  const hit = document.elementFromPoint(x, y);
+  const reaches = hit && (el === hit || el.contains(hit) ||
+    [...(el.labels ?? [])].some(label => label.contains(hit)));
+  return reaches ? {x, y} : {gone: "covered"};
+}
+
+/** Start noting what changes, just before the host acts. */
+export function watch() {
+  const seen = globalThis.peachWatch = {changes: 0, last: performance.now(), x: scrollX, y: scrollY, href: location.href};
+  new MutationObserver(list => {
+    seen.changes += list.length;
+    seen.last = performance.now();
+  }).observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
+  return true;
+}
+
+/** What has changed since watch(). */
+export function watched() {
+  const seen = globalThis.peachWatch;
+  return {
+    changes: seen.changes, quiet: performance.now() - seen.last, ready: document.readyState,
+    moved: scrollX !== seen.x || scrollY !== seen.y, elsewhere: location.href !== seen.href
+  };
+}

@@ -1,12 +1,31 @@
 {
   "manifest_version": 3,
   "name": "Peach Companion",
-  "description": "Review this page and read public pages alongside it with a local Peach process.",
-  "version": "1.0.0",
+  "description": "Ask Peach to read and click through public pages for you, review this page, and read pages alongside it.",
+  "version": "1.1.0",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "scripting", "sidePanel", "nativeMessaging"],
-  "icons": {"128": "peach.png"},
-  "action": {"default_title": "Use Peach on this tab"},
-  "background": {"service_worker": "worker.js"},
-  "side_panel": {"default_path": "panel.html"}
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "nativeMessaging",
+    "debugger",
+    "storage"
+  ],
+  "icons": {
+    "128": "peach.png"
+  },
+  "action": {
+    "default_title": "Use Peach on this tab"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ]
 }
