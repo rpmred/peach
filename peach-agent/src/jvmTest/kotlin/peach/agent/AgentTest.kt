@@ -1047,4 +1047,16 @@ class AgentTest {
         val both = agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10."}""")).single().str("prompt")
         assertFalse("Not opened" in both)
     }
+
+    @Test
+    fun aLinkThatWasNotReallyPressedCountsAsNeverOpened() {
+        val agent = shopping()
+        step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
+        // The model wants the red one, but the click never reaches the page.
+        assertEquals("observe", click(agent, "o-3", "e1", result = "failed", effect = "none").single().kind)
+        agent.on(shop("o-4"))
+        val prompt = agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10."}""")).single().str("prompt")
+        assertTrue("Not opened from \"Kettles\": \"Details\" in \"Red kettle\"" in prompt)
+    }
 }

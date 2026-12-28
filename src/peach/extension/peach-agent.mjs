@@ -12,10 +12,10 @@ import {
   toString1pkumu07cwy4m as toString,
   setOf45ia9pnfhe90 as setOf,
   toString30pk9tzaqopn as toString_0,
-  LinkedHashSet_init_$Create$3qv13l7kzf0ni as LinkedHashSet_init_$Create$,
-  to2cs3ny02qtbcb as to,
   plus1ogy4liedzq5j as plus,
   equals2au1ep9vhcato as equals,
+  LinkedHashSet_init_$Create$3qv13l7kzf0ni as LinkedHashSet_init_$Create$,
+  to2cs3ny02qtbcb as to,
   last1vo29oleiqj36 as last,
   Collection1k04j3hzsbod0 as Collection,
   isInterface3d6p8outrmvmk as isInterface,
@@ -567,36 +567,16 @@ function answered($this, event) {
   var tmp_23 = $this;
   var tmp33_elvis_lhs = name == null ? text(needs, 'by') : name;
   tmp_23.l14_1 = new Step(shownAs, tmp33_elvis_lhs == null ? text(needs, 'url') : tmp33_elvis_lhs, value, text(answer, 'expect'), group);
-  if (action === 'click' && !(name == null)) {
-    var tmp22 = $this.h15_1;
-    var tmp34_elvis_lhs = text(shown, 'url');
-    // Inline function 'kotlin.collections.getOrPut' call
-    var key_0 = tmp34_elvis_lhs == null ? '' : tmp34_elvis_lhs;
-    var value_2 = tmp22.w1(key_0);
-    var tmp_24;
-    if (value_2 == null) {
-      // Inline function 'kotlin.collections.mutableSetOf' call
-      var answer_0 = LinkedHashSet_init_$Create$();
-      tmp22.a2(key_0, answer_0);
-      tmp_24 = answer_0;
-    } else {
-      tmp_24 = value_2;
-    }
-    var tmp24 = tmp_24;
-    // Inline function 'kotlin.collections.plusAssign' call
-    var element_1 = to(name, group == null ? '' : group);
-    tmp24.d(element_1);
-  }
   $this.m14_1 = key;
-  var tmp_25 = $this;
-  var tmp_26;
+  var tmp_24 = $this;
+  var tmp_25;
   if (action === 'click') {
-    var tmp37_elvis_lhs = target == null ? null : text(target, 'submits');
-    tmp_26 = tmp37_elvis_lhs == null ? 'unsure' : tmp37_elvis_lhs;
+    var tmp35_elvis_lhs = target == null ? null : text(target, 'submits');
+    tmp_25 = tmp35_elvis_lhs == null ? 'unsure' : tmp35_elvis_lhs;
   } else {
-    tmp_26 = 'no';
+    tmp_25 = 'no';
   }
-  tmp_25.n14_1 = tmp_26;
+  tmp_24.n14_1 = tmp_25;
   var proposal = message('proposal', Agent$answered$lambda($this, shown, action, needs));
   if (setOf(['click', 'select']).l(action) && !(name == null) && !$this.w14_1.l(key) && needsThePerson(name, $this.e14_1)) {
     $this.v14_1 = proposal;
@@ -983,11 +963,33 @@ function received($this, event) {
   sent.p13_1 = unknown ? 'may or may not have been sent' : nothingSeen ? 'nothing on the page changed' : result === 'applied' && equals(event.nb('matches'), JsonPrimitive_0(false)) ? 'the field does not hold it' : result === 'applied' ? null : result === 'interrupted' ? 'not done: interrupted' : 'not done: it did not reach the page';
   // Inline function 'kotlin.collections.plusAssign' call
   $this.i15_1.d(sent);
-  if (unknown) {
-    var tmp4 = $this.a15_1;
+  if (sent.k13_1 === 'click' && !(sent.l13_1 == null) && result === 'applied' && !nothingSeen) {
+    var tmp4 = $this.h15_1;
+    var tmp3_safe_receiver = $this.j14_1;
+    var tmp4_elvis_lhs = tmp3_safe_receiver == null ? null : text(tmp3_safe_receiver, 'url');
+    // Inline function 'kotlin.collections.getOrPut' call
+    var key = tmp4_elvis_lhs == null ? '' : tmp4_elvis_lhs;
+    var value = tmp4.w1(key);
+    var tmp_2;
+    if (value == null) {
+      // Inline function 'kotlin.collections.mutableSetOf' call
+      var answer = LinkedHashSet_init_$Create$();
+      tmp4.a2(key, answer);
+      tmp_2 = answer;
+    } else {
+      tmp_2 = value;
+    }
+    var tmp6 = tmp_2;
+    var tmp5_elvis_lhs = sent.o13_1;
     // Inline function 'kotlin.collections.plusAssign' call
-    var element = $this.m14_1;
-    tmp4.d(element);
+    var element = to(sent.l13_1, tmp5_elvis_lhs == null ? '' : tmp5_elvis_lhs);
+    tmp6.d(element);
+  }
+  if (unknown) {
+    var tmp8 = $this.a15_1;
+    // Inline function 'kotlin.collections.plusAssign' call
+    var element_0 = $this.m14_1;
+    tmp8.d(element_0);
   }
   if (text(event, 'effect') === 'scrolled')
     $this.y14_1 = null;
