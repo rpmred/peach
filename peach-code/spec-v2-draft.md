@@ -634,7 +634,16 @@ So Peach is a browser of its own on every system.
 * Every Chromium security update has to reach our users, on every system, for as long as Peach exists.
 * Brave's own services, such as updates and sync, are not ours. We would run our own or leave them out.
 * Sites can [tell Brave from Chrome](https://github.com/brave/brave-browser/wiki/Detecting-Brave-(for-Websites)). Ours would say its own name in the same places, as rule 11 asks.
-* Building it needs far more disk than the owner's Mac has free (40 GB on 28 December).
+* Android can [only be built on Linux](https://chromium.googlesource.com/chromium/src/+/main/docs/android_build_instructions.md), with at least 100 GB of free disk. The build of cefpack was written for a rented 96-core machine at Limrun, which would do. All its recent runs failed or were cancelled, and that account had no paid minutes left when we last tried it.
+* iPhone is built on a Mac with [Xcode 27.2](https://github.com/brave/brave-browser/wiki/iOS-Development-Environment), which the owner's Mac has. The disk is too full for it (40 GB free on 28 December).
+
+**How we keep a huge thing small.** A browser is a million details, so we own as few of them as we can. In the 30 days before 28 December, 54 people made 1,057 changes to Brave, and it carries 1,674 patches to Chromium. We inherit that work only while our copy stays close to theirs:
+
+* **Switch off, do not delete.** Brave's wallet, rewards, ads, news, VPN, AI chat and playlist each have a build switch. Brave sells a build without them as [Brave Origin](https://brave.com/origin/). The single switch for Origin is blocked on Android and iOS, so there we set them one by one. That has not been tried.
+* **Our own work goes in our own files,** never in the middle of theirs.
+* **Two numbers show whether it is going well:** how many of their files we changed, and how many days we are behind Chrome's security updates.
+
+**Android first, iPhone right after, from the same source.** The iPhone version uses Apple's WebKit, so it needs no special approval for an engine and is not limited to the EU and Japan. Our own engine there can come later, if it is worth it.
 
 **The engine can still differ by system,** and that is why the adapters stay:
 
