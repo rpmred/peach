@@ -89,4 +89,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
-      - run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; timeout 300 /usr/bin/python3 peach-desktop/engines/webkitgtk/test.py'
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; timeout -s KILL 240 /usr/bin/python3 -u peach-desktop/engines/webkitgtk/test.py'
