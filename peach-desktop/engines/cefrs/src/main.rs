@@ -91,6 +91,10 @@ window.found = typeof collect + ' ' + typeof peachPage;</script>";
         std::env::var("PEACH_CEF_STYLE").as_deref() != Ok("chrome")
     }
 
+    fn by_method() -> bool {
+        std::env::var("PEACH_DEVTOOLS").as_deref() == Ok("method")
+    }
+
     fn style() -> RuntimeStyle {
         // Alloy is the bare engine. Chrome style is the whole Chrome window, with bars of its own.
         if alloy() { RuntimeStyle::ALLOY } else { RuntimeStyle::CHROME }
@@ -402,9 +406,18 @@ window.found = typeof collect + ' ' + typeof peachPage;</script>";
             self.next += 1;
             let id = self.next;
             let message = json!({"id": id, "method": method, "params": parameters}).to_string();
+            let (name, parameters) = (method.to_string(), parameters.to_string());
             let sent = on_ui(move |ui| {
-                let host = ui.browser.as_ref().and_then(|browser| browser.host());
-                host.map(|host| host.send_dev_tools_message(Some(message.as_bytes()))).unwrap_or(0)
+                let Some(host) = ui.browser.as_ref().and_then(|browser| browser.host()) else { return 0 };
+                if by_method() {
+                    // CEF's other way in, which takes the parameters as a dictionary. The Java
+                    // binding uses this one.
+                    let mut parameters = parse_json(Some(&CefString::from(parameters.as_str())), JsonParserOptions::RFC)
+                        .and_then(|value| value.dictionary());
+                    host.execute_dev_tools_method(id, Some(&CefString::from(name.as_str())), parameters.as_mut())
+                } else {
+                    host.send_dev_tools_message(Some(message.as_bytes()))
+                }
             })?;
             if sent == 0 {
                 return Err(format!("CEF did not take the DevTools command {method}"));
@@ -601,7 +614,11 @@ window.found = typeof collect + ' ' + typeof peachPage;</script>";
             "webdriver": page.evaluate("String(navigator.webdriver)", None)?,
             "heights": heights.join(" ")
         }));
-        println!("STATE {state} style={} press={by}", if alloy() { "alloy" } else { "chrome" });
+        println!(
+            "STATE {state} style={} press={by} devtools={}",
+            if alloy() { "alloy" } else { "chrome" },
+            if by_method() { "ExecuteDevToolsMethod" } else { "SendDevToolsMessage" }
+        );
         Ok(())
     }
 
