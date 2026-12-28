@@ -66,7 +66,7 @@ class Job : Service() {
             chosen,
             scope,
             newPage = { signedOut, mayOpen ->
-                WebPage(this, script, signedOut, mayOpen).also { stage.put(it.view, behind = signedOut); if (!signedOut) scope.placePage() }
+                WebPage(this, script, signedOut, mayOpen).also { stage.put(it.view, behind = signedOut); if (!signedOut) place(it) }
             },
             show = ::happened,
             minutes = MINUTES,
@@ -76,12 +76,11 @@ class Job : Service() {
     }
 
     /** The page goes where the person can see it when the app is in front, and to the stage when it is not. */
-    private fun CoroutineScope.placePage() {
+    private fun place(made: WebPage) {
         val window = window ?: return
-        view?.post { if (Job.window === window) front(window) }
+        // By the time this runs the session knows its new page.
+        made.view.post { if (Job.window === window && session?.page === made) front(window) }
     }
-
-    private val view get() = session?.page?.view
 
     /** Bring the live page to the person: the same page, with all that is in it. */
     fun front(window: Main) {

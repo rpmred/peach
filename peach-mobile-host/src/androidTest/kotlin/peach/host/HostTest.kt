@@ -62,6 +62,9 @@ class HostTest {
         return got!!.getOrThrow()
     }
 
+    /** The page the agent works on is the one in front of the person, not one on the hidden display. */
+    private fun inTheApp() = Job.now?.session?.page?.view?.let { it.isShown && it.parent === app.holder } == true
+
     private fun says() = onMain { find<TextView>(Main.SAYS).text.toString() }
     private fun press(number: Int) = onMain {
         val button = find<Button>(number)
@@ -93,6 +96,7 @@ class HostTest {
         script = { if ("closed on 6 January" in it) """{"action":"finish","text":"On 6 January."}""" else click(it, "link", "Opening hours") }
         write("Start at ${site.address}/ and say when the parcel office is closed.")
         until("the answer") { "On 6 January." in says() }
+        assertTrue("the live page is in the app from the start", onMain { inTheApp() })
         assertTrue("it names the page the answer came from: ${says()}", "${site.address}/holiday" in says())
         assertEquals("Start", onMain { find<Button>(Main.GO).text.toString() })
     }
@@ -192,6 +196,7 @@ class HostTest {
         }
         write("Start at ${site.address}/order and wait.")
         until("the model is asked") { asked.isNotEmpty() }
+        until("the live page is in the app") { onMain { inTheApp() } }
         val spot = onMain {
             val page = Job.now!!.session!!.page!!.view
             IntArray(2).also { page.getLocationOnScreen(it) }.let { it[0] + page.width / 2f to it[1] + page.height * 0.8f }
@@ -228,7 +233,7 @@ class HostTest {
         assertFalse(asked.last(), "hidden" in asked.last())
         phone.targetContext.startActivity(Intent(phone.targetContext, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("the answer") { "Counted to 4." in says() }
-        assertTrue("the live page is in the app", onMain { Job.now?.session?.page?.view?.isShown == true })
+        assertTrue("the live page is in the app", onMain { inTheApp() })
     }
 
     @Test
