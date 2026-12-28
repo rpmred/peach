@@ -7,11 +7,34 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from peach import companion, reader
 from peach.client import chromium_executable
 from peach.errors import CDPError, ConfigurationError
 from peach.lab import serve
+
+
+CONTRACT = Path(__file__).resolve().parents[1] / "peach-code"
+SCHEMA = json.loads((CONTRACT / "observation-v1.schema.json").read_text())
+EXAMPLES = json.loads((CONTRACT / "examples.json").read_text())
+
+
+def test_portable_observations():
+    Draft202012Validator.check_schema(SCHEMA)
+    schema = Draft202012Validator(SCHEMA)
+    for example in EXAMPLES:
+        schema.validate(example["observation"])
+    live, _, preview = [item["observation"] for item in EXAMPLES]
+    for invalid in (
+        dict(live, version=2),
+        dict(live, tabId=7),
+        dict(live, url="https://example.org/?token=private"),
+        dict(live, headings=[]),
+        dict(preview, capabilities=["scrollToHeading"]),
+        dict(preview, headings=live["headings"]),
+    ):
+        assert not schema.is_valid(invalid)
 
 
 def frame(message):
@@ -144,6 +167,40 @@ async def test_isolated_reader(local_page, monkeypatch):
         await reader.read_page(local_page + "redirect")
 
 
+@pytest.mark.parametrize("code", [401, 403, 429])
+async def test_denial_does_not_wait_for_body(code, monkeypatch):
+    if not chromium_executable(SimpleNamespace(browser_executable="")):
+        pytest.skip("Chrome required")
+
+    # Keep the HTTP body incomplete until the browser disconnects. The reader
+    # must still tell the panel to discard any remaining queued URLs.
+    async def denied(stream, writer):
+        try:
+            await stream.readuntil(b"\r\n\r\n")
+            writer.write(
+                f"HTTP/1.1 {code} Denied\r\nContent-Type: text/html\r\n"
+                "Content-Length: 100000\r\n\r\n".encode()
+                + b"<html>"
+                + b" " * 4096
+            )
+            await writer.drain()
+            await stream.read()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+    async with await asyncio.start_server(denied, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/"
+
+        async def loopback(target):
+            assert target == url
+            return "127.0.0.1", "127.0.0.1"
+
+        monkeypatch.setattr(reader, "validate_target", loopback)
+        assert await reader.read_page(url) == {"status": "blocked", "code": code}
+
+
 @pytest.fixture
 def short_profile_root():
     import tempfile
@@ -243,9 +300,81 @@ async def test_unpacked_extension_in_chrome(short_profile_root, local_page, monk
             )
             assert "Peach detector laboratory" in await js("document.body.innerText")
             assert await js("document.querySelectorAll('#snapshot .jump').length") == 1
+            schema = Draft202012Validator(SCHEMA)
+            live = await js("snapshot.observation")
+            schema.validate(live)
+            assert live["kind"] == "live"
+            assert live["capabilities"] == ["scrollToHeading"]
+            schema.validate(
+                await js("previewObservation({title:'Draft',preview:'Excerpt',headings:['A']})")
+            )
+            for example in EXAMPLES:
+                for request in example["requests"]:
+                    args = [example["observation"], request["id"], request["ref"]]
+                    assert await js(f"checkHeading(...{json.dumps(args)})") == request["decision"]
+
+            # Keep the original tab active. An activation in another window is unrelated.
+            await js("activated({windowId: reviewing.windowId + 1, tabId: -1})")
+            assert await js("snapshot.observation.id") == live["id"]
+
+            # Move the heading offscreen, exercise a real scroll, then replace it
+            # with an identical-looking node. An old reference must not follow it.
+            async def in_page(body):
+                return await js(
+                    "chrome.scripting.executeScript({target:snapshot.target,func:()=>{"
+                    + body
+                    + "}}).then(([frame])=>frame.result)"
+                )
+
+            await in_page("document.body.style.cssText='padding-top:3000px;height:7000px'")
             await js("document.querySelector('#snapshot .jump').click()")
-            await js("document.getElementById('forget').click()")
-            await until("document.getElementById('notice').textContent === 'History cleared.'")
+            await until(
+                "chrome.scripting.executeScript({target:snapshot.target,"
+                "func:()=>scrollY>0}).then(([frame])=>frame.result)"
+            )
+            await in_page(
+                "scrollTo(0,0);const h=document.querySelector('h1');"
+                "h.replaceWith(h.cloneNode(true))"
+            )
+            assert await js("scrollToHeading(()=>snapshot,snapshot.observation.id,'0')") == "stale"
+            assert await in_page("return scrollY") == 0
+            await js("ui.snapshot.querySelector('.jump').click()")
+            await until("snapshot === null && ui.notice.textContent.includes('changed')")
+
+            # Hold an actual inspection immediately before posting metadata, then
+            # clear. No earlier result may recreate history after the delete.
+            await js("""(() => {
+                const observe = observeTab;
+                window.held = false;
+                observeTab = async (...args) => {
+                    const result = await observe(...args);
+                    observeTab = observe;
+                    await new Promise(resolve => { window.resumeReview = resolve; held = true; });
+                    return result;
+                };
+                ui.remember.checked = true;
+                window.reviewDone = ui.inspect.onclick();
+            })()""")
+            await until("window.held")
+            assert await js("""(() => {
+                ui.forget.click();
+                resumeReview();
+                return ui.inspect.disabled && ui.forget.disabled;
+            })()""")
+            await js("window.reviewDone")
+            await until("ui.notice.textContent === 'History cleared.'")
+            await js("ui.inspect.click()")
+            await until("ui.snapshot.textContent.includes('seen 1×')")
+            assert "seen 2×" not in await js("ui.snapshot.textContent")
+            assert await js("snapshot.observation.id") != live["id"]
+            await in_page("history.pushState({}, '', '/next')")
+            await until("snapshot === null && ui.snapshot.childElementCount === 0")
+            assert await js("""(() => {
+                active = new URL('https://example.test/');
+                pending.push(new URL('https://other.test/'));
+                receive({status:'blocked', code:429});
+                return !active && !pending.length && ui.results.textContent.includes('429');
+            })()""")
             # Exercise user controls synchronously, before the native host refuses
             # these private destinations. No network request is permitted.
             assert await js("""(() => {

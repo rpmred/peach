@@ -17,6 +17,8 @@ from .errors import CDPError, ConfigurationError, EngineUnavailable
 from .models import host_name, local_host
 from .storage import scratch
 
+DENIALS = {401, 403, 429}
+
 METHODS = frozenset(
     {
         "Page.enable",
@@ -96,7 +98,7 @@ class Outline(HTMLParser):
 async def read_document(endpoint, url):
     """Only continue the first matching GET. No redirects, subresources or scripts."""
     queue = asyncio.Queue(maxsize=256)
-    loaded = asyncio.Event()
+    finished = asyncio.Event()
     status = 0
 
     async def events(message):
@@ -108,8 +110,12 @@ async def read_document(endpoint, url):
         elif method == "Network.responseReceived" and params.get("type") == "Document":
             if params["response"]["url"] == url:
                 status = params["response"]["status"]
+                # A refusal is final as soon as the document headers arrive.
+                # Its body can stall or the browser can abandon the navigation.
+                if status in DENIALS:
+                    finished.set()
         elif method == "Page.loadEventFired" and status:
-            loaded.set()
+            finished.set()
 
     async with JSONSocket(endpoint, METHODS, 12) as channel:
 
@@ -140,11 +146,15 @@ async def read_document(endpoint, url):
         await channel.call("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
         router = asyncio.create_task(route())
         try:
-            visit = await channel.call("Page.navigate", {"url": url})
-            if visit.get("errorText") or visit.get("isDownload"):
-                raise CDPError("Page unavailable or redirected")
-            await asyncio.wait_for(loaded.wait(), 10)
-            if status in {401, 403, 429}:
+            try:
+                visit = await channel.call("Page.navigate", {"url": url})
+                if visit.get("errorText") or visit.get("isDownload"):
+                    raise CDPError("Page unavailable or redirected")
+                await asyncio.wait_for(finished.wait(), 10)
+            except (CDPError, TimeoutError):
+                if status not in DENIALS:
+                    raise
+            if status in DENIALS:
                 return {"status": "blocked", "code": status}
             if status != 200:
                 return {"status": "unavailable", "code": status}

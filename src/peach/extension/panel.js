@@ -2,6 +2,7 @@
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(e => [e.id, e]));
 const pending = [];
+let reviewing, clearing = false;
 let port, active, snapshot, paused = false, stopping = false, epoch = 0;
 
 function append(parent, tag, text, cls = "") {
@@ -12,90 +13,40 @@ function append(parent, tag, text, cls = "") {
   return node;
 }
 
-// Runs once in Chrome's isolated world. No input values or source cross the boundary.
-async function outline() {
-  const headings = [...document.querySelectorAll("h1,h2,h3")].slice(0, 24)
-    .map(h => h.innerText.trim().slice(0, 120));
-  const scripts = [];
-  let budget = 1048576;
-  for (const script of [...document.scripts].slice(0, 128)) {
-    if (script.hasAttribute("src")) {
-      let url = "";
-      try {
-        const ref = new URL(script.src);
-        if (["http:", "https:"].includes(ref.protocol) && (ref.origin + ref.pathname).length <= 1024)
-          url = ref.origin + ref.pathname;
-      } catch {}
-      scripts.push({url});
-      continue;
-    }
-    const source = script.textContent;
-    if (!source || !crypto.subtle || source.length > budget ||
-        (script.type && !/^(?:module|(?:text|application)\/javascript)$/i.test(script.type))) {
-      scripts.push({});
-      continue;
-    }
-    const bytes = new TextEncoder().encode(source);
-    if (bytes.length > budget) {
-      scripts.push({});
-      continue;
-    }
-    budget -= bytes.length;
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const indicators = [];
-    if (/\b(?:localStorage|sessionStorage|document\s*\.\s*cookie)\b/i.test(source))
-      indicators.push("storage-reference");
-    if (/\b(?:keydown|keyup|keypress)\b/i.test(source)) indicators.push("key-event");
-    if (/\b(?:fetch|sendBeacon|XMLHttpRequest)\b/i.test(source)) indicators.push("outbound-api");
-    if (/ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions/i.test(source))
-      indicators.push("instruction-text");
-    scripts.push({sha256: Array.from(hash, b => b.toString(16).padStart(2, "0")).join(""), indicators});
-  }
-  return {headings, scripts, total: document.scripts.length, site: location.hostname};
-}
-
 function resetTab() {
   ++epoch;
-  snapshot = null;
+  reviewing = snapshot = null;
   ui.snapshot.replaceChildren();
   ui.notice.textContent = "";
-  ui.inspect.disabled = !port;
+  ui.inspect.disabled = clearing || !port;
 }
 
-async function currentTab() {
-  const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
-  if (!tab || tab.incognito || !/^https?:\/\//.test(tab.url)) throw Error("Unavailable");
-  return tab;
-}
-
-async function jump(page, index) {
-  try {
-    if (snapshot !== page || (await currentTab()).id !== page.tabId) return;
-    await chrome.scripting.executeScript({
-      target: {tabId: page.tabId, documentIds: [page.documentId]},
-      func: (i, label) => {
-        const h = document.querySelectorAll("h1,h2,h3")[i];
-        if (h?.innerText.trim().slice(0, 120) === label) h.scrollIntoView({block: "center"});
-      }, args: [index, page.headings[index]]
-    });
-  } catch { resetTab(); }
+async function jump(page, ref) {
+  const result = await scrollToHeading(() => snapshot, page.id, ref);
+  if (result !== "applied" && snapshot?.observation === page) {
+    resetTab();
+    ui.notice.textContent = "Page changed or unavailable. Review this tab again.";
+  }
 }
 
 ui.inspect.onclick = async () => {
+  if (clearing || !port) return;
   resetTab();
   const id = epoch;
   ui.inspect.disabled = true;
   ui.notice.textContent = "Reading this tab…";
   try {
-    const {id: tabId} = await currentTab();
-    const [frame] = await chrome.scripting.executeScript({target: {tabId}, func: outline});
+    const tab = await currentTab();
+    if (id !== epoch) return;
+    reviewing = {tabId: tab.id, windowId: tab.windowId};
+    const page = await observeTab(tab, crypto.randomUUID());
     if (id !== epoch || !port) return;
-    snapshot = {...frame.result, tabId, documentId: frame.documentId};
+    snapshot = page;
     port.postMessage({action: "inspect", scripts: snapshot.scripts, remember: ui.remember.checked, id});
   } catch {
     if (id !== epoch) return;
     ui.notice.textContent = "Click the Peach toolbar icon on an ordinary web page, then try again.";
-    ui.inspect.disabled = !port;
+    ui.inspect.disabled = clearing || !port;
   }
 };
 
@@ -104,9 +55,9 @@ function renderSnapshot(message) {
   const page = snapshot;
   ui.inspect.disabled = false;
   ui.notice.textContent = page.site;
-  page.headings.forEach((text, i) => {
-    if (text) append(ui.snapshot, "button", text, "jump").onclick = () => jump(page, i);
-  });
+  for (const {text, ref} of page.observation.headings) {
+    append(ui.snapshot, "button", text, "jump").onclick = () => jump(page.observation, ref);
+  }
   const rows = message.scripts;
   const concerns = rows.filter(r => r.classification !== "unknown").length;
   const details = append(ui.snapshot, "details", "");
@@ -167,11 +118,18 @@ ui.stop.onclick = () => {
   port.postMessage({action: "stop"});
   updateQueue();
 };
-ui.forget.onclick = () => port.postMessage({action: "forget"});
+ui.forget.onclick = () => {
+  // Invalidate outstanding hashing before queuing the delete on this port.
+  clearing = true;
+  ui.forget.disabled = true;
+  resetTab();
+  port.postMessage({action: "forget"});
+};
 
 function receive(message) {
   if (message.status === "inspected") return renderSnapshot(message);
   if (message.status === "cleared") {
+    clearing = ui.forget.disabled = false;
     resetTab();
     ui.notice.textContent = "History cleared.";
     return;
@@ -190,10 +148,11 @@ function receive(message) {
   if (ui.results.children.length > 5) ui.results.lastElementChild.remove();
   append(card, "small", url.href);
   if (message.status === "ready") {
-    append(card, "h3", message.title || url.hostname);
-    append(card, "p", message.preview || "No paragraph preview available.");
+    const page = previewObservation(message);
+    append(card, "h3", page.title || url.hostname);
+    append(card, "p", page.excerpt || "No paragraph preview available.");
     const list = append(card, "ul", "");
-    for (const text of message.headings) append(list, "li", text);
+    for (const {text} of page.headings) append(list, "li", text);
     append(card, "button", "Open in my browser").onclick = () => chrome.tabs.create({url: url.href});
   } else {
     append(card, "p", message.status === "blocked" ?
@@ -210,6 +169,7 @@ function connect() {
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     port = active = null;
+    clearing = false;
     paused = stopping = false;
     pending.length = 0;
     resetTab();
@@ -226,9 +186,16 @@ function connect() {
   updateQueue();
 }
 
-chrome.tabs.onActivated.addListener(resetTab);
+function activated({windowId, tabId}) {
+  if (reviewing?.windowId === windowId && reviewing.tabId !== tabId) resetTab();
+}
+
+chrome.tabs.onActivated.addListener(activated);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status === "loading" && (!snapshot || snapshot.tabId === tabId)) resetTab();
+  if (reviewing?.tabId === tabId && (change.status === "loading" || "url" in change)) resetTab();
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  if (reviewing?.tabId === tabId) resetTab();
 });
 ui.retry.onclick = connect;
 connect();
