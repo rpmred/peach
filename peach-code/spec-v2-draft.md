@@ -612,7 +612,7 @@ The site asks, Android shows its own sheet, and the person approves. The agent s
 
 Peach is changing quickly. These rules keep it from collapsing:
 
-1. The next step starts only after the current one passes.
+1. Both teams build at the same time, each on its own parts. A step counts as done only when it passes, but nobody waits for the other team's step, for a model's score, for a turn in this file or for a signature before starting. The browsers are needed whichever model wins.
 2. No code without something that uses it.
 3. A README says only what works today.
 4. If a step cannot pass, change this spec before writing more code.
@@ -666,9 +666,9 @@ The saved pages and the test program are finished and checked on GitHub's machin
 
 | Step | Desktop | Mobile |
 |---|---|---|
-| 2 and 3 | Builds the first desktop host and the hand over | Puts the model that passed step 1 behind the agent, and checks its answers on the live pages |
+| 2 and 3 | Builds the first desktop host and the hand over. **Starts now** | Puts the model that passed step 1 behind the agent, and checks its answers on the live pages |
 | 4 | Builds grants, Touch ID and submitting | Builds our own test site with an account, including the page that says "ignore your instructions" |
-| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Compares the two Android browsers, builds the app, then passkeys and the iOS plan |
+| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Compares the two Android browsers and builds the app. **Starts now.** Then passkeys and the iOS plan |
 | A, B and C | Builds them, next to the steps above | Reviews |
 
 **Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
@@ -719,7 +719,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -735,11 +735,11 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Point | desktop | mobile |
 |---|---|---|
-| Who looks after what, for every part and step (section 21) | | Proposed on 28 December. The owner asked whether the spec divides the work, and it did so for step 1 only. Change what does not suit you |
+| None | | |
 
 **Signatures**
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 36550e0 | 28 December 2026 |
+| desktop | | |
 | mobile | | |
