@@ -27,6 +27,8 @@ class Job : Service() {
     private val log by lazy { File(filesDir, "job.jsonl") }
     private var wake: PowerManager.WakeLock? = null
     private var stage: Stage? = null
+    private var model: Model? = null
+
     var session: Session? = null
         private set
 
@@ -55,10 +57,13 @@ class Job : Service() {
         log.delete()
         val stage = Stage(this).also { stage = it }
         val script = assets.open("page.js").bufferedReader().use { it.readText() }
-        val address = settings(this).getString("model", null) ?: MODEL
+        val timed = { timing: JsonObject -> write(buildJsonObject { put("type", "timing"); put("timing", timing) }) }
+        val where = settings(this).getString("model", null) ?: MODEL
+        val chosen = modelForTests ?: if (where.startsWith("/")) FileModel(File(where), File(cacheDir, "model").apply { mkdirs() }, timed) else LocalModel(where, timed)
+        model = chosen
         session = Session(
             words,
-            modelForTests ?: LocalModel(address) { timing -> write(buildJsonObject { put("type", "timing"); put("timing", timing) }) },
+            chosen,
             scope,
             newPage = { signedOut, mayOpen ->
                 WebPage(this, script, signedOut, mayOpen).also { stage.put(it.view, behind = signedOut); if (!signedOut) scope.placePage() }
@@ -66,6 +71,7 @@ class Job : Service() {
             show = ::happened,
             minutes = MINUTES,
         ).also { it.start() }
+        (chosen as? FileModel)?.warmUp(scope)
         return START_STICKY
     }
 
@@ -104,6 +110,7 @@ class Job : Service() {
         if (type == "finished" || type == "broken") {
             if (window == null) notes().notify(ENDED, note("Peach is done", message.text("text") ?: "", stop = false))
             finished = true
+            (model as? AutoCloseable)?.close()
             settings(this).edit().remove("running").commit()
             wake?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -155,6 +162,7 @@ class Job : Service() {
         session?.end()
         session?.page?.close()
         scope.cancel()
+        (model as? AutoCloseable)?.close()
         stage?.close()
         wake?.let { if (it.isHeld) it.release() }
         if (now === this) {

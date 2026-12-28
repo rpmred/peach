@@ -1,8 +1,11 @@
 package peach.host
 
 import android.app.Instrumentation
+import android.app.ActivityManager
 import android.content.Intent
+import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -10,12 +13,14 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.util.Collections
 import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -245,5 +250,41 @@ class HostTest {
         } finally {
             Job.settings(app).edit().apply { if (before == null) remove("model") else putString("model", before) }.commit()
         }
+    }
+
+    private fun withModel(where: String, work: () -> Unit) {
+        val before = Job.settings(app).getString("model", null)
+        Job.settings(app).edit().putString("model", where).commit()
+        Job.modelForTests = null
+        try { work() } finally {
+            Job.settings(app).edit().apply { if (before == null) remove("model") else putString("model", before) }.commit()
+        }
+    }
+
+    @Test
+    fun aModelFileThatIsNotThereIsSaidPlainly() = withModel("/data/local/tmp/peach/none.litertlm") {
+        write("Start at ${site.address}/ and say when it is closed.")
+        until("it says so") { "There is no model that this app can read at /data/local/tmp/peach/none.litertlm" in says() }
+    }
+
+    /** No part is played here: the app runs the model itself, beside the browser. Skipped where no model was put. */
+    @Test
+    fun theModelInThisAppFindsTheAnswerByItself() {
+        val file = File("/data/local/tmp/peach/model.litertlm")
+        assumeTrue("A model at $file", file.canRead())
+        val memory = ActivityManager.MemoryInfo()
+        fun free() = phone.targetContext.getSystemService(ActivityManager::class.java).run { getMemoryInfo(memory); memory.availMem / 1_000_000 }
+        val before = free()
+        var least = before
+        withModel(file.path) {
+            write("Start at ${site.address}/ and tell me on which day the parcel office is closed.")
+            until("the answer", 5 * 60_000) { least = minOf(least, free()); onMain { find<Button>(Main.GO).text.toString() } == "Start" }
+        }
+        val timings = File(phone.targetContext.filesDir, "job.jsonl").readLines().filter { "\"timing\"" in it }
+        val report = "MEASURED free before $before MB, least $least MB\n" + timings.joinToString("\n")
+        Log.i("PEACH", report)
+        phone.sendStatus(0, Bundle().apply { putString("stream", "\n$report\nsaid: ${says()}\n") })
+        assertTrue("${says()} ${site.seen}", "6 January" in says() || "January 6" in says())
+        assertTrue("it went to the page itself: ${site.seen}", "GET /holiday" in site.seen)
     }
 }

@@ -101,7 +101,7 @@ class Main : Activity() {
     private fun chooseModel() {
         val field = EditText(this).apply { id = ADDRESS; setText(Job.settings(context).getString("model", null) ?: Job.MODEL) }
         AlertDialog.Builder(this)
-            .setTitle("Where the model on this phone answers")
+            .setTitle("The model on this phone: its file, or the address where it answers")
             .setView(field)
             .setPositiveButton("Save") { _, _ -> Job.settings(this).edit().putString("model", field.text.toString().trim().trimEnd('/')).apply() }
             .setNegativeButton("Cancel", null)

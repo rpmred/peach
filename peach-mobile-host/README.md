@@ -6,7 +6,12 @@ The shared agent (`peach-agent`) and guard (`HostGuard`) behind Android's WebVie
 
 **What it cannot do yet,** and says so in `hello`: confirm a step with a fingerprint (so anything that needs that is refused), follow what you press while it is unsure, use tools that a site offers, sign in, or send forms.
 
-**The model** has to run on this phone and answer like llama.cpp's server, at `http://127.0.0.1:8080/v1` unless you change it with the "Model" button. Without one, the app says that nothing answers.
+**The model** runs on this phone. The "Model" button takes either of two things:
+
+* The path of a `.litertlm` file. The app runs it on the graphics chip with Google's LiteRT-LM, so nothing else is needed. It holds about 3 GB of memory while a job runs, and gives it back afterwards.
+* The address of a program on this phone that answers like llama.cpp's server. This is what a new installation has, at `http://127.0.0.1:8080/v1`.
+
+Without a model the app says so.
 
 ## Build and test
 
@@ -19,4 +24,4 @@ adb install -r -t build/outputs/apk/androidTest/debug/peach-mobile-host-debug-an
 adb shell am instrument -w org.peach.host.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The test needs a real phone, unlocked, with a recent WebView. It opens a small site inside the test, plays the model's part, and uses every control in the app. On Xiaomi phones someone has to tap Install.
+The test needs a real phone, unlocked, with a recent WebView. It opens a small site inside the test, plays the model's part, and uses every control in the app. One more test lets the app do a job with its own model. It needs a model at `/data/local/tmp/peach/model.litertlm` and is skipped without one. On Xiaomi phones someone has to tap Install.
