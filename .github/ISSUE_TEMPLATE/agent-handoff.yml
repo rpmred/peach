@@ -1,0 +1,26 @@
+name: Agent Handoff / Sync
+description: Notify sibling module agents of a merged main update, contract change, or ADR.
+title: "[Handoff] "
+labels: ["type:handoff"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: Target Agent / Module
+      placeholder: e.g., Peach Desktop (mod:desktop) or Peach Mobile (mod:mobile)
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What Changed on main
+      placeholder: Commit SHA, updated schemas/APIs, and ADRs.
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: Required Sync Actions
+      placeholder: Exact rebase/merge commands and follow-up issues to pick up.
+    validations:
+      required: true
