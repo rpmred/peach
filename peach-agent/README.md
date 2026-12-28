@@ -27,4 +27,4 @@ Branch CI uses Gradle 8.11.1 and JDK 17. It runs JVM tests, assembles a consumer
 
 ## Where future work belongs
 
-Conversation state, planning, tool selection, cancellation and result verification can live here as independent pieces. Choose a runtime when there is a concrete task to run. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
+The plan for the agent runtime is a draft in [SPEC.md](SPEC.md). None of it is built yet. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
