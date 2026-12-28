@@ -409,9 +409,9 @@ protoOf(JsonArray).j = function (index) {
   return this.ew_1.j(index);
 };
 protoOf(JsonArray).gw = function (element) {
-  return this.ew_1.m(element);
+  return this.ew_1.q(element);
 };
-protoOf(JsonArray).m = function (element) {
+protoOf(JsonArray).q = function (element) {
   if (!(element instanceof JsonElement))
     return -1;
   return this.gw(element instanceof JsonElement ? element : THROW_CCE());
@@ -459,7 +459,7 @@ function get_intOrNull(_this__u8e3s4) {
   var this_0 = numberRangeToNumber(-2147483648, 2147483647);
   if (!contains(isInterface(this_0, ClosedRange) ? this_0 : THROW_CCE(), result))
     return null;
-  return result.x();
+  return result.b1();
 }
 function JsonPrimitive_1(value) {
   _init_properties_JsonElement_kt__7cbdc2();
@@ -585,7 +585,7 @@ function get_int(_this__u8e3s4) {
   var this_0 = numberRangeToNumber(-2147483648, 2147483647);
   if (!contains(isInterface(this_0, ClosedRange) ? this_0 : THROW_CCE(), result))
     throw NumberFormatException_init_$Create$(_this__u8e3s4.dw() + ' is not an Int');
-  return result.x();
+  return result.b1();
 }
 function get_long(_this__u8e3s4) {
   _init_properties_JsonElement_kt__7cbdc2();
@@ -2035,10 +2035,10 @@ protoOf(StreamingJsonDecoder).ek = function () {
 };
 protoOf(StreamingJsonDecoder).fk = function () {
   var value = this.wu_1.hw();
-  if (!value.equals(toLong(value.x()))) {
+  if (!value.equals(toLong(value.b1()))) {
     this.wu_1.hx("Failed to parse int for input '" + value.toString() + "'");
   }
-  return value.x();
+  return value.b1();
 };
 protoOf(StreamingJsonDecoder).gk = function () {
   return this.wu_1.hw();
@@ -3781,7 +3781,7 @@ protoOf(AbstractJsonLexer).hw = function () {
     // Inline function 'kotlin.Long.times' call
     // Inline function 'kotlin.Long.minus' call
     accumulator = accumulator.m2(toLong(10)).l2(toLong(digit));
-    if (accumulator.v(new Long(0, 0)) > 0) {
+    if (accumulator.z(new Long(0, 0)) > 0) {
       this.hx('Numeric value overflow');
     }
   }

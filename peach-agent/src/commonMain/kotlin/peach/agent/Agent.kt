@@ -92,6 +92,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     /** How often this job's answer has been judged and refused, and the answer now with the judge. */
     private var refusals = 0
     private var answerHeld: String? = null
+
+    /** The links this job clicked, by the address of the page they stood on: name and group. */
+    private val opened = mutableMapOf<String, MutableSet<Pair<String, String>>>()
     private val done = mutableListOf<Step>()
     private var counter = 0
 
@@ -153,7 +156,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); sentSomething = false; notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); refusals = 0; answerHeld = null; held = null; agreed.clear()
+        mayHaveBeenSent.clear(); sentSomething = false; notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); opened.clear(); refusals = 0; answerHeld = null; held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -291,6 +294,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         keep(noted)
         val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
+        if (action == "click" && name != null) opened.getOrPut(shown.text("url") ?: "") { mutableSetOf() } += name to (group ?: "")
         stepKey = key
         stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
         val proposal = message("proposal") {
@@ -572,7 +576,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             put("observation", shown.text("id") ?: "")
             put("task", words)
             put("rules", JUDGE_RULES)
-            put("prompt", writeJudge(words, done.map { it.line(false) }, read, shown, limit, text))
+            put("prompt", writeJudge(words, done.map { it.line(false) }, read, shown, limit, text, opened))
             put("judge", text)
             if (hasHelper) put("helper", true)
         })

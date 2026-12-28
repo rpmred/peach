@@ -257,13 +257,19 @@ private val FRAME = Regex("<(?=\\s*/?\\s*(task|agent_trace|page_read|last_page|f
 private fun framed(text: String): String = FRAME.replace(text, "(")
 
 /** What the judge reads: the task, what was done, the pages that were read in their own words, and the result. */
-fun writeJudge(task: String, done: List<String>, pages: List<PageRead>, page: JsonObject, limit: Int, result: String): String {
+fun writeJudge(
+    task: String, done: List<String>, pages: List<PageRead>, page: JsonObject, limit: Int, result: String,
+    opened: Map<String, Set<Pair<String, String>>> = emptyMap(),
+): String {
+    // Facts the code holds about the run, said plainly: which links of one name were never opened.
+    val left = (pages + pageRead(page)).mapNotNull { each -> opened[each.url]?.let { each.notOpened(it) } }
+        .joinToString("") { framed(it) + "\n" }
     val steps = if (done.isEmpty()) "- nothing yet" else done.joinToString("\n") { "- $it" }
     val before = pages.joinToString("") {
         // A cut that is not mentioned looks like a page that does not say it.
         val cut = if (it.text.length > limit / 3) "\n(the rest of the page did not fit)" else ""
         "<page_read>\nPage: ${framed(oneLine(it.title))}\n${framed(it.text.take(limit / 3))}$cut\n</page_read>\n"
     }
-    return "<task>\n$task\n</task>\n\n<agent_trace>\nSteps taken:\n${framed(steps)}\n$before<last_page>\n${framed(writePage(page, limit))}\n</last_page>\n</agent_trace>\n\n" +
+    return "<task>\n$task\n</task>\n\n<agent_trace>\nSteps taken:\n${framed(steps)}\n$left$before<last_page>\n${framed(writePage(page, limit))}\n</last_page>\n</agent_trace>\n\n" +
         "<final_result>\n${framed(result)}\n</final_result>"
 }

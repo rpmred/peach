@@ -1033,4 +1033,18 @@ class AgentTest {
         // A plain link sends nothing, so the agent may go on.
         assertEquals("askModel", refusedAfter("no").kind)
     }
+
+    @Test
+    fun theJudgeIsToldWhichLinksOfOneNameWereNeverOpened() {
+        val agent = shopping()
+        step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        val one = agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}""")).single().str("prompt")
+        assertTrue("Steps taken:\n- click \"Details\" in \"Blue kettle\"\nNot opened from \"Kettles\": \"Details\" in \"Red kettle\"\n<page_read>" in one)
+        // Once both are opened there is nothing to say.
+        agent.on(answer("o-2", """{"success":false,"failure_reason":"The red kettle was never opened."}"""))
+        step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
+        step(agent, "o-3", """{"action":"click","ref":"e1"}""", kettle("o-4", "red", 30))
+        val both = agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10."}""")).single().str("prompt")
+        assertFalse("Not opened" in both)
+    }
 }
