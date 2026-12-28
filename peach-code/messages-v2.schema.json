@@ -451,6 +451,7 @@
               "enum": [
                 "none",
                 "denied",
+                "missing",
                 "challenge",
                 "captcha",
                 "login",

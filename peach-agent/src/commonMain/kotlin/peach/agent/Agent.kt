@@ -62,6 +62,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var questionIsAbout = ""
     private var owedQuestion: String? = null
 
+    /** A step that waits for the person's yes, because the page offers it and they did not ask for it. */
+    private var held: JsonObject? = null
+    private val agreed = mutableSetOf<String>()
+
     private var askedAgain = false
     private var lastMove: String? = null
     private var circled = false
@@ -131,7 +135,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); done.clear(); tried.clear(); notes.clear()
+        mayHaveBeenSent.clear(); done.clear(); tried.clear(); notes.clear(); held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -254,10 +258,18 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
         stepKey = key
         stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
-        return send(message("proposal") {
+        val proposal = message("proposal") {
             put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
             for ((field, content) in needs) put(field, content)
-        })
+        }
+        // Something grave that the person's words do not ask for is theirs to decide, whatever the page says.
+        if (action in setOf("click", "select") && name != null && key !in agreed && outsideTheJob(name, words)) {
+            held = proposal
+            waiting = Waiting.Reply
+            questionIsAbout = "outside"
+            return listOf(ask("The page has ${quoted(name)}. You did not ask for that. Should I press it?"))
+        }
+        return send(proposal)
     }
 
     /** The fields a page action needs, taken from the model's answer, or null if they are wrong. */
@@ -395,6 +407,18 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             "start" -> {
                 val url = address(said, bare = true) ?: return finish("needs_person", "I need the address of a web page to start from.")
                 return open(url)
+            }
+            "outside" -> {
+                val waited = held
+                held = null
+                // Only a plain yes lets it through. Anything else is read by the model first.
+                if (answer == "yes" && waited != null && waited.text("observation") == page?.text("id")) {
+                    agreed += stepKey
+                    return send(waited)
+                }
+                step?.let { it.note = if (answer == "no") "not done: the person said no" else "not done: the person was asked"; done += it }
+                step = null
+                if (answer == "text") done += Step("ask", questionText, said, null)
             }
             "unknown" -> when (answer) {
                 "no" -> return finish("stopped", "Stopped at your word. The last step: ${done.lastOrNull()?.line() ?: "none"}")

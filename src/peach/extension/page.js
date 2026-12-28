@@ -104,10 +104,17 @@ export function collect(id) {
   const nodes = new Map(), names = new Map(), pressed = new Map();
   const elements = [], text = [], boxes = {}, search = [];
   const complete = {text: true, elements: true, frames: true};
+  // What is on the screen comes first, so that after a scroll the model is shown what the
+  // person would see, and a long page does not use up the list before it gets there.
+  const onScreen = box => box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+  const first = (list, box) => [...list.filter(each => onScreen(box(each))), ...list.filter(each => !onScreen(box(each)))];
+  const controls = [];
   for (const el of document.querySelectorAll(CONTROLS)) {
     if (el.closest("[aria-hidden=true],[inert]")) continue;
     const where = place(el);
-    if (!where) continue;
+    if (where) controls.push({el, where});
+  }
+  for (const {el, where} of first(controls, each => each.where.box)) {
     const box = where.box;
     if (elements.length === 200) {
       complete.elements = false;
@@ -161,7 +168,7 @@ export function collect(id) {
     while (block !== document.body && block.parentElement && flows(block)) block = block.parentElement;
     blocks.set(block, (blocks.get(block) ?? "") + " " + node.data);
   }
-  for (const [block, words] of blocks) {
+  for (const [block, words] of first([...blocks], each => each[0].getBoundingClientRect())) {
     const heading = /^H([1-6])$/.exec(block.tagName);
     const kind = heading ? "heading" : {P: "paragraph", LI: "listitem", TD: "cell", TH: "cell"}[block.tagName] ?? "text";
     // A long block becomes several items, so that none of it is silently cut.
