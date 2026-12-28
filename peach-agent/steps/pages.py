@@ -67,6 +67,15 @@ def clean(text):
     return re.sub(r"\s+", " ", text).strip()[:MAX_CHARS]
 
 
+def write_done(line):
+    """A finished step, written the way our own pages write it: click "Search"."""
+    parts = re.fullmatch(r"\[[^\]]*\]\s*(.*?)\s*-> (\w+)(?::\s*(.*))?", clean(line))
+    if not parts:
+        return clean(line)
+    name, action, value = parts.groups()
+    return f'{action.lower()} "{name}"' + (f": {value}" if value else "")
+
+
 def read_candidates(row):
     """Every visible node, by id. Only these have a position, so only these are shown."""
     found = {}
@@ -211,7 +220,8 @@ def convert(row):
     }  # fmt: skip
     done = row["action_reprs"][: int(row["target_action_index"])]
     step = {
-        "id": uid, "site": site, "task": row["confirmed_task"], "history": [clean(a) for a in done],
+        "id": uid, "site": site, "task": row["confirmed_task"],
+        "history": [write_done(a) for a in done],
         "observation": observation,
         "right": [
             {"action": operation["op"].lower(), "ref": refs[t], **value_of(operation)}

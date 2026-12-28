@@ -40,6 +40,8 @@ Answer with one JSON object and nothing else. The possible answers:
 {"action": "wait", "for": "settled"}
 {"action": "ask", "text": "a question only the person can answer"}
 {"action": "finish", "text": "the answer to the person's task"}
+Add "expect" to any action on the page, with a few words on what should happen next:
+{"action": "click", "ref": "e3", "expect": "the list of forms opens"}
 
 Rules:
 - Use only refs from the page below. To fill in a field, use type. It does not need a click first.

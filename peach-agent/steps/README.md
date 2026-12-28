@@ -10,6 +10,7 @@ No model has been run with it yet.
 | `answers.json` | Every right next step for each public page. A person's recorded click is often one of several right answers, so each page was read and the others were added. Claude wrote these. No person has checked them |
 | `pages.py` | Turns a public data set into pages in the spec's format |
 | `run.py` | Asks the model and scores it |
+| `format.examples.json` | The exact words a model is shown for each of our own pages, and how its answers are read. The agent has to match these, or a score here says nothing about it. `format.py` writes this file from `run.py` |
 
 ## Get the public pages
 

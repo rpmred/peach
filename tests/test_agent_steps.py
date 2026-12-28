@@ -96,3 +96,20 @@ def test_a_model_on_another_machine_is_refused(address):
     with pytest.raises(SystemExit):
         run.Server(address, "m", False)
     run.Server("http://127.0.0.1:8080/v1", "m", False)
+
+
+def test_the_format_examples_say_what_the_program_does():
+    examples = json.loads((STEPS / "format.examples.json").read_text())
+    steps = {step["id"]: step for step in OWN}
+    assert {prompt["step"] for prompt in examples["prompts"]} == set(steps)
+    for prompt in examples["prompts"]:
+        shown = run.write_prompt(steps[prompt["step"]], examples["limit"], False)
+        assert shown == (examples["rules"], prompt["page"])
+    assert run.write_prompt(OWN[0], 1, True)[0] == examples["rules_with_picture"]
+    for answer in examples["answers"]:
+        assert run.read_answer(answer["text"]) == answer["read"], answer["name"]
+
+
+def test_what_the_model_expects_does_not_change_its_score():
+    answer = '{"action": "click", "ref": "e0", "expect": "the card opens"}'
+    assert run.score(run.read_answer(answer), PAGE) == "right"
