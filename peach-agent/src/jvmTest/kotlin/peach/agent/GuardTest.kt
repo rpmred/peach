@@ -34,13 +34,13 @@ class GuardTest {
 
     private val submitGrant = obj(
         """{"type":"grant","id":"g-1","task":"k-1","origins":["https://shop.example"],
-        "allows":["read","navigate","interact","submit"],"account":true,"expires":"2026-12-29T10:00:00Z"}"""
+        "allows":["read","navigate","interact","submit"],"account":true,"expires":"2099-01-01T00:00:00Z"}"""
     )
 
     private val spendGrant = obj(
         """{"type":"grant","id":"g-2","task":"k-1","origins":["https://shop.example"],
         "allows":["read","navigate","interact","submit"],"account":true,
-        "spend":{"max":"50.00","currency":"USD"},"expires":"2026-12-29T10:00:00Z"}"""
+        "spend":{"max":"50.00","currency":"USD"},"expires":"2099-01-01T00:00:00Z"}"""
     )
 
     @Test

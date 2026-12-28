@@ -520,7 +520,10 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 model.script = subscribes
                 await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
                 await until(outcome("Peach needs you:"), "refused to send the form")
-                assert 'click "Subscribe": not allowed, because it sends a form' in await js(steps)
+                assert (
+                    'click "Subscribe": not allowed. It sends a form, and this job does not allow that.'
+                    in await js(steps)
+                )
                 assert not [line for line in site.seen if line.startswith("POST /subscribe")]
 
                 # Issue 2: typing, emptying a field, choosing from a list, hovering and a key, all in
@@ -588,9 +591,9 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 model.script = news
                 await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
                 await until(outcome("Peach needs you:"), "refused to send the form with Enter")
-                assert 'press "Email" Enter: not allowed, because it sends a form' in await js(
-                    steps
-                )
+                assert [
+                    s for s in await js(steps) if s.startswith('press "Email" Enter: not allowed.')
+                ]
                 assert not [line for line in site.seen if line.startswith("POST /subscribe")]
         finally:
             await process.close()

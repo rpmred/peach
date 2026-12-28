@@ -22,7 +22,7 @@ This document defines the lightweight GitHub-native project management system fo
 
 - **M1: Contract v2 & Trunk Consolidation** — Single `main`, unified schema v2.1 + `model-v2`, CI covering all modules, worktree hygiene.
 - **M2: Fast Controlled Agent Loop & Host Guard** — Host wiring for `batch`, `press`, `hover`, `select` (`options`), `invoke_tool`, parallel `get`, and standalone `HostGuard`.
-- **M3: Unified Chromium Browser Core** — Shared Chromium/Brave ("reverse Electron") base across desktop, Android, and iOS (with entitlement) behind thin platform chrome & adapters.
+- **M3: Browser Base** — Compare DuckDuckGo, plain Chromium and Brave on evidence (ADR-0001 is open), then build on the one that is chosen, behind the adapters.
 - **M4: Real-Site Safety, Handoff & Biometric Grants** — Live handoff, §8b passive follow overlay, cross-origin iframes, hardware biometric presence, and passkeys.
 
 ## 4. Multi-Agent Workflow Rules

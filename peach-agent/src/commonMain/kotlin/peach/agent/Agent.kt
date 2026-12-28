@@ -37,6 +37,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var hostPictures = true
     private var canHandOver = true
     private var canGet = false
+
+    /** Whether the host can confirm a step with a fingerprint or the device lock. */
+    private var canConfirm = false
     private var parallelGet = 1
     private var emitStatus = false
     private var canFollow = false
@@ -47,6 +50,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
 
     private var task: String? = null
     private var words = ""
+    /** Everything the person wrote in this job: the task, and each reply in their own words. */
+    private var written = ""
     private var surface: String? = null
     private var stepsLeft = 0
     private var lastLook = false
@@ -63,6 +68,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var step: Step? = null
     private var stepKey = ""
     private var stepSubmits = "no"
+
+    /** The steps inside the batch that is under way: how each is known, whether it sends, and how it is told. */
+    private var stepParts: List<Part> = emptyList()
+    private class Part(val key: String, val submits: String, val line: String)
     private val pendingGets = mutableMapOf<String, String>()
     private var personWasAsked = false
     private var wrongTurns = 0
@@ -111,6 +120,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             canHandOver = event.text("handoff") == "live"
             hasHelper = event.flag("helper")
             canGet = event.flag("get")
+            canConfirm = (event.text("presence") ?: "none") != "none"
             parallelGet = ((event["parallel_get"] as? JsonPrimitive)?.intOrNull ?: 1).coerceIn(1, 16)
             emitStatus = event.flag("status")
             canFollow = event.flag("follow")
@@ -155,6 +165,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         })
         task = id
         words = event.text("text") ?: ""
+        written = words
         surface = event.text("surface")
         stepsLeft = steps
         lastLook = false; maySend = maySendByTask[id] ?: false; maySpend = maySpendByTask[id] ?: false; wrongTurns = 0; personHolds = false
@@ -185,20 +196,20 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private fun gotResult(event: JsonObject): List<JsonObject> {
         if (waiting != Waiting.Get) return emptyList()
         val id = event.text("id") ?: return emptyList()
-        val requestedUrl = pendingGets.remove(id) ?: return emptyList()
-        val url = event.text("url") ?: requestedUrl
+        val asked = pendingGets.remove(id) ?: return emptyList()
+        val url = event.text("url") ?: ""
         val outcome = event.text("outcome") ?: "unknown"
         val title = event.text("title") ?: site(url)
         val body = event.text("text")?.takeIf { it.isNotBlank() }
-            ?: (event["observation"] as? JsonObject)?.let { obs ->
-                objects(obs["text"]).mapNotNull { it.text("text") }.joinToString("\n") { oneLine(it) }
-            }
-            ?: "outcome: $outcome"
-        read.removeAll { it.url == url }
-        read += PageRead(url, oneLine(title, 120), body.take(8000))
-        if (read.size > 8) read.removeAt(0)
-        done += Step("get", url, null, null).apply {
-            if (outcome != "usable") note = "outcome: $outcome"
+        // Only a page that came back with words was read. Anything else is said as it is, so the model
+        // cannot take a refusal for an answer.
+        if (outcome == "usable" && body != null) {
+            read.removeAll { it.url == url }
+            read += PageRead(url, oneLine(title, 120), body.take(8000))
+            if (read.size > 8) read.removeAt(0)
+        }
+        done += Step("get", asked, null, null).apply {
+            if (outcome != "usable") note = "not read: $outcome" else if (body == null) note = "not read: the page had no text"
         }
         return if (pendingGets.isEmpty()) askModel() else emptyList()
     }
@@ -208,19 +219,37 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val action = event.text("action") ?: return emptyList()
         val name = event.text("name")?.takeIf { it.isNotEmpty() }
         val group = event.text("group")?.takeIf { it.isNotEmpty() }
-        if (event.flag("submitted") || action == "submit") sentSomething = true
+        val submitted = event.flag("submitted") || action == "submit"
+        if (submitted) {
+            sentSomething = true
+            // What the person sent counts as sent: the agent does not press the same control again.
+            if (name != null) mayHaveBeenSent += "${site(page?.text("url") ?: "")}|click|${event.text("role") ?: ""}|${oneLine(name, 120)}|"
+        }
         done += Step("person $action", name, null, null, group)
         lastMove = null
         circled = false
         tried.clear()
-        // Section 8b: after the person clicks/selects/navigates while unsure, carry on if follow is enabled.
-        // Never carry on automatically after typing or submitting (those stay a handoff).
-        if (canFollow && action !in setOf("type", "submit") && !event.flag("submitted") &&
-            (waiting == Waiting.Person || waiting == Waiting.Model)) {
-            personHolds = false
-            return withStatus("working", "Continuing after your step.") + observe()
+        // Section 8b: only when the agent stopped because it was unsure does a press by the person set it
+        // going again. Not after typing or sending, and never while the person holds the page, as in a
+        // sign-in: then only the host says that the page is the agent's again.
+        val follows = canFollow && waiting == Waiting.Person && questionIsAbout == "unsure"
+        if (!follows || personHolds || submitted || action == "type") return emptyList()
+        return withStatus("working", "Continuing after your step.") + observe()
+    }
+
+    /**
+     * The agent is unsure. Where the host can show that and report what the person does, it waits and
+     * asks nothing (section 8b). Any other host gets a question, or the job would stop without a word.
+     */
+    private fun unsure(reason: String, question: String): List<JsonObject> {
+        if (emitStatus && canFollow) {
+            waiting = Waiting.Person
+            questionIsAbout = "unsure"
+            return withStatus("unsure", reason)
         }
-        return emptyList()
+        waiting = Waiting.Reply
+        questionIsAbout = "model"
+        return withStatus("unsure", reason) + listOf(ask(question))
     }
 
     private fun open(url: String): List<JsonObject> {
@@ -295,24 +324,37 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (action == "get") {
             if (!canGet) return invalid("This browser cannot run get.")
             if (maySend) return invalid("get is only for public signed-out pages.")
-            val urls = buildList {
-                answer.text("url")?.takeIf(::isWeb)?.let(::add)
-                (answer["urls"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-                    .filter(::isWeb)
-                    .forEach(::add)
-            }.distinct().take(parallelGet.coerceAtMost(stepsLeft.coerceAtLeast(1)))
-            if (urls.isEmpty()) return invalid("get requires at least one http or https URL.")
+            fun list(field: String) = (answer[field] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            // Links go by ref, and the host looks up where they lead. The model never sees an address, so one
+            // that it writes itself is made up, or carries text from a page to a stranger. Only an address
+            // that the person wrote, in the task or in a reply, may be used as it is.
+            val links = (listOfNotNull(answer.text("ref")) + list("refs")).distinct().map { ref ->
+                val link = objects(shown["elements"]).firstOrNull { it.text("ref") == ref }
+                val name = link?.text("name") ?: ""
+                if (link == null || link.text("role") != "link") return invalid("$ref is not a link on this page.")
+                if (needsThePerson(name, maySpend)) return invalid("get may not open ${quoted(name)}.")
+                name to ref
+            }
+            val given = (listOfNotNull(answer.text("url")) + list("urls")).filter(::isWeb).distinct()
+            given.firstOrNull { it.trimEnd('/') !in written }?.let {
+                return invalid("get takes the refs of links on this page, or an address that the person wrote.")
+            }
+            val wanted = (links + given.map { it to null }).take(parallelGet.coerceAtMost(stepsLeft.coerceAtLeast(1)))
+            if (wanted.isEmpty()) return invalid("get needs the refs of links on this page.")
             keep(noted)
             waiting = Waiting.Get
             pendingGets.clear()
-            val msgs = urls.map { url ->
+            val msgs = wanted.map { (what, ref) ->
                 val gid = next("get")
-                pendingGets[gid] = url
+                pendingGets[gid] = what
                 used()
-                message("get") { put("id", gid); put("task", task ?: ""); put("url", url) }
+                message("get") {
+                    put("id", gid); put("task", task ?: "")
+                    if (ref == null) put("url", what) else { put("observation", shown.text("id") ?: ""); put("ref", ref) }
+                }
             }
-            return withStatus("working", "Reading ${urls.size} page(s) in parallel.") + msgs
+            return withStatus("working", "Reading ${wanted.size} page(s).") + msgs
         }
         if (action !in actions) return invalid("This browser cannot do \"$action\".")
 
@@ -360,10 +402,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if ((move == lastMove && !stillLoading) || often) {
             // Told once already, just now or before some other steps.
             if (circled || times > 2) {
-                waiting = Waiting.Reply
-                questionIsAbout = "model"
-                return withStatus("unsure", "Repeating the same step without progress.") +
-                    listOf(ask("I keep taking the same step and it gets me no further. What should I do?"))
+                return unsure("Repeating the same step without progress.", "I keep taking the same step and it gets me no further. What should I do?")
             }
             circled = true
             if (often) tried[move] = times + 1
@@ -379,20 +418,15 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
         stepKey = key
-        // Enter or Space on a button presses it, and Enter in a field sends its form.
-        val pressesIt = action == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
-        stepSubmits = when {
-            action == "click" || pressesIt -> target?.text("submits") ?: "unsure"
-            // The agent cannot see whether the field is in a form. The host can, and it decides.
-            action == "press" && sendsForm(value ?: "") -> "unsure"
-            else -> "no"
-        }
+        stepSubmits = maySubmit(action, needs.text("key"), target)
+        stepParts = emptyList()
         val proposal = message("proposal") {
             put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
             for ((field, content) in needs) put(field, content)
         }
         // Something that is hard to take back is the person's to decide, whatever the page says.
-        if ((action in setOf("click", "select") || pressesIt) && name != null && key !in agreed && needsThePerson(name, maySpend)) {
+        if (presses(action, needs.text("key")) && name != null && key !in agreed && needsThePerson(name, maySpend)) {
+            if (!canConfirm) return cannotConfirm(listOf(name))
             held = proposal
             waiting = Waiting.Reply
             questionIsAbout = "outside"
@@ -401,13 +435,24 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         return send(proposal)
     }
 
+    /**
+     * A step that is hard to take back, in a browser with no way to confirm it. Its guard refuses the step
+     * whatever the person answers, so the agent does not ask a question whose yes changes nothing.
+     */
+    private fun cannotConfirm(names: List<String>): List<JsonObject> = finish(
+        "needs_person",
+        "The next step would be ${names.joinToString(" and ") { quoted(it) }}, and that may be hard to take back. " +
+            "I cannot do it in this browser. If you want it, press it yourself.",
+    )
+
     private fun handleBatch(answer: JsonObject, shown: JsonObject, noted: String?): List<JsonObject> {
         val rawSteps = objects(answer["steps"])
         if (rawSteps.isEmpty() || rawSteps.size > 20) return invalid("A batch needs between 1 and 20 steps.")
         val pageSite = site(shown.text("url") ?: "")
         val cleaned = mutableListOf<JsonObject>()
         var combinedSubmits = "no"
-        var graveTarget: String? = null
+        val graveTargets = mutableListOf<String>()
+        val parts = mutableListOf<Part>()
         val summaryParts = mutableListOf<String>()
 
         for ((idx, raw) in rawSteps.withIndex()) {
@@ -432,17 +477,14 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             if (subKey in notAllowed) {
                 return invalid("Batch step ${idx + 1} is not part of this job.")
             }
-            if (subAction == "click" || (subAction == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: "")))) {
-                val sub = target?.text("submits") ?: "unsure"
-                if (sub == "yes") combinedSubmits = "yes"
-                else if (sub == "unsure" && combinedSubmits == "no") combinedSubmits = "unsure"
-            }
-            val pressesIt = subAction == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
-            if (subAction == "press" && sendsForm(value ?: "") && !pressesIt && combinedSubmits == "no") combinedSubmits = "unsure"
-            if ((subAction in setOf("click", "select") || pressesIt) && name.isNotEmpty() && subKey !in agreed && needsThePerson(name, maySpend)) {
-                graveTarget = name
+            val sub = maySubmit(subAction, subFields.text("key"), target)
+            if (sub == "yes") combinedSubmits = "yes"
+            else if (sub == "unsure" && combinedSubmits == "no") combinedSubmits = "unsure"
+            if (presses(subAction, subFields.text("key")) && name.isNotEmpty() && subKey !in agreed && needsThePerson(name, maySpend)) {
+                graveTargets += name
             }
             summaryParts += writeStep(subAction, name.ifEmpty { null }, value)
+            parts += Part(subKey, sub, summaryParts.last())
             cleaned += buildJsonObject {
                 put("action", subAction)
                 for ((k, v) in subFields) put(k, v)
@@ -453,10 +495,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val move = fingerprint(shown) + batchKey
         if (move == lastMove) {
             if (circled) {
-                waiting = Waiting.Reply
-                questionIsAbout = "model"
-                return withStatus("unsure", "Repeating the same batch without progress.") +
-                    listOf(ask("I keep taking the same batch and it gets me no further. What should I do?"))
+                return unsure("Repeating the same batch without progress.", "I keep taking the same batch and it gets me no further. What should I do?")
             }
             circled = true
             return askModel("You tried that same batch and the page did not change. Try something else.")
@@ -467,18 +506,22 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         step = Step("batch", "${cleaned.size} steps", summaryParts.joinToString("; "), answer.text("expect"))
         stepKey = batchKey
         stepSubmits = combinedSubmits
+        stepParts = parts
         val proposal = message("proposal") {
             put("id", next("p"))
             put("observation", shown.text("id") ?: "")
             put("action", "batch")
             putJsonArray("steps") { cleaned.forEach { add(it) } }
         }
-        if (graveTarget != null && batchKey !in agreed) {
+        if (graveTargets.isNotEmpty() && batchKey !in agreed) {
             held = proposal
             waiting = Waiting.Reply
             questionIsAbout = "outside"
-            return withStatus("waiting_person", "Confirming grave step inside batch.") +
-                listOf(ask("This batch includes ${quoted(graveTarget)}, and that may be hard to take back. Should I run it?"))
+            if (!canConfirm) return cannotConfirm(graveTargets.distinct())
+            // Every such step is named, because one yes lets them all through.
+            val named = graveTargets.distinct().joinToString(" and ") { quoted(it) }
+            return withStatus("waiting_person", "Confirming a step that is hard to take back.") +
+                listOf(ask("The next steps include $named, and that may be hard to take back. Should I take them?"))
         }
         return send(proposal)
     }
@@ -495,10 +538,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val move = fingerprint(shown) + key
         if (move == lastMove) {
             if (circled) {
-                waiting = Waiting.Reply
-                questionIsAbout = "model"
-                return withStatus("unsure", "Repeating the same tool call without progress.") +
-                    listOf(ask("I keep calling \"$toolName\" and it gets me no further. What should I do?"))
+                return unsure("Repeating the same tool call without progress.", "I keep calling \"$toolName\" and it gets me no further. What should I do?")
             }
             circled = true
             return askModel("You tried that tool call and the page did not change. Try something else.")
@@ -508,7 +548,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         keep(noted)
         step = Step("invoke_tool", toolName, args?.toString(), answer.text("expect"))
         stepKey = key
-        stepSubmits = tool.text("submits") ?: "unsure"
+        // What a site says about its own tool is not proof that the tool sends nothing.
+        stepSubmits = toolSubmits(tool)
+        stepParts = emptyList()
         val proposal = message("proposal") {
             put("id", next("p"))
             put("observation", shown.text("id") ?: "")
@@ -623,11 +665,12 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val result = event.text("result")
         val stepReceipts = objects(event["steps"])
         val anyStepUnknown = stepReceipts.any { it.text("result") == "outcome_unknown" }
+        val halfway = partsDone(result, stepReceipts)
         val nothingSeen = result == "applied" && event.text("effect") == "none"
         val sends = stepSubmits == "yes" || (stepSubmits == "unsure" && maySend)
         // Data may have gone out with nothing to see. Section 7 counts that as not knowing.
-        val unknown = result == "outcome_unknown" || anyStepUnknown || (nothingSeen && sends)
-        if (unknown || (result == "applied" && sends)) sentSomething = true
+        val unknown = result == "outcome_unknown" || anyStepUnknown || halfway.unclear || (nothingSeen && sends)
+        if (unknown || halfway.sent || (result == "applied" && sends)) sentSomething = true
         event.text("new_surface")?.takeIf { it.isNotEmpty() }?.let { surface = it }
         event.text("output")?.takeIf { it.isNotBlank() }?.let { output ->
             val label = sent.target ?: sent.action
@@ -645,6 +688,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         }
         sent.note = when {
             unknown -> "may or may not have been sent"
+            // Said as it is, or the model takes the first steps a second time.
+            result != "applied" && halfway.lines.isNotEmpty() ->
+                "stopped partway, only this was done: " + halfway.lines.joinToString("; ")
             result == "applied" && event["matches"] == JsonPrimitive(false) -> "the field does not hold it"
             nothingSeen -> "nothing on the page changed"
             result == "applied" -> null
@@ -674,10 +720,34 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         return look()
     }
 
+    /** What is known about the steps inside a batch once its receipt is in. */
+    private class Halfway(val lines: List<String>, val sent: Boolean, val unclear: Boolean)
+
+    private fun partsDone(result: String?, receipts: List<JsonObject>): Halfway {
+        val lines = mutableListOf<String>()
+        var sent = false
+        var unclear = false
+        // No word on the single steps after an unclear batch: any of them may have gone through.
+        if (receipts.isEmpty() && result == "outcome_unknown") mayHaveBeenSent += stepParts.map { it.key }
+        for (receipt in receipts) {
+            val part = stepParts.getOrNull((receipt["index"] as? JsonPrimitive)?.intOrNull ?: -1) ?: continue
+            val sends = part.submits == "yes" || (part.submits == "unsure" && maySend)
+            val applied = receipt.text("result") == "applied"
+            if (applied) lines += part.line
+            if (applied && sends) sent = true
+            if (receipt.text("result") == "outcome_unknown" || (applied && sends && receipt.text("effect") == "none")) {
+                unclear = true
+                mayHaveBeenSent += part.key
+            }
+        }
+        return Halfway(lines, sent, unclear)
+    }
+
     private fun replied(event: JsonObject): List<JsonObject> {
         if (event.text("to") != question) return emptyList()
         val answer = event.text("answer")
         val said = if (answer == "text") event.text("text") ?: "" else answer ?: ""
+        if (answer == "text") written += "\n" + said
         if (questionIsAbout == "wall") {
             // A yes changes nothing by itself: only the host giving the page back does. Until then a no still counts.
             if (answer == "no") return finish("needs_person", "The page needs something only you can do, and you chose not to.")

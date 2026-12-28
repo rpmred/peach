@@ -21,6 +21,7 @@ export class Session {
   }
 
   start(text) {
+    this.written = text;
     this.timer = setTimeout(() => this.feed({type: "stop", task: this.id, reason: "limit"}), this.minutes * 60000);
     this.feed({
       type: "hello", spec: 2, host: "peach-desktop, " + this.Page.label,
@@ -35,6 +36,7 @@ export class Session {
   }
 
   reply(to, answer, text) {
+    if (answer === "text") this.written += "\n" + text;
     this.feed(answer === "text" ? {type: "reply", to, answer, text} : {type: "reply", to, answer});
   }
 
@@ -86,6 +88,13 @@ export class Session {
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     // The agent's pages start signed out. A browser that cannot give it such a page opens none.
     if (this.page_ || !(await this.Page.canOpen())) return decide("unavailable");
+    // The router and other devices at home open only if the person wrote their address.
+    const {host} = new URL(message.url);
+    const allowed = JSON.parse(this.guard.address(message.url, this.written.includes(host)));
+    if (allowed.decision !== "ready") {
+      this.show("note", {text: `${message.url} was not opened. ${allowed.reason}`});
+      return decide(allowed.decision);
+    }
     decide("ready");
     // The person closing the page, or taking it away from the host, stops the task.
     const page = this.page_ = new this.Page(() => this.stop());
@@ -142,12 +151,12 @@ export class Session {
     if (!surface || !page || message.observation !== page.id) return {decision: "stale"};
     const control = page.elements.find(element => element.ref === message.ref);
     const checked = JSON.parse(this.guard.evaluate(
-      JSON.stringify(message), page.observationJson, ACTIONS, null, [...page.search], true
+      JSON.stringify(message), page.observationJson, ACTIONS, null, [...page.search]
     ));
     if (checked.decision !== "ready") {
-      // Without presence UI in step 2 extension, treat needs_presence/needs_approval as denied.
+      // This host cannot confirm a step yet and says so in `hello`, so what needs that is refused.
       const mapped = checked.decision === "needs_presence" || checked.decision === "needs_approval" ? "denied" : checked.decision;
-      return {decision: mapped, control};
+      return {decision: mapped, control, reason: checked.reason};
     }
     if (message.action === "back") {
       const back = await surface.page.earlier();
@@ -165,8 +174,7 @@ export class Session {
     const say = extra => this.show("step", {text: message.action + name + extra});
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     if (answer.decision !== "ready") {
-      say(answer.decision !== "denied" ? ": not possible on this page"
-        : answer.control?.secret ? ": not allowed, because only you fill that in" : ": not allowed, because it sends a form");
+      say(answer.decision === "denied" ? `: not allowed. ${answer.reason}` : ": not possible on this page");
       return decide(answer.decision);
     }
     let spot;

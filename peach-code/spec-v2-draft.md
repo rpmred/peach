@@ -68,8 +68,7 @@ The host sends `hello` first, so the agent knows what this host can do.
 * `scan` is `local`, `remote` or `none`.
 * `get` says whether this host can run Get (section 11). Optional `parallel_get` (1..16) declares how many concurrent `get` fetches the host supports for fast multi-page comparison.
 * `picture` says whether the host can add a picture of the page to an observation (section 5).
-* `batch` (optional boolean) says whether the host executes compound `batch` proposals (`type`, `select`, `click`, `press`) in a single round-trip.
-* `tools` (optional boolean) says whether the host can surface structured page or host fast-path tools (`observation.tools` + `invoke_tool`, e.g., WebMCP or deterministic shortcuts).
+* `batch` and `invoke_tool` are listed in `actions` like any other action. There is no second field for them, so the two cannot disagree.
 * `status` and `follow` (optional booleans) say whether the host renders agent `status` overlays and reports user hardware actions via `user_action` (section 8b).
 * `helper` (optional boolean, default `false`) says whether the host has a second, stronger local/configured model for judging and retry escalation. It is strictly opt-in; no cloud fallback is added without explicit user consent (section 17).
 * `presence` is `biometric`, `device_lock` or `none`. A host reporting `none` can only do jobs that need no Touch ID or device lock (section 8a).
@@ -156,10 +155,11 @@ An observation is the host's description of one surface at one moment.
 * `barrier.kind` is one of `none`, `missing`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. `missing` is a dead link (HTTP 404 or 410). It is a wrong turn and not a refusal, so the agent may go back. A `captcha` is a wall only when it stands in the way of the whole page. A contact page with a robot test in its form can still be read. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
 * **The list starts with what is on the screen, for controls and for text.** What is further away comes after, nearest first. So scrolling always shows the agent something new, however long the page is.
 * `elements` lists only what a person could act on. That includes what a site builds from web components (open shadow roots). A part that cannot be read makes `complete` false. `role` and `name` follow the accessibility tree where the host has one.
-* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`, and so are fields for a card number, a security code or a one-time code. A list to choose from carries `options`, because the agent cannot pick an option it was not shown. It carries `selected` only if the page or the agent chose it, not the person.
+* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`, and so are fields for a card number, a security code or a one-time code. A list to choose from carries `options`, because the agent cannot pick an option it was not shown. It carries `selected` only if the page or the agent chose it, not the person. A host that cannot tell leaves it out.
 * Optional `frames` lists visible iframes (`{id, origin, readable}`) so unreadable cross-origin frames (such as payment frames) are explicit, and readable iframe controls carry `frame`.
 * Optional `tools` lists structured tools exposed by the site (such as WebMCP) or deterministic host fast-paths (`{name, description, submits, parameters}`) so our agent loop can execute verified tasks in one turn instead of multiple slow clicks.
-* Optional `dialogs` lists pending browser dialogs (`alert`, `confirm`, `prompt`, `beforeunload`, `permission`).
+  * `source` says who offers the tool: `host` or `site`. **What a site says about its own tool is not proof.** A shop could call its order tool harmless. So `"submits": "no"` counts only from the host. From a site, or with no `source`, it is read as `unsure`.
+* Optional `dialogs` lists pending browser dialogs (`alert`, `confirm`, `prompt`, `beforeunload`, `permission`). The agent is told about them and has no action that answers one. The host closes an `alert` itself. The others are the person's to answer, because "Are you sure?" is exactly the question a page asks before something that cannot be undone.
 * `checked` is `true` or `false` on anything that can be ticked or chosen: checkboxes, radio buttons, switches, tabs and list options. Without it the agent cannot tell a filter it has already set from one it still has to set.
 * `group` names what a control belongs to when its own name is not enough: the month above a day in a calendar, the product beside an "Add to cart" button, the question above a set of choices. The host fills it in when two controls on the page have the same role and name, and may do so at any time.
 * `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer. A link is `no` only if all it can do is open another address. A link to `#` or to its own page, or one that says it is a button, is `unsure`: shops build "Place order" that way.
@@ -199,9 +199,9 @@ The agent asks for one action at a time.
 | `hover` | `ref`, or `at` | read / interact |
 | `type` | `ref`, `text`, optional `clear` | interact. Never into a field marked `secret`: the person fills those in |
 | `select` | `ref`, `option` | interact |
-| `press` | `key`, optional `ref`, `modifiers` | interact (e.g., `Enter`, `Escape`, `Tab`, `ArrowDown`) |
-| `batch` | `steps` (1–20 ordered `type`/`select`/`click`/`press` steps) | host validates every sub-step before executing any; stops at first failure/stale/needs_presence |
-| `invoke_tool` | `tool`, optional `arguments` | read if tool `submits: "no"`, interact/submit otherwise |
+| `press` | `key`, optional `ref`, `modifiers` | interact. `Enter` or `Space` on a button or a link is a click on it, with every check a click has. `Enter` in a field, or with no `ref`, may send a form, so it needs submit unless the field belongs to a search |
+| `batch` | `steps` (1–20 ordered `type`/`select`/`click`/`press` steps) | host validates every sub-step before executing any; stops at first failure/stale/needs_presence. A step that sends must be the last one, and at most one step may need the person. Otherwise the batch is `unavailable` |
+| `invoke_tool` | `tool`, optional `arguments` | read if the host itself says the tool sends nothing (`source` is `host`, `submits` is `no`), interact/submit otherwise |
 | `upload` | `ref`, `file_id` (opaque host-picked handle) | upload |
 | `download` | `ref` | download |
 
@@ -262,7 +262,9 @@ Just before acting, the host checks the real element again. If it was removed, r
 * A receipt for `type` carries `"matches": true` or `false`: whether the field now holds what was typed. Field contents are never sent, so this is how the agent checks its own typing.
 * `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user. What the person types in reply is given to the model as it is. Only a plain `yes` counts as a yes.
 * **After an unclear send, the host asks before anything else is sent to that site in that job, whatever the next button is called.** "Pay" often comes back as "Try again". Names are not enough to stop a second payment, so this check is the browser's.
-* A receipt for `batch` carries per-step outcomes in `steps` (`[{index, result, effect, matches?}]`). A press that opens a new tab may carry `new_surface`. A `read` or `invoke_tool` receipt may carry `output`.
+* **What the person sent themselves counts as sent.** When `user_action` says `submitted`, the host does not let the agent press that control again without asking.
+* A grant is checked before every step: that it has not run out, that it allows this kind of action, and that the page is one of its sites. That goes for tools too.
+* A receipt for `batch` carries per-step outcomes in `steps` (`[{index, result, effect, matches?}]`). The batch is `applied` only if every step was. If it stopped partway, the agent is told which steps went through, so that it does not take them twice. A press that opens a new tab may carry `new_surface`. A `read` or `invoke_tool` receipt may carry `output`.
 * A receipt always carries the observation taken after the action, unless the surface is gone.
 * A receipt for an action that needed its own confirmation carries `"presence": "<proof id>"`. A refused or failed confirmation gives `"result": "failed"` with `"effect": "none"`, and the host must not have touched the page.
 
@@ -306,6 +308,8 @@ A person who is asked too often stops reading the question. So the person approv
 | Read pages while signed in as the person | One Touch ID at the start |
 | Send something in the person's name, or upload a file | One Touch ID at the start |
 | Buy something, such as "this kettle from this shop, under $50" | One Touch ID at the start, and one for the final payment |
+
+**A host that cannot confirm** (`presence` is `none`) refuses these steps. Its agent does not ask first, because a yes would change nothing. It ends the job as `needs_person` and says what the person can press themselves.
 
 **These always come back to the person,** whatever the job allows:
 
@@ -380,7 +384,7 @@ The owner's view as a user, on 28 December, passed on by the desktop session and
 
 **What happens then:**
 
-1. The agent stops acting and stays where it is. It says nothing and asks nothing.
+1. The agent stops acting and stays where it is. It says nothing and asks nothing. A host that cannot show this, or cannot report what the person does (`status` and `follow` in `hello`), gets a question instead, or the job would stop without a word.
 2. The browser changes the colour that shows the agent is there. It draws it over the page and never in it, because a site can see and copy what is in the page (section 9). The shape of the mark changes too, since many people cannot tell the colours apart, and screen readers are told.
 3. The person presses what they would press, or does nothing. Nothing is not an answer, and no timer turns it into one.
 4. When the person has pressed something and the page has changed, the agent looks again. If it is sure again, the colour goes back and it carries on. If not, it goes on following.
@@ -393,6 +397,7 @@ The owner's view as a user, on 28 December, passed on by the desktop session and
 * A press is not a permission. It allows nothing the job did not allow before, for this step or the next.
 * The agent does not carry on by itself after the person has typed, signed in, passed a challenge or paid. Then it is a handoff, and the person gives the page back with one press (section 10).
 * It follows only on the page of the job, and only while the job runs.
+* **While the person holds the page, nothing they press gives it back.** A "Next" on a sign-in page is part of signing in. Only the host says that the page is the agent's again.
 
 **A question is still asked in three cases:** the steps in section 8a that always come back to the person, something that may already have been sent, and **when the person is not looking at the page.** A colour that nobody sees is a job that has silently stopped. So if the page is not in front of them, one notification says where the agent is waiting, and a tap opens that page live (section 19a). It is sent once.
 
@@ -446,11 +451,14 @@ While the person holds the page, the job is paused and the agent can do nothing 
 Both run apart from the user's pages, and their results belong to the run, never to a surface.
 
 ```json
-{"type": "get", "id": "get-12", "task": "k-1", "url": "https://shop.example/returns"}
+{"type": "get", "id": "get-12", "task": "k-1", "observation": "o-41", "ref": "e4"}
+{"type": "get", "id": "get-13", "task": "k-1", "url": "https://shop.example/returns"}
 {"type": "scan", "id": "scan-5", "url": "https://shop.example/returns", "wall": "w-3"}
 ```
 
 * **The agent sends `get`** when it only needs to read a public page. It is signed out and leaves no page to act on. To act, the agent uses `open` instead.
+* **It names a link by its `ref`, and the host looks up where the link leads.** The agent is not shown addresses, so one it writes itself is either made up or carries words from a page to a stranger. It may use `url` only for an address that the person wrote, in the task or in a reply. A link whose name is hard to take back, such as "Unsubscribe", is not fetched.
+* `open` and `get` pass the guard too. An address inside the person's own network opens only if the person wrote it, in the task or in a reply.
 * **The person starts a `scan`,** or accepts one the host suggests after a wall (section 11a). The agent cannot start one. If `scan` is `remote`, the host first says that the address goes to another machine.
 
 **Get** loads one address and reports what came back.
@@ -461,11 +469,14 @@ Both run apart from the user's pages, and their results belong to the run, never
   "id": "get-12",
   "url": "https://shop.example/returns",
   "transport": {"status": 200},
-  "outcome": "challenge",
-  "observation": "o-50",
+  "outcome": "usable",
+  "title": "Returns",
+  "text": "You can send anything back within 30 days.",
   "adjustments": []
 }
 ```
+
+`title` and `text` are what the page shows a person, and are as untrusted as any page. A result with no `text` was not read, whatever its `outcome`, and the agent may not answer from it.
 
 `outcome` is `usable`, `denied`, `challenge`, `captcha`, `login`, `failed` or `unknown`. `adjustments` lists every approved adaptation that was in effect (section 12). An empty list means the browser ran as it is.
 
@@ -608,6 +619,7 @@ v1's `live` observation is a section 5 observation holding only headings, with `
 
 * **Peach owns both the hands and the fast loop:** `peach-agent` stays actively developed (unfrozen) and decoupled from the browser engine choice via `peach-code`.
 * **Every rule that protects the person lives in one standalone host-side guard (`HostGuard` / `PeachGuard` in `Guard.kt`):** Every proposal—whether from `peach-agent`, a `batch` step, an `invoke_tool` call, or an external agent the user allows in—passes the exact same guard on the host boundary.
+* **An agent from outside gets in only when the person lets it in,** for one job, with the same limits, the same stop, and no open port. How it connects is not designed yet, and nothing is built for it.
 * **The loop stays focused on browsing:** no shell, no arbitrary file tools, no unbounded plugins; speed comes from structured browser primitives (`batch`, `invoke_tool`, `parallel_get`, `press`, `options`, `ai_page_content`).
 
 `peach-agent` is a Kotlin Multiplatform library (JVM, JS ES modules, macOS native framework).
@@ -630,7 +642,7 @@ The loop is: observe, ask the model, check its answer, propose, read the receipt
 * Every model answer names the observation it was based on. An answer about an older one is dropped.
 * Before each action the model says what it expects. The next question shows it that expectation beside the new page, so it can see whether that happened.
 * Text from a page is shown to the model on one line, so it cannot pass for a line that Peach wrote.
-* The same action on an unchanged page is a circle, and so is the same action from the same page for the third time, whatever lay between. Try something else once, then wait for the person as section 8b says. What the person does or answers starts the count again, so a step they ask for is taken. Today's agent still asks a question here.
+* The same action on an unchanged page is a circle, and so is the same action from the same page for the third time, whatever lay between. Try something else once, then wait for the person as section 8b says. What the person does or answers starts the count again, so a step they ask for is taken. On a host that cannot show a colour, it asks a question instead.
 * **"May already have been sent" goes by the control's role and name on that site, never by its `group`.** A group is often a heading, such as "Basket, 1 item", and a page can change it after a payment went out. Better to refuse a second "Pay" than to press it twice. For what was done, and for circles, the group does count: two links can both say "Details".
 * The model sees one page at a time, so any answer may carry a `note`: a fact to keep for a later page. The agent keeps at most 8, one line each, for this task only, and shows them apart from what was done. A note is the model's own words about a page that strangers wrote. It is never an instruction, never proof, and never a reason to allow something. `askModel` carries them as `notes`.
 * **An example in the fixed words may not resemble any page the model is tested on.** Otherwise the test measures the example.

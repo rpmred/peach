@@ -53,13 +53,13 @@ fun rules(picture: Boolean, actions: Set<String>, hasTools: Boolean = false, can
     if ("press" in actions) extras += """{"action": "press", "key": "Enter"}"""
     if ("hover" in actions) extras += """{"action": "hover", "ref": "e3"}"""
     if ("batch" in actions) {
-        extras += """{"action": "batch", "steps": [{"action": "type", "ref": "e1", "text": "..."}, {"action": "select", "ref": "e2", "option": "..."}]} (fill/select several controls in one fast turn)"""
+        extras += """{"action": "batch", "steps": [{"action": "type", "ref": "e1", "text": "..."}, {"action": "select", "ref": "e2", "option": "..."}]} (fill/select several controls in one fast turn; a step that sends the form comes last)"""
     }
     if (hasTools && "invoke_tool" in actions) {
         extras += """{"action": "invoke_tool", "tool": "tool_name", "arguments": {...}} (prefer a listed tool when it directly performs the step)"""
     }
     if (canGet) {
-        extras += """{"action": "get", "urls": ["https://..."]} (read public pages in parallel without clicking through each one)"""
+        extras += """{"action": "get", "refs": ["e3", "e4"]} (read what these links lead to, all at once, and stay on this page)"""
     }
     val base = rules(picture)
     return if (extras.isEmpty()) base else base + "\n\nAdditional fast actions available on this host:\n" + extras.joinToString("\n")
