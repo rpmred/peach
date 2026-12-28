@@ -379,13 +379,19 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
         stepKey = key
-        stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
+        // Enter or Space on a button presses it, and Enter in a field sends its form.
+        val pressesIt = action == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
+        stepSubmits = when {
+            action == "click" || pressesIt -> target?.text("submits") ?: "unsure"
+            action == "press" && sendsForm(value ?: "") -> "yes"
+            else -> "no"
+        }
         val proposal = message("proposal") {
             put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
             for ((field, content) in needs) put(field, content)
         }
         // Something that is hard to take back is the person's to decide, whatever the page says.
-        if (action in setOf("click", "select") && name != null && key !in agreed && needsThePerson(name, maySpend)) {
+        if ((action in setOf("click", "select") || pressesIt) && name != null && key !in agreed && needsThePerson(name, maySpend)) {
             held = proposal
             waiting = Waiting.Reply
             questionIsAbout = "outside"
@@ -425,12 +431,14 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             if (subKey in notAllowed) {
                 return invalid("Batch step ${idx + 1} is not part of this job.")
             }
-            if (subAction == "click") {
+            if (subAction == "click" || (subAction == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: "")))) {
                 val sub = target?.text("submits") ?: "unsure"
                 if (sub == "yes") combinedSubmits = "yes"
                 else if (sub == "unsure" && combinedSubmits == "no") combinedSubmits = "unsure"
             }
-            if (subAction in setOf("click", "select") && name.isNotEmpty() && subKey !in agreed && needsThePerson(name, maySpend)) {
+            val pressesIt = subAction == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
+            if (subAction == "press" && sendsForm(value ?: "") && !pressesIt) combinedSubmits = "yes"
+            if ((subAction in setOf("click", "select") || pressesIt) && name.isNotEmpty() && subKey !in agreed && needsThePerson(name, maySpend)) {
                 graveTarget = name
             }
             summaryParts += writeStep(subAction, name.ifEmpty { null }, value)

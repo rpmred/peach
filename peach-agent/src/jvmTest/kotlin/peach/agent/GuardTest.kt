@@ -104,4 +104,58 @@ class GuardTest {
         assertEquals("needs_presence", guard.evaluate(obj("""{"type":"proposal","id":"p-4","observation":"o-1","action":"press","key":"Enter"}"""), obs, actions, grant = submitGrant).decision)
         assertEquals("needs_presence", guard.evaluate(obj("""{"type":"proposal","id":"p-5","observation":"o-1","action":"click","ref":"e4"}"""), obs, actions, grant = submitGrant).decision)
     }
+
+    private fun press(key: String, ref: String? = null) = obj(
+        """{"type":"proposal","id":"p-9","observation":"o-1","action":"press","key":"$key"${ref?.let { ""","ref":"$it"""" } ?: ""}}"""
+    )
+
+    // Review of PR #7, finding 1: type then Enter sent a form with no grant to send.
+    @Test
+    fun enterInAFieldCountsAsSendingItsForm() {
+        val guard = HostGuard()
+        assertEquals("denied", guard.evaluate(press("Enter", "e0"), obs, actions).decision)
+        // Nobody knows where the focus is, so Enter with no control named is a send too.
+        assertEquals("denied", guard.evaluate(press("Enter"), obs, actions).decision)
+        assertEquals("ready", guard.evaluate(press("Enter", "e0"), obs, actions, grant = submitGrant).decision)
+        // A search box is free, as its button is.
+        assertEquals("ready", guard.evaluate(press("Enter", "e0"), obs, actions, searchRefs = setOf("e0")).decision)
+        // Keys that send nothing stay free.
+        for (key in listOf("Tab", "Escape", "ArrowDown", "a")) {
+            assertEquals("ready", guard.evaluate(press(key, "e0"), obs, actions).decision, key)
+        }
+    }
+
+    // Finding 2: Enter or Space on a button presses it, so it is judged as that click.
+    @Test
+    fun aKeyOnAButtonIsJudgedAsAClickOnIt() {
+        val guard = HostGuard()
+        for (key in listOf("Enter", " ", "Space")) {
+            assertEquals("needs_presence", guard.evaluate(press(key, "e6"), obs, actions, grant = submitGrant).decision, key)
+            assertEquals("denied", guard.evaluate(press(key, "e4"), obs, actions).decision, key)
+            assertEquals("unavailable", guard.evaluate(press(key, "e7"), obs, actions).decision, key)
+        }
+        assertEquals("ready", guard.evaluate(press("Enter", "e3"), obs, actions, searchRefs = setOf("e3")).decision)
+        // The same inside a batch.
+        val batch = obj("""{"type":"proposal","id":"p-8","observation":"o-1","action":"batch","steps":[
+            {"action":"type","ref":"e0","text":"Sam"},{"action":"press","ref":"e6","key":"Enter"}]}""")
+        assertEquals("needs_presence", guard.evaluate(batch, obs, actions, grant = submitGrant).decision)
+    }
+
+    // Finding 6: "fc" and "fd" at the start of a name are not an address inside the house.
+    @Test
+    fun onlyAddressesInsideTheHouseAreLocal() {
+        val guard = HostGuard()
+        fun go(url: String) = guard.evaluate(obj("""{"type":"proposal","id":"p-7","observation":"o-1","action":"navigate","url":"$url"}"""), obs, actions).decision
+        for (url in listOf("https://fda.gov/", "https://fcbarcelona.com/", "https://fd.io/", "https://10.example.com/", "https://127.example.org/", "https://febreze.com/")) {
+            assertEquals("ready", go(url), url)
+        }
+        for (url in listOf(
+            "http://localhost/", "http://localhost./", "http://app.localhost:8080/", "http://printer.local/", "http://127.0.0.1:8080/", "http://10.0.0.5/",
+            "http://192.168.1.1/", "http://172.16.0.1/", "http://169.254.169.254/", "http://0.0.0.0/", "http://[::1]/", "http://[::1]:8080/",
+            "http://[fd00::1]/", "http://[fe80::1]/", "http://[::ffff:127.0.0.1]/", "http://2130706433/", "http://0x7f000001/", "http://user@127.0.0.1/",
+        )) {
+            assertEquals("denied", go(url), url)
+        }
+        assertEquals("ready", go("http://172.32.0.1/"))
+    }
 }

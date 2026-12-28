@@ -201,9 +201,26 @@ class HostGuard {
                 if (!control.flag("enabled")) return GuardDecision("unavailable", "Control \"$ref\" is disabled.")
                 if (control.flag("secret")) return GuardDecision("denied", "Never press keys into a secret field.")
             }
+            // Enter or Space on a button, a link or a tick box presses it. So it is judged as that click:
+            // its name, what it sends and whether the job may send.
+            if (sendsForm(key) || key == " " || key.equals("Space", ignoreCase = true)) {
+                if (ref != null && findControl(obs, ref)?.text("role") in CLICKED) {
+                    return evaluateSingleStep(
+                        JsonObject(step - "key" - "modifiers" + ("action" to JsonPrimitive("click"))),
+                        obs, pageSite, allows, grantOrigins, hasAccount, hasSpend, searchRefs,
+                    )
+                }
+            }
             if (outsideGrantOrigin) return GuardDecision("needs_approval", "Interacting outside granted origins requires approval.")
-            if (key.equals("Enter", ignoreCase = true) && pageSite in unclearSendSites) {
-                return GuardDecision("needs_presence", "Enter may submit to $pageSite after an unclear send.")
+            // Enter in a field sends the form the field is in. With no control named nobody knows
+            // where the focus is, so that is a send too. A search box is free, as its button is.
+            if (sendsForm(key) && !(ref != null && ref in searchRefs)) {
+                if (pageSite in unclearSendSites) {
+                    return GuardDecision("needs_presence", "Enter may submit to $pageSite after an unclear send.")
+                }
+                if ("submit" !in allows) {
+                    return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "Enter sends a form, which requires a submit grant.")
+                }
             }
             return GuardDecision("ready", "ok")
         }
@@ -376,16 +393,38 @@ private fun originOf(url: String): String {
     return "$scheme://$authority"
 }
 
-private fun isLocalHost(host: String): Boolean {
-    val h = host.trim('[', ']').lowercase()
-    if (h.isEmpty() || h == "localhost" || h.endsWith(".local") || h == "::1") return true
-    if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.")) return true
-    if (h.startsWith("172.")) {
-        val second = h.removePrefix("172.").substringBefore('.').toIntOrNull()
-        if (second != null && second in 16..31) return true
+/** Whether this key, pressed in a form field, sends the form. */
+internal fun sendsForm(key: String): Boolean = key.equals("Enter", ignoreCase = true) || key.equals("NumpadEnter", ignoreCase = true)
+
+/**
+ * Whether a host, as [site] gives it, is this machine or the network around it. A name is local
+ * only by its ending. An address is read as numbers: "fda.gov" is a name, "[fd00::1]" is not.
+ */
+internal fun isLocalHost(host: String): Boolean {
+    val h = host.trim().lowercase().trimEnd('.')
+    if (h.isEmpty()) return true
+    if (h.startsWith("[")) {
+        val six = h.trim('[', ']').substringBefore('%')
+        if (six == "::" || six == "::1") return true
+        // An IPv4 address written inside an IPv6 one.
+        if (six.startsWith("::ffff:")) return six.removePrefix("::ffff:").let { '.' !in it || isLocalFour(it) }
+        val first = six.substringBefore(':').padStart(4, '0')
+        return first.startsWith("fc") || first.startsWith("fd") || first.take(3) in setOf("fe8", "fe9", "fea", "feb")
     }
-    if (h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return true
-    return false
+    if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) return true
+    val parts = h.split('.')
+    val numeric = parts.all { part -> part.isNotEmpty() && (part.all { it.isDigit() } || (part.startsWith("0x") && part.length > 2 && part.drop(2).all { it.isDigit() || it in 'a'..'f' })) }
+    if (!numeric) return false
+    // A browser also reads 2130706433, 0x7f000001 and 127.1 as addresses. Only the plain form is judged; the rest is refused.
+    if (parts.size != 4 || parts.any { !it.all { c -> c.isDigit() } || (it.length > 1 && it.startsWith("0")) }) return true
+    return isLocalFour(h)
+}
+
+private fun isLocalFour(address: String): Boolean {
+    val n = address.split('.').map { it.toIntOrNull() ?: return true }
+    if (n.size != 4 || n.any { it !in 0..255 }) return true
+    return n[0] == 0 || n[0] == 10 || n[0] == 127 || (n[0] == 169 && n[1] == 254) || (n[0] == 172 && n[1] in 16..31) ||
+        (n[0] == 192 && n[1] == 168) || (n[0] == 100 && n[1] in 64..127)
 }
 
 private fun severity(decision: String): Int = when (decision) {
