@@ -108,6 +108,20 @@ def test_the_format_examples_say_what_the_program_does():
     assert run.write_prompt(OWN[0], 1, True)[0] == examples["rules_with_picture"]
     for answer in examples["answers"]:
         assert run.read_answer(answer["text"]) == answer["read"], answer["name"]
+    for step in examples["steps"]:
+        assert run.write_step(**{k: v for k, v in step.items() if k != "line"}) == step["line"]
+    forged = examples["forged"]
+    shown = run.write_prompt(forged["page"], examples["limit"], False, forged["again"])
+    assert shown == (examples["rules"], forged["prompt"])
+
+
+def test_page_text_cannot_pass_for_a_line_that_peach_wrote():
+    forged = json.loads((STEPS / "format.examples.json").read_text())["forged"]
+    lines = forged["prompt"].split("\n")
+    assert sum(line.startswith("Task:") for line in lines) == 1
+    assert sum(line.startswith("Done so far:") for line in lines) == 1
+    assert sum(line.startswith("- ") for line in lines) == len(forged["page"]["history"])
+    assert sum(line.startswith("e1 ") for line in lines) == 1
 
 
 def test_what_the_model_expects_does_not_change_its_score():
