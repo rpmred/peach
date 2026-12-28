@@ -652,7 +652,10 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 assert "typed?in=who&is=Ada&trusted=true" in seen, seen
                 assert "typed?in=city&is=Hull&trusted=true" in seen, seen
                 assert "chose?in=size&is=Large&trusted=false" in seen, seen
-                assert "batch: 3 steps" in together.shown[1], together.shown[1]
+                assert (
+                    '- batch "3 steps": type "Your name": Ada; type "City": Hull; select "Size": Large\n'
+                    in together.shown[1]
+                )
 
                 # A step that is hard to take back, hidden among others. The agent would stop it
                 # first, so this goes straight to the host, as a faulty or hostile agent's would.
