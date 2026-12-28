@@ -120,9 +120,12 @@ def control(element):
             ("has text in it", element.get("filled")), ("password", element.get("secret")),
             ("switched off", not element["enabled"]),
             ("sends data", element.get("submits") == "yes"),
+            ("ticked", element.get("checked") is True),
+            ("not ticked", element.get("checked") is False),
         ) if on
     ]  # fmt: skip
-    return f"{element['ref']} {element['role']} {quoted(element['name'])}" + (
+    group = f" in {quoted(element['group'])}" if element.get("group") else ""
+    return f"{element['ref']} {element['role']} {quoted(element['name'])}{group}" + (
         f" ({', '.join(notes)})" if notes else ""
     )
 
