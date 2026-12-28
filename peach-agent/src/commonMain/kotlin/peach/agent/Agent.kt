@@ -50,6 +50,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
 
     private var task: String? = null
     private var words = ""
+    /** Everything the person wrote in this job: the task, and each reply in their own words. */
+    private var written = ""
     private var surface: String? = null
     private var stepsLeft = 0
     private var lastLook = false
@@ -163,6 +165,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         })
         task = id
         words = event.text("text") ?: ""
+        written = words
         surface = event.text("surface")
         stepsLeft = steps
         lastLook = false; maySend = maySendByTask[id] ?: false; maySpend = maySpendByTask[id] ?: false; wrongTurns = 0; personHolds = false
@@ -325,7 +328,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
             // Links go by ref, and the host looks up where they lead. The model never sees an address, so one
             // that it writes itself is made up, or carries text from a page to a stranger. Only an address
-            // that the person gave in the task may be used as it is.
+            // that the person wrote, in the task or in a reply, may be used as it is.
             val links = (listOfNotNull(answer.text("ref")) + list("refs")).distinct().map { ref ->
                 val link = objects(shown["elements"]).firstOrNull { it.text("ref") == ref }
                 val name = link?.text("name") ?: ""
@@ -334,8 +337,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 name to ref
             }
             val given = (listOfNotNull(answer.text("url")) + list("urls")).filter(::isWeb).distinct()
-            given.firstOrNull { it.trimEnd('/') !in words }?.let {
-                return invalid("get takes the refs of links on this page, or an address that is in the task.")
+            given.firstOrNull { it.trimEnd('/') !in written }?.let {
+                return invalid("get takes the refs of links on this page, or an address that the person wrote.")
             }
             val wanted = (links + given.map { it to null }).take(parallelGet.coerceAtMost(stepsLeft.coerceAtLeast(1)))
             if (wanted.isEmpty()) return invalid("get needs the refs of links on this page.")
@@ -744,6 +747,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (event.text("to") != question) return emptyList()
         val answer = event.text("answer")
         val said = if (answer == "text") event.text("text") ?: "" else answer ?: ""
+        if (answer == "text") written += "\n" + said
         if (questionIsAbout == "wall") {
             // A yes changes nothing by itself: only the host giving the page back does. Until then a no still counts.
             if (answer == "no") return finish("needs_person", "The page needs something only you can do, and you chose not to.")

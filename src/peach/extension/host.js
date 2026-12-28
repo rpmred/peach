@@ -21,7 +21,7 @@ export class Session {
   }
 
   start(text) {
-    this.text = text;
+    this.written = text;
     this.timer = setTimeout(() => this.feed({type: "stop", task: this.id, reason: "limit"}), this.minutes * 60000);
     this.feed({
       type: "hello", spec: 2, host: "peach-desktop, " + this.Page.label,
@@ -36,6 +36,7 @@ export class Session {
   }
 
   reply(to, answer, text) {
+    if (answer === "text") this.written += "\n" + text;
     this.feed(answer === "text" ? {type: "reply", to, answer, text} : {type: "reply", to, answer});
   }
 
@@ -87,9 +88,9 @@ export class Session {
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     // The agent's pages start signed out. A browser that cannot give it such a page opens none.
     if (this.page_ || !(await this.Page.canOpen())) return decide("unavailable");
-    // The router and other devices at home open only if the person wrote their address in the task.
+    // The router and other devices at home open only if the person wrote their address.
     const {host} = new URL(message.url);
-    const allowed = JSON.parse(this.guard.address(message.url, this.text.includes(host)));
+    const allowed = JSON.parse(this.guard.address(message.url, this.written.includes(host)));
     if (allowed.decision !== "ready") {
       this.show("note", {text: `${message.url} was not opened. ${allowed.reason}`});
       return decide(allowed.decision);

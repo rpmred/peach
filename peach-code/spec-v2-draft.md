@@ -457,8 +457,8 @@ Both run apart from the user's pages, and their results belong to the run, never
 ```
 
 * **The agent sends `get`** when it only needs to read a public page. It is signed out and leaves no page to act on. To act, the agent uses `open` instead.
-* **It names a link by its `ref`, and the host looks up where the link leads.** The agent is not shown addresses, so one it writes itself is either made up or carries words from a page to a stranger. It may use `url` only for an address that the person gave in the task. A link whose name is hard to take back, such as "Unsubscribe", is not fetched.
-* `open` and `get` pass the guard too. An address inside the person's own network opens only if the person wrote it in the task.
+* **It names a link by its `ref`, and the host looks up where the link leads.** The agent is not shown addresses, so one it writes itself is either made up or carries words from a page to a stranger. It may use `url` only for an address that the person wrote, in the task or in a reply. A link whose name is hard to take back, such as "Unsubscribe", is not fetched.
+* `open` and `get` pass the guard too. An address inside the person's own network opens only if the person wrote it, in the task or in a reply.
 * **The person starts a `scan`,** or accepts one the host suggests after a wall (section 11a). The agent cannot start one. If `scan` is `remote`, the host first says that the address goes to another machine.
 
 **Get** loads one address and reports what came back.

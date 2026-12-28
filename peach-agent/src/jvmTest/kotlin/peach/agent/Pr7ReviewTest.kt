@@ -237,6 +237,16 @@ class Pr7ReviewTest {
     }
 
     @Test
+    fun anAddressThatThePersonGivesInAReplyMayBeRead() {
+        val agent = agent(page("o-1", link("e0", "Small plan")))
+        val asked = agent.on(answer("o-1", """{"action":"ask","text":"Which page?"}""")).single { it.kind == "ask" }
+        agent.on(obj("""{"type":"reply","to":"${asked.text("id")}","answer":"text","text":"https://shop.example/a"}"""))
+        agent.on(page("o-2", link("e0", "Small plan")))
+        val got = agent.on(answer("o-2", """{"action":"get","urls":["https://shop.example/a"]}""")).single { it.kind == "get" }
+        assertEquals("https://shop.example/a", got.text("url"))
+    }
+
+    @Test
     fun aPageThatWasNotReadIsNotCalledRead() {
         val agent = agent(page("o-1", link("e1", "Small plan")))
         val asked = agent.on(answer("o-1", """{"action":"get","refs":["e1"]}""")).single { it.kind == "get" }
