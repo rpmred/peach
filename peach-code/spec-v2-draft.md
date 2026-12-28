@@ -2,7 +2,9 @@
 
 Status: draft, 27 December 2026. Nothing implements this yet. [v1](observation-v1.schema.json) stays in force until this is agreed. This is the only Peach spec. It joins the desktop team's draft and the mobile team's `peach-agent` draft.
 
-Sections 1 to 15 are the messages between a host and the agent. Sections 16 to 21 say how to build the agent and what to build first. **Section 22 lists what the owner still has to decide.**
+Sections 1 to 15 are the messages between a host and the agent. Sections 16 to 21 say how to build the agent and what to build first. **Section 22 lists what the owner has settled and what is still open.**
+
+Second pass, 27 December: this version adds the owner's decisions from that day (rule 11, the limits in section 12, the payment row in section 8a), a record of every wall the agent meets (section 11a), and a proposal to close question 8.
 
 ## 1. What this document covers
 
@@ -35,6 +37,7 @@ Peach learns from Scan and may adapt how Get behaves, but only when a person has
 8. **Risky actions need the person, each time.** The host asks for a fresh biometric confirmation (Touch ID or the platform's equivalent) for every action listed in section 8a. One confirmation covers one action.
 9. **Read with a script, act with real input.** A script may read the page from outside the page's own scripts. It never clicks or types, because a page can tell that a script did it (section 18).
 10. **Say what you cannot do.** A host that lacks a capability declares so. It never substitutes something weaker and reports success.
+11. **The browser says what it is.** Peach never claims to be a different browser, version, device or person from the one the human is using. The owner set this on 27 December: it "should always say what browser the HUMAN is using".
 
 ## 3. Starting up
 
@@ -238,6 +241,7 @@ Some actions need more than a standing grant. For each of these the host stops a
 | Approving an adjustment (section 12) | It changes how Peach presents itself to a site |
 | Giving a grant `"account": true`, or extending one | It lets the agent act as the signed-in user |
 | Any action needing `submit` on a surface that uses an account | It sends data to a site in the user's name |
+| Any action the host can tell is a payment, with or without an account | It spends the person's money |
 | Any action needing `upload` | It moves a file off the device |
 | Repeating an action whose receipt was `outcome_unknown` | It may do the same thing twice |
 
@@ -266,7 +270,8 @@ Rules:
 * The prompt is drawn by the host and the operating system. Neither the agent nor page text supplies or alters the words in `what`. The element's name and the text the agent typed are shown as quotes.
 * The agent sees only that a proof exists (its id). It never receives the signature and cannot request a confirmation directly: the host decides which proposals are risky.
 * Cancelling the prompt or failing the match is a refusal. The host does not ask again for the same proposal.
-* The proof stays on the device. Sending it to sites would tell them an agent is in use, and one key used on many sites would let them link the person across those sites. Changing this is the owner's decision (section 22).
+* The proof stays on the device. Sending it to sites would tell them an agent is in use, and one key used on many sites would let them link the person across those sites.
+* One exception is planned and not built. A site that has agreed to accept people's agents could be sent a proof made with a key used for that site alone, as a passkey is, so no two sites can link the person. That is how Peach would show a merchant there is a person behind each purchase. Nothing is sent to any site that has not agreed (section 22).
 * There is no "remember for this session". If the prompts are too frequent, the answer is to narrow the list above by agreement, not to cache a confirmation.
 
 ## 9. Interruption
@@ -350,11 +355,45 @@ Both run apart from the user's pages, and their results belong to the run, never
 * `complete` is required. A report with dropped records must say so and must not claim full coverage.
 * A scan is always run with no adjustments, so its evidence describes the site and not Peach.
 
+## 11a. Walls
+
+A wall is any time a site stops the agent: a refusal, a challenge, a CAPTCHA or an interstitial. The bar for Peach is every site the person uses, not most of them, so every wall is counted.
+
+The host writes one record each time an observation or a `get_result` has a barrier other than `none` or `login`:
+
+```json
+{
+  "type": "wall",
+  "id": "w-3",
+  "task": "k-1",
+  "site": "shop.example",
+  "barrier": "challenge",
+  "during": "open",
+  "adjustments": [],
+  "ended": "person_passed",
+  "at": "2026-12-27T20:14:00Z"
+}
+```
+
+* `during` is the action that met the wall. `ended` is `person_passed` (the page went to the person through section 10 and they got through), `person_declined`, or `not_passed`.
+* The record holds the site's name and nothing else about the visit: no address beyond the site, no page text, no account.
+* Records stay on the device. The person can read them, delete them, and choose to share counts.
+* Walls are what decide which repair comes next (section 21, step B), and shared counts are what Peach can show a merchant: how many real customers were stopped on the way to buying.
+* The agent is told about a wall only through the barrier in its observation. It does not retry, and it never tries to get past one itself. It finishes the task as `needs_person`, or carries on after the person has passed it.
+
 ## 12. Adaptation
 
 Peach may learn from scan findings and change how Get and agent surfaces behave. This section sets the gate. It does not define any change.
 
 **A repair is not an adjustment.** If Peach itself makes a real browser look different from the same browser used by hand, that is a bug in Peach. It is fixed for everyone and needs no approval. An adjustment is a change made because of what one site looks for. How far one may go is open (question 8).
+
+**What no adjustment may do.** These follow from rule 11 and from the owner's decision on 27 December, and no approval can lift them:
+
+* claim to be a different browser, version, device or person;
+* solve, skip or replay a challenge meant for a person. The person does that, in the live page, through section 10;
+* serve more than the one person on their one device.
+
+**Adjustments are temporary.** Each exists only because one site does not yet accept a person's agent. It names the finding it came from. When its approval expires, a new scan checks whether the site still needs it, and an adjustment the site no longer needs is deleted. The aim is for this section to end up empty.
 
 An **adjustment** is one named change to host behaviour, proposed from one or more findings:
 
@@ -385,7 +424,7 @@ Rules:
 3. Every `get_result` and `receipt` produced with an adjustment in effect lists it.
 4. Withdrawing an approval takes effect before the next request.
 5. `hello` reports `"adaptation": false` on a host that has not built this, and such a host refuses adjustments.
-6. `authorization` records why this target may be adapted to. `owned` (we run the site) and `permitted` (the site's operator agreed to testing) are defined. Whether any other value exists is open (section 14).
+6. `authorization` records why this target may be adapted to. `owned` (we run the site) and `permitted` (the site's operator agreed) are defined. A third value, `personal`, is proposed in question 8: the person is that site's own visitor or customer, acting for themselves, and the adjustment stays inside the limits above.
 
 ## 13. Versions and errors
 
@@ -405,13 +444,14 @@ These answers come from reading and research, not from tests, unless they say ot
 5. **Can a host tell that a click sends data?** Not reliably. `submits` now has `unsure`.
 6. **Do hidden pages keep running on phones?** Not something to promise yet. iOS suspends apps in the background, and browsers slow hidden pages down. Phone hosts declare `"background": false` until measured in step 5.
 7. **How does live handoff work elsewhere?** On Android and iOS, the same page view or session moves in front of the user. On desktop it depends on the browser chosen, and it is one of the three tests in section 19.
-8. **Which targets may be adapted to, and how far?** Open, for the owner. Neither view below is project policy.
-   * The desktop author's view: a user's approval speaks for the user and not for the site, so a value beyond `owned` and `permitted` needs a stated basis.
-   * The mobile author's view: an adjustment should not claim to be another device, browser or person, and should not solve a CAPTCHA. A challenge goes to the person through section 10.
-   * The repair rule in section 12 makes the question smaller, because ordinary fixes no longer depend on it.
+8. **Which targets may be adapted to, and how far?** How far is settled. Which targets has a proposal.
+   * Settled by the owner on 27 December: the browser always says what the human is using. That is rule 11 and the limits in section 12. It is also what the mobile author asked for here: no claiming to be another device, browser or person, and no solving a CAPTCHA.
+   * The desktop author's earlier view was that a user's approval speaks for the user and not for the site, so a value beyond `owned` and `permitted` needs a stated basis. The proposal is that the basis exists once those limits hold: a person visiting a site as its own customer, in a browser that tells the truth, confirmed on their own device by biometric, is that site's intended visitor. That is the `personal` value.
+   * Still for the owner and the mobile team to confirm: that `personal` is accepted on those terms. The mobile author has not seen this proposal.
+   * The repair rule in section 12 keeps this small, because making a real browser behave like itself needs no adjustment at all.
 9. **Is remote Scan acceptable on phones?** Yes, with two limits. The person sees that the address is being sent to another machine. And the report describes the site as seen by Linux Chrome from that machine's network, which can differ from what the phone gets.
 10. **Devices without a biometric.** Suggestion: accept the device's own PIN or password through the system prompt, and report `"presence": "device_lock"`. With no screen lock at all, refuse. The owner asked for Touch ID, so this is the owner's decision.
-11. **Is the risky list right?** The five rows stay as they are. One gap for the owner to consider: paying as a guest is not covered, because the page uses no account. `unsure` clicks get an ordinary question instead of a biometric prompt, to keep those prompts rare enough to be read.
+11. **Is the risky list right?** The owner asked the desktop author to choose which actions warrant Touch ID. The list is now six: the mobile team pointed out that paying as a guest was not covered, because that page uses no account, so payment has its own row. `unsure` clicks get an ordinary question instead of a biometric prompt, to keep those prompts rare enough to be read. The owner can strike any row.
 
 ## 15. What becomes of v1
 
@@ -470,6 +510,8 @@ What happens to today's 84 lines: `PageContext` becomes the check before each pr
 * Put nothing among the page's own scripts, and do not retry after a refusal.
 * One person, their own device, connection and accounts. No bulk runs, rotating proxies, invented identities or many identities at once.
 * Do not say "undetectable" anywhere until it has been measured, and then only for the browser and version measured.
+* **Every site, not most.** A site that still stops the agent is not an acceptable loss. It is a wall (section 11a): the person passes it in the live page, and it goes on the list of things to repair.
+* This is not disguise. A site asking "which browser is this?" gets the true answer (rule 11). What it cannot tell is whether the person's hand or the person's agent made the click.
 
 ## 19. Which browser each host uses
 
@@ -538,13 +580,38 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 **Two technical notes.** The first desktop host can run the agent on the JVM, as Android does. Touch ID needs a small native Mac part beside it, so check early whether that part must be a signed app. And [Kotlin 2.5.0 drops Intel Macs](https://kotlinlang.org/docs/whatsnew25.html), which this project's native tests run on today.
 
+## 21a. The desktop author's review of sections 3a and 16 to 21
+
+These are disagreements and gaps, for the mobile team to answer. None of them is applied to the text above.
+
+1. **Section 16, the shape of the agent.** The sketch uses `suspend` functions and a `Flow`. A plain state machine is safer: the host feeds it one event (task, observation, decision, receipt, control, model answer, stop) and it returns the messages to send. It then does no waiting of its own, so `stop` cannot race with anything, a crash is recovered by replaying the log, the shared example files test it directly, and Swift can call it without coroutine bridging.
+2. **Section 16, `PageContext`.** Today's class checks headings only. It will be replaced by the state machine's own check, keeping its test cases, not kept as a class.
+3. **Section 3a, reaching a limit.** A step, time or battery limit ends the task as `failed`. That reads as the agent's fault. It should be `stopped`, with the limit as the reason, so that failure counts mean something.
+4. **Section 3a, `task`.** The agent is not told the limits. It should be, so the model can be told how many steps remain and can ask the person before the last one.
+5. **Section 21, step 1 has no pass mark and no models.** "The owner sees the scores and decides" lets any score pass. Agree the mark before the run: a score and a speed below which the plan changes. And the owner has to name the candidate models, which nothing in this spec does. Step 1 cannot start without them.
+6. **Section 21, where step 1 runs.** A real on-device model runs on the owner's Mac, where AGENTS.md allows nothing without being asked. Each run needs the owner's go-ahead, so the saved pages and the harness should be finished and checked on GitHub's machines first, with the model run as the one thing left.
+7. **Section 19, the debugging port.** A fixed port lets any program on the computer drive a browser that holds the person's signed-in sessions. "Peach would have to limit that" is not yet a design. This needs an answer before step 2, not during it.
+8. **Section 22, Kotlin 2.5.0.** The desktop author has not checked the claim about Intel Macs. If it is right, moving now removes the only native Mac tests that run, since the Apple Silicon runner has not produced a passing check in recent releases. The first host runs on the JVM, so stay on the current version until a native build is needed.
+9. **Section 19, iOS.** Outside the EU and Japan the agent "may only be able to read and advise". The owner has said iOS is in scope, so this consequence belongs in section 22 where it will be seen.
+
 ## 22. Decisions for the owner
+
+**Settled on 27 December**
+
+| Decision | Where it lives |
+|---|---|
+| The browser always says what the human is using. No claiming to be another browser, device or person | Rule 11, section 12 |
+| Each risky action needs a fresh Touch ID confirmation. The desktop author chooses the list | Section 8a |
+| It has to work on every site the person uses, not most | Sections 11a and 18 |
+| Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
+| The model runs on the device. iOS is in scope. The three parts keep their names | Sections 1, 17, 19 |
+
+**Still open**
 
 | Decision | Needed before | Suggestion |
 |---|---|---|
-| Which sites may be adapted to, and how far (question 8) | Step C | Open. Both views are in question 8. Repairs need no decision |
-| May the presence proof be sent to sites? | Step 4 | **No.** It would announce the agent and let sites link the person across them |
-| Should paying as a guest also need Touch ID? (question 11) | Step 4 | **Yes.** It spends money without an account |
+| May the presence proof be sent to sites? | Step 4 | **Not by default.** Only to a site that has agreed, and with a key used for that site alone (section 8a) |
+| Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
 | Is the on-device model good enough? | After step 1 | Look at the scores first |
 | GeckoView first on Android | Step 5 | **Yes,** unless the measurements say otherwise |
