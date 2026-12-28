@@ -61,6 +61,9 @@ import {
   isLowSurrogateujxcv7hjn4ma as isLowSurrogate,
   isHighSurrogate11jfjw70ar0zf as isHighSurrogate,
   checkCountOverflow1ro2fe1r4xvgf as checkCountOverflow,
+  Char19o2r8palgjof as Char,
+  isCharSequence1ju9jr1w86plq as isCharSequence,
+  trim11nh7r46at6sx as trim_0,
   copyToArray2j022khrow2yi as copyToArray,
 } from './kotlin-kotlin-stdlib.mjs';
 import {
@@ -87,6 +90,7 @@ import {
 initMetadataForClass(Waiting, 'Waiting', VOID, Enum);
 initMetadataForClass(Step, 'Step');
 initMetadataForClass(Agent, 'Agent', Agent);
+initMetadataForClass(Grave, 'Grave', VOID, Enum);
 initMetadataForClass(PeachAgent, 'PeachAgent');
 //endregion
 var Waiting_Nothing_instance;
@@ -114,17 +118,17 @@ function Waiting(name, ordinal) {
 }
 function Step(action, target, value, expect, group) {
   group = group === VOID ? null : group;
-  this.v12_1 = action;
-  this.w12_1 = target;
-  this.x12_1 = value;
-  this.y12_1 = expect;
-  this.z12_1 = group;
-  this.a13_1 = null;
+  this.w12_1 = action;
+  this.x12_1 = target;
+  this.y12_1 = value;
+  this.z12_1 = expect;
+  this.a13_1 = group;
+  this.b13_1 = null;
 }
-protoOf(Step).b13 = function (withExpectation) {
-  var tmp = this.a13_1;
+protoOf(Step).c13 = function (withExpectation) {
+  var tmp = this.b13_1;
   // Inline function 'kotlin.takeIf' call
-  var this_0 = this.y12_1;
+  var this_0 = this.z12_1;
   var tmp_0;
   if (withExpectation) {
     tmp_0 = this_0;
@@ -132,14 +136,14 @@ protoOf(Step).b13 = function (withExpectation) {
     tmp_0 = null;
   }
   var tmp$ret$1 = tmp_0;
-  return writeStep(this.v12_1, this.w12_1, this.x12_1, tmp, tmp$ret$1, this.z12_1);
+  return writeStep(this.w12_1, this.x12_1, this.y12_1, tmp, tmp$ret$1, this.a13_1);
 };
-protoOf(Step).c13 = function (withExpectation, $super) {
+protoOf(Step).d13 = function (withExpectation, $super) {
   withExpectation = withExpectation === VOID ? false : withExpectation;
-  return $super === VOID ? this.b13(withExpectation) : $super.b13.call(this, withExpectation);
+  return $super === VOID ? this.c13(withExpectation) : $super.c13.call(this, withExpectation);
 };
 function _get_picture__n32swj($this) {
-  return $this.e13_1 && $this.f13_1;
+  return $this.f13_1 && $this.g13_1;
 }
 function begin($this, event) {
   var tmp0_elvis_lhs = text(event, 'id');
@@ -150,70 +154,75 @@ function begin($this, event) {
     tmp = tmp0_elvis_lhs;
   }
   var id = tmp;
-  if (!($this.i13_1 == null)) {
+  if (!($this.j13_1 == null)) {
     return listOf(message('error', Agent$begin$lambda(id)));
   }
-  var tmp_0 = event.eb('limits');
+  var tmp_0 = event.fb('limits');
   var tmp1_safe_receiver = tmp_0 instanceof JsonObject ? tmp_0 : null;
-  var tmp_1 = tmp1_safe_receiver == null ? null : tmp1_safe_receiver.eb('steps');
+  var tmp_1 = tmp1_safe_receiver == null ? null : tmp1_safe_receiver.fb('steps');
   var tmp2_safe_receiver = tmp_1 instanceof JsonPrimitive ? tmp_1 : null;
   var steps = tmp2_safe_receiver == null ? null : get_intOrNull(tmp2_safe_receiver);
   if (steps == null || steps < 1) {
     return listOf(message('error', Agent$begin$lambda_0(id)));
   }
-  $this.i13_1 = id;
+  $this.j13_1 = id;
   var tmp_2 = $this;
   var tmp3_elvis_lhs = text(event, 'text');
-  tmp_2.j13_1 = tmp3_elvis_lhs == null ? '' : tmp3_elvis_lhs;
-  $this.k13_1 = text(event, 'surface');
-  $this.l13_1 = steps;
-  $this.m13_1 = false;
+  tmp_2.k13_1 = tmp3_elvis_lhs == null ? '' : tmp3_elvis_lhs;
+  $this.l13_1 = text(event, 'surface');
+  $this.m13_1 = steps;
+  $this.n13_1 = false;
   var tmp_3 = $this;
-  var tmp4_elvis_lhs = $this.o13_1.v1(id);
-  tmp_3.n13_1 = tmp4_elvis_lhs == null ? false : tmp4_elvis_lhs;
-  $this.x13_1 = 0;
-  $this.q13_1 = false;
-  $this.r13_1 = null;
-  $this.s13_1 = null;
-  $this.t13_1 = null;
-  $this.w13_1 = false;
-  $this.z13_1 = null;
+  var tmp4_elvis_lhs = $this.r13_1.v1(id);
+  tmp_3.o13_1 = tmp4_elvis_lhs == null ? false : tmp4_elvis_lhs;
+  var tmp_4 = $this;
+  var tmp5_elvis_lhs = $this.q13_1.v1(id);
+  tmp_4.p13_1 = tmp5_elvis_lhs == null ? false : tmp5_elvis_lhs;
+  $this.a14_1 = 0;
+  $this.t13_1 = false;
+  $this.u13_1 = null;
+  $this.v13_1 = null;
+  $this.w13_1 = null;
+  $this.z13_1 = false;
   $this.c14_1 = null;
-  $this.d14_1 = false;
-  $this.e14_1 = null;
-  $this.f14_1 = false;
-  $this.g14_1.b2();
-  $this.y13_1.b2();
-  $this.j14_1.b2();
+  $this.f14_1 = null;
+  $this.i14_1 = false;
+  $this.j14_1 = null;
+  $this.k14_1 = false;
+  $this.l14_1.b2();
+  $this.b14_1.b2();
+  $this.o14_1.b2();
+  $this.m14_1.b2();
+  $this.n14_1.b2();
+  $this.g14_1 = null;
   $this.h14_1.b2();
-  $this.i14_1.b2();
-  if (!($this.k13_1 == null))
+  if (!($this.l13_1 == null))
     return observe($this);
-  var tmp5_safe_receiver = address($this.j13_1, false);
-  if (tmp5_safe_receiver == null)
+  var tmp6_safe_receiver = address($this.k13_1, false);
+  if (tmp6_safe_receiver == null)
     null;
   else {
     // Inline function 'kotlin.let' call
-    return open($this, tmp5_safe_receiver);
+    return open($this, tmp6_safe_receiver);
   }
-  $this.p13_1 = Waiting_Reply_getInstance();
-  $this.b14_1 = 'start';
+  $this.s13_1 = Waiting_Reply_getInstance();
+  $this.e14_1 = 'start';
   return listOf(ask$default($this, 'Which page should I start from? Give me its address.'));
 }
 function open($this, url) {
-  $this.t13_1 = new Step('open', url, null, null);
-  $this.u13_1 = 'open|' + url;
-  $this.v13_1 = 'no';
+  $this.w13_1 = new Step('open', url, null, null);
+  $this.x13_1 = 'open|' + url;
+  $this.y13_1 = 'no';
   return send($this, message('open', Agent$open$lambda($this, url)));
 }
 function seen($this, event) {
-  if (!$this.p13_1.equals(Waiting_Observation_getInstance()))
+  if (!$this.s13_1.equals(Waiting_Observation_getInstance()))
     return emptyList();
-  if (!(text(event, 'surface') == $this.k13_1))
+  if (!(text(event, 'surface') == $this.l13_1))
     return emptyList();
-  $this.r13_1 = event;
-  $this.d14_1 = false;
-  var tmp = event.eb('barrier');
+  $this.u13_1 = event;
+  $this.i14_1 = false;
+  var tmp = event.fb('barrier');
   var barrier = tmp instanceof JsonObject ? tmp : null;
   var tmp1_elvis_lhs = barrier == null ? null : text(barrier, 'kind');
   var kind = tmp1_elvis_lhs == null ? 'unknown' : tmp1_elvis_lhs;
@@ -227,14 +236,14 @@ function seen($this, event) {
     case 'captcha':
     case 'challenge':
     case 'interstitial':
-      if (!$this.g13_1)
+      if (!$this.h13_1)
         return finish$default($this, 'needs_person', 'This page shows a ' + kind + ' that only you can pass, and this browser cannot hand you the page.');
-      $this.p13_1 = Waiting_Person_getInstance();
-      $this.b14_1 = 'wall';
+      $this.s13_1 = Waiting_Person_getInstance();
+      $this.e14_1 = 'wall';
       tmp_0 = listOf(ask($this, 'This page shows a ' + kind + ' that only you can pass. Take the page, pass it, and give it back.', 'handoff'));
       break;
     default:
-      var tmp_1 = barrier == null ? null : barrier.eb('status');
+      var tmp_1 = barrier == null ? null : barrier.fb('status');
       var tmp3_safe_receiver = tmp_1 instanceof JsonPrimitive ? tmp_1 : null;
       var status = tmp3_safe_receiver == null ? null : get_intOrNull(tmp3_safe_receiver);
       var tmp_2 = 'The site answered with ' + kind;
@@ -253,9 +262,9 @@ function seen($this, event) {
   return tmp_0;
 }
 function answered($this, event) {
-  if (!$this.p13_1.equals(Waiting_Model_getInstance()))
+  if (!$this.s13_1.equals(Waiting_Model_getInstance()))
     return emptyList();
-  var tmp0_elvis_lhs = $this.r13_1;
+  var tmp0_elvis_lhs = $this.u13_1;
   var tmp;
   if (tmp0_elvis_lhs == null) {
     return emptyList();
@@ -328,20 +337,20 @@ function answered($this, event) {
     }
     var text_1 = tmp_6;
     keep($this, noted);
-    $this.p13_1 = Waiting_Reply_getInstance();
-    $this.b14_1 = 'model';
+    $this.s13_1 = Waiting_Reply_getInstance();
+    $this.e14_1 = 'model';
     return listOf(ask$default($this, text_1));
   }
-  if ($this.m13_1) {
-    if ($this.d14_1) {
-      var tmp8_safe_receiver = lastOrNull($this.j14_1);
-      var tmp9_elvis_lhs = tmp8_safe_receiver == null ? null : tmp8_safe_receiver.c13();
+  if ($this.n13_1) {
+    if ($this.i14_1) {
+      var tmp8_safe_receiver = lastOrNull($this.o14_1);
+      var tmp9_elvis_lhs = tmp8_safe_receiver == null ? null : tmp8_safe_receiver.d13();
       return finish$default($this, 'stopped', 'The limit on steps was reached. The last step: ' + (tmp9_elvis_lhs == null ? 'none' : tmp9_elvis_lhs));
     }
-    $this.d14_1 = true;
+    $this.i14_1 = true;
     return askModel($this, 'No steps are left. Finish if the page shows the answer, or ask.');
   }
-  if (!$this.h13_1.l(action))
+  if (!$this.i13_1.l(action))
     return invalid($this, 'This browser cannot do "' + action + '".');
   var tmp10_elvis_lhs = fields($this, action, answer, shown);
   var tmp_7;
@@ -363,7 +372,7 @@ function answered($this, event) {
   var tmp13_elvis_lhs = text(needs, 'ref');
   var tmp_9;
   if (tmp13_elvis_lhs == null) {
-    var tmp_10 = needs.eb('at');
+    var tmp_10 = needs.fb('at');
     var tmp14_safe_receiver = tmp_10 instanceof JsonArray ? tmp_10 : null;
     var tmp_11;
     if (tmp14_safe_receiver == null) {
@@ -377,7 +386,7 @@ function answered($this, event) {
     tmp_9 = tmp13_elvis_lhs;
   }
   var ref = tmp_9;
-  var tmp8 = objects(shown.eb('elements'));
+  var tmp8 = objects(shown.fb('elements'));
   var tmp$ret$10;
   $l$block: {
     // Inline function 'kotlin.collections.firstOrNull' call
@@ -394,7 +403,7 @@ function answered($this, event) {
   var tmp15_elvis_lhs = tmp$ret$10;
   var tmp_12;
   if (tmp15_elvis_lhs == null) {
-    var tmp10 = objects(shown.eb('text'));
+    var tmp10 = objects(shown.fb('text'));
     var tmp$ret$12;
     $l$block_0: {
       // Inline function 'kotlin.collections.firstOrNull' call
@@ -452,7 +461,7 @@ function answered($this, event) {
     var tmp22_elvis_lhs = tmp21_elvis_lhs == null ? text(needs, 'url') : tmp21_elvis_lhs;
     var tmp_18;
     if (tmp22_elvis_lhs == null) {
-      var tmp23_safe_receiver = needs.eb('at');
+      var tmp23_safe_receiver = needs.fb('at');
       tmp_18 = tmp23_safe_receiver == null ? null : toString(tmp23_safe_receiver);
     } else {
       tmp_18 = tmp22_elvis_lhs;
@@ -460,7 +469,7 @@ function answered($this, event) {
     var tmp24_elvis_lhs = tmp_18;
     var tmp_19;
     if (tmp24_elvis_lhs == null) {
-      var tmp25_safe_receiver = needs.eb('for');
+      var tmp25_safe_receiver = needs.fb('for');
       tmp_19 = tmp25_safe_receiver == null ? null : toString(tmp25_safe_receiver);
     } else {
       tmp_19 = tmp24_elvis_lhs;
@@ -472,15 +481,18 @@ function answered($this, event) {
   var tmp27_elvis_lhs = text(shown, 'url');
   var tmp_20 = site(tmp27_elvis_lhs == null ? '' : tmp27_elvis_lhs);
   var key = tmp_20 + '|' + action + '|' + what + '|' + (value == null ? '' : value);
-  if ($this.g14_1.l(key)) {
-    if (!$this.d14_1)
+  if ($this.l14_1.l(key)) {
+    if (!$this.i14_1)
       return invalid($this, 'That step may already have been sent. It is not repeated.');
-    $this.p13_1 = Waiting_Reply_getInstance();
-    $this.b14_1 = 'model';
+    $this.s13_1 = Waiting_Reply_getInstance();
+    $this.e14_1 = 'model';
     return listOf(ask$default($this, 'I see no way on except to repeat a step that may already have gone through: ' + writeStep(action, name, value) + '. I will not repeat it. What should I do?'));
   }
-  if ($this.y13_1.l(key))
+  if ($this.b14_1.l(key)) {
+    if (!$this.i14_1)
+      return invalid($this, 'That step is not part of this job. Take a different one, or finish.');
     return finish$default($this, 'needs_person', 'This step is outside what the job allows: ' + writeStep(action, name, value));
+  }
   var tmp_21 = fingerprint(shown) + key + '|';
   var move = tmp_21 + oneLine(group == null ? '' : group, 120);
   var stillLoading = action === 'wait' && text(shown, 'load') === 'loading';
@@ -488,39 +500,39 @@ function answered($this, event) {
   if (setOf(['scroll', 'wait']).l(action)) {
     tmp_22 = 0;
   } else {
-    var tmp30_elvis_lhs = $this.h14_1.v1(move);
+    var tmp30_elvis_lhs = $this.m14_1.v1(move);
     tmp_22 = tmp30_elvis_lhs == null ? 0 : tmp30_elvis_lhs;
   }
   var times = tmp_22;
   var often = times >= 2;
-  if (move === $this.e14_1 && !stillLoading || often) {
-    if ($this.f14_1 || times > 2) {
-      $this.p13_1 = Waiting_Reply_getInstance();
-      $this.b14_1 = 'model';
+  if (move === $this.j14_1 && !stillLoading || often) {
+    if ($this.k14_1 || times > 2) {
+      $this.s13_1 = Waiting_Reply_getInstance();
+      $this.e14_1 = 'model';
       return listOf(ask$default($this, 'I keep taking the same step and it gets me no further. What should I do?'));
     }
-    $this.f14_1 = true;
+    $this.k14_1 = true;
     if (often) {
-      var tmp16 = $this.h14_1;
+      var tmp16 = $this.m14_1;
       // Inline function 'kotlin.collections.set' call
       var value_0 = times + 1 | 0;
       tmp16.z1(move, value_0);
     }
     return askModel($this, often ? 'You have taken that same step from this same page twice already. Take a different step, finish, or ask.' : 'You tried that step and the page did not change. Try something else.');
   }
-  $this.f14_1 = false;
-  $this.e14_1 = move;
-  var tmp19 = $this.h14_1;
-  var tmp31_elvis_lhs = $this.h14_1.v1(move);
+  $this.k14_1 = false;
+  $this.j14_1 = move;
+  var tmp19 = $this.m14_1;
+  var tmp31_elvis_lhs = $this.m14_1.v1(move);
   // Inline function 'kotlin.collections.set' call
   var value_1 = (tmp31_elvis_lhs == null ? 0 : tmp31_elvis_lhs) + 1 | 0;
   tmp19.z1(move, value_1);
   keep($this, noted);
-  var shownAs = name == null && !(needs.eb('at') == null) ? 'click at ' + toString_0(needs.eb('at')) : action;
+  var shownAs = name == null && !(needs.fb('at') == null) ? 'click at ' + toString_0(needs.fb('at')) : action;
   var tmp_23 = $this;
   var tmp33_elvis_lhs = name == null ? text(needs, 'by') : name;
-  tmp_23.t13_1 = new Step(shownAs, tmp33_elvis_lhs == null ? text(needs, 'url') : tmp33_elvis_lhs, value, text(answer, 'expect'), group);
-  $this.u13_1 = key;
+  tmp_23.w13_1 = new Step(shownAs, tmp33_elvis_lhs == null ? text(needs, 'url') : tmp33_elvis_lhs, value, text(answer, 'expect'), group);
+  $this.x13_1 = key;
   var tmp_24 = $this;
   var tmp_25;
   if (action === 'click') {
@@ -529,12 +541,19 @@ function answered($this, event) {
   } else {
     tmp_25 = 'no';
   }
-  tmp_24.v13_1 = tmp_25;
-  return send($this, message('proposal', Agent$answered$lambda($this, shown, action, needs)));
+  tmp_24.y13_1 = tmp_25;
+  var proposal = message('proposal', Agent$answered$lambda($this, shown, action, needs));
+  if (setOf(['click', 'select']).l(action) && !(name == null) && !$this.h14_1.l(key) && needsThePerson(name, $this.p13_1)) {
+    $this.g14_1 = proposal;
+    $this.s13_1 = Waiting_Reply_getInstance();
+    $this.e14_1 = 'outside';
+    return listOf(ask$default($this, 'The next step would be ' + quoted(name) + ', and that may be hard to take back. Should I press it?'));
+  }
+  return send($this, proposal);
 }
 function fields($this, action, answer, shown) {
-  var controls = refs(shown.eb('elements'));
-  var readable = plus(controls, refs(shown.eb('text')));
+  var controls = refs(shown.fb('elements'));
+  var readable = plus(controls, refs(shown.fb('text')));
   var ref = text(answer, 'ref');
   var tmp;
   switch (action) {
@@ -546,14 +565,14 @@ function fields($this, action, answer, shown) {
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder = new JsonObjectBuilder();
           put(builder, 'ref', ref);
-          tmp_1 = builder.zv();
+          tmp_1 = builder.aw();
         } else {
           tmp_1 = null;
         }
         tmp_0 = tmp_1;
       } else {
-        var tmp_2 = answer.eb('at');
-        var tmp_3 = shown.eb('picture');
+        var tmp_2 = answer.fb('at');
+        var tmp_3 = shown.fb('picture');
         var tmp1_safe_receiver = point(tmp_2, tmp_3 instanceof JsonObject ? tmp_3 : null);
         var tmp_4;
         if (tmp1_safe_receiver == null) {
@@ -562,8 +581,8 @@ function fields($this, action, answer, shown) {
           // Inline function 'kotlin.let' call
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder_0 = new JsonObjectBuilder();
-          builder_0.yv('at', tmp1_safe_receiver);
-          tmp_4 = builder_0.zv();
+          builder_0.zv('at', tmp1_safe_receiver);
+          tmp_4 = builder_0.aw();
         }
         tmp_0 = tmp_4;
       }
@@ -596,7 +615,7 @@ function fields($this, action, answer, shown) {
         var builder_1 = new JsonObjectBuilder();
         put(builder_1, 'ref', ref);
         put(builder_1, 'text', tmp3_safe_receiver);
-        tmp_7 = builder_1.zv();
+        tmp_7 = builder_1.aw();
       }
 
       tmp = tmp_7;
@@ -627,7 +646,7 @@ function fields($this, action, answer, shown) {
         var builder_2 = new JsonObjectBuilder();
         put(builder_2, 'ref', ref);
         put(builder_2, 'option', tmp5_safe_receiver);
-        tmp_10 = builder_2.zv();
+        tmp_10 = builder_2.aw();
       }
 
       tmp = tmp_10;
@@ -656,7 +675,7 @@ function fields($this, action, answer, shown) {
         // Inline function 'kotlinx.serialization.json.buildJsonObject' call
         var builder_3 = new JsonObjectBuilder();
         put(builder_3, 'ref', tmp7_safe_receiver);
-        tmp_13 = builder_3.zv();
+        tmp_13 = builder_3.aw();
       }
 
       tmp = tmp_13;
@@ -669,7 +688,7 @@ function fields($this, action, answer, shown) {
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder_4 = new JsonObjectBuilder();
           put(builder_4, 'ref', ref);
-          tmp_15 = builder_4.zv();
+          tmp_15 = builder_4.aw();
         } else {
           tmp_15 = null;
         }
@@ -698,7 +717,7 @@ function fields($this, action, answer, shown) {
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder_5 = new JsonObjectBuilder();
           put(builder_5, 'by', tmp9_safe_receiver);
-          tmp_18 = builder_5.zv();
+          tmp_18 = builder_5.aw();
         }
         tmp_14 = tmp_18;
       }
@@ -706,18 +725,18 @@ function fields($this, action, answer, shown) {
       tmp = tmp_14;
       break;
     case 'wait':
-      var tmp_19 = answer.eb('for');
+      var tmp_19 = answer.fb('for');
       var wait = tmp_19 instanceof JsonPrimitive ? tmp_19 : null;
       var tmp_20;
       if (wait == null) {
         tmp_20 = null;
-      } else if (wait.nv()) {
+      } else if (wait.ov()) {
         var tmp_21;
-        if (wait.ov() === 'settled') {
+        if (wait.pv() === 'settled') {
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder_6 = new JsonObjectBuilder();
           put(builder_6, 'for', 'settled');
-          tmp_21 = builder_6.zv();
+          tmp_21 = builder_6.aw();
         } else {
           tmp_21 = null;
         }
@@ -746,7 +765,7 @@ function fields($this, action, answer, shown) {
           // Inline function 'kotlinx.serialization.json.buildJsonObject' call
           var builder_7 = new JsonObjectBuilder();
           put_0(builder_7, 'for', tmp11_safe_receiver);
-          tmp_24 = builder_7.zv();
+          tmp_24 = builder_7.aw();
         }
         tmp_20 = tmp_24;
       }
@@ -778,7 +797,7 @@ function fields($this, action, answer, shown) {
         // Inline function 'kotlinx.serialization.json.buildJsonObject' call
         var builder_8 = new JsonObjectBuilder();
         put(builder_8, 'url', tmp13_safe_receiver);
-        tmp_27 = builder_8.zv();
+        tmp_27 = builder_8.aw();
       }
 
       tmp = tmp_27;
@@ -787,7 +806,7 @@ function fields($this, action, answer, shown) {
       // Inline function 'kotlinx.serialization.json.buildJsonObject' call
 
       var builder_9 = new JsonObjectBuilder();
-      tmp = builder_9.zv();
+      tmp = builder_9.aw();
       break;
     default:
       tmp = null;
@@ -797,16 +816,16 @@ function fields($this, action, answer, shown) {
 }
 function decided($this, event) {
   var tmp;
-  if (!$this.p13_1.equals(Waiting_Decision_getInstance())) {
+  if (!$this.s13_1.equals(Waiting_Decision_getInstance())) {
     tmp = true;
   } else {
     var tmp_0 = text(event, 'proposal');
-    var tmp0_safe_receiver = $this.s13_1;
+    var tmp0_safe_receiver = $this.v13_1;
     tmp = !(tmp_0 == (tmp0_safe_receiver == null ? null : text(tmp0_safe_receiver, 'id')));
   }
   if (tmp)
     return emptyList();
-  var tmp1_elvis_lhs = $this.t13_1;
+  var tmp1_elvis_lhs = $this.w13_1;
   var tmp_1;
   if (tmp1_elvis_lhs == null) {
     return emptyList();
@@ -818,49 +837,49 @@ function decided($this, event) {
   var tmp_2;
   switch (decision) {
     case 'ready':
-      $this.w13_1 = false;
-      $this.p13_1 = Waiting_Receipt_getInstance();
+      $this.z13_1 = false;
+      $this.s13_1 = Waiting_Receipt_getInstance();
       tmp_2 = emptyList();
       break;
     case 'needs_approval':
     case 'needs_presence':
-      $this.w13_1 = true;
+      $this.z13_1 = true;
       tmp_2 = emptyList();
       break;
     case 'denied':
-      var refused = $this.w13_1 ? 'This step was not confirmed: ' : 'This step is outside what the job allows: ';
+      var refused = $this.z13_1 ? 'This step was not confirmed: ' : 'This step is outside what the job allows: ';
       var tmp_3;
-      if ($this.w13_1 || $this.k13_1 == null) {
+      if ($this.z13_1 || $this.l13_1 == null) {
         tmp_3 = true;
       } else {
-        $this.x13_1 = $this.x13_1 + 1 | 0;
-        tmp_3 = $this.x13_1 > 1;
+        $this.a14_1 = $this.a14_1 + 1 | 0;
+        tmp_3 = $this.a14_1 > 1;
       }
 
       if (tmp_3)
-        return finish$default($this, 'needs_person', refused + sent.c13());
-      var tmp0 = $this.y13_1;
+        return finish$default($this, 'needs_person', refused + sent.d13());
+      var tmp0 = $this.b14_1;
       // Inline function 'kotlin.collections.plusAssign' call
 
-      var element = $this.u13_1;
+      var element = $this.x13_1;
       tmp0.d(element);
-      sent.a13_1 = 'not done: this job does not allow it';
+      sent.b13_1 = 'not done: this job does not allow it';
       // Inline function 'kotlin.collections.plusAssign' call
 
-      $this.j14_1.d(sent);
+      $this.o14_1.d(sent);
       used($this);
       tmp_2 = look($this);
       break;
     case 'stale':
     case 'unavailable':
-      if ($this.k13_1 == null)
-        return finish$default($this, 'failed', 'The first page could not be opened: ' + sent.c13());
-      sent.a13_1 = decision === 'stale' ? 'not done: the page had changed' : 'not done: not possible on this page';
+      if ($this.l13_1 == null)
+        return finish$default($this, 'failed', 'The first page could not be opened: ' + sent.d13());
+      sent.b13_1 = decision === 'stale' ? 'not done: the page had changed' : 'not done: not possible on this page';
       // Inline function 'kotlin.collections.plusAssign' call
 
-      $this.j14_1.d(sent);
+      $this.o14_1.d(sent);
       if (decision === 'stale')
-        $this.e14_1 = null;
+        $this.j14_1 = null;
       used($this);
       tmp_2 = look($this);
       break;
@@ -871,7 +890,7 @@ function decided($this, event) {
   return tmp_2;
 }
 function received($this, event) {
-  var tmp0_elvis_lhs = $this.t13_1;
+  var tmp0_elvis_lhs = $this.w13_1;
   var tmp;
   if (tmp0_elvis_lhs == null) {
     return emptyList();
@@ -880,59 +899,59 @@ function received($this, event) {
   }
   var sent = tmp;
   var tmp_0;
-  if ($this.s13_1 == null) {
+  if ($this.v13_1 == null) {
     tmp_0 = true;
   } else {
     var tmp_1 = text(event, 'proposal');
-    var tmp1_safe_receiver = $this.s13_1;
+    var tmp1_safe_receiver = $this.v13_1;
     tmp_0 = !(tmp_1 == (tmp1_safe_receiver == null ? null : text(tmp1_safe_receiver, 'id')));
   }
   if (tmp_0)
     return emptyList();
-  if (!$this.p13_1.equals(Waiting_Receipt_getInstance()) && !$this.p13_1.equals(Waiting_Decision_getInstance()))
+  if (!$this.s13_1.equals(Waiting_Receipt_getInstance()) && !$this.s13_1.equals(Waiting_Decision_getInstance()))
     return emptyList();
-  var tmp2_safe_receiver = $this.s13_1;
+  var tmp2_safe_receiver = $this.v13_1;
   var wasOpen = (tmp2_safe_receiver == null ? null : text(tmp2_safe_receiver, 'type')) === 'open';
   var result = text(event, 'result');
   var nothingSeen = result === 'applied' && text(event, 'effect') === 'none';
-  var unknown = result === 'outcome_unknown' || (nothingSeen && ($this.v13_1 === 'yes' || ($this.v13_1 === 'unsure' && $this.n13_1)));
-  $this.s13_1 = null;
-  if (result === 'failed' && $this.w13_1 && event.eb('presence') == null) {
-    sent.a13_1 = 'not done: not confirmed';
+  var unknown = result === 'outcome_unknown' || (nothingSeen && ($this.y13_1 === 'yes' || ($this.y13_1 === 'unsure' && $this.o13_1)));
+  $this.v13_1 = null;
+  if (result === 'failed' && $this.z13_1 && event.fb('presence') == null) {
+    sent.b13_1 = 'not done: not confirmed';
     // Inline function 'kotlin.collections.plusAssign' call
-    $this.j14_1.d(sent);
-    return finish$default($this, 'needs_person', 'This step was not confirmed: ' + writeStep(sent.v12_1, sent.w12_1, sent.x12_1));
+    $this.o14_1.d(sent);
+    return finish$default($this, 'needs_person', 'This step was not confirmed: ' + writeStep(sent.w12_1, sent.x12_1, sent.y12_1));
   }
-  sent.a13_1 = unknown ? 'may or may not have been sent' : nothingSeen ? 'nothing on the page changed' : result === 'applied' && equals(event.eb('matches'), JsonPrimitive_0(false)) ? 'the field does not hold it' : result === 'applied' ? null : result === 'interrupted' ? 'not done: interrupted' : 'not done: it did not reach the page';
+  sent.b13_1 = unknown ? 'may or may not have been sent' : nothingSeen ? 'nothing on the page changed' : result === 'applied' && equals(event.fb('matches'), JsonPrimitive_0(false)) ? 'the field does not hold it' : result === 'applied' ? null : result === 'interrupted' ? 'not done: interrupted' : 'not done: it did not reach the page';
   // Inline function 'kotlin.collections.plusAssign' call
-  $this.j14_1.d(sent);
+  $this.o14_1.d(sent);
   if (unknown) {
-    var tmp4 = $this.g14_1;
+    var tmp4 = $this.l14_1;
     // Inline function 'kotlin.collections.plusAssign' call
-    var element = $this.u13_1;
+    var element = $this.x13_1;
     tmp4.d(element);
   }
   if (text(event, 'effect') === 'scrolled')
-    $this.e14_1 = null;
+    $this.j14_1 = null;
   used($this);
-  if (wasOpen && (!(result === 'applied') || $this.k13_1 == null)) {
-    return finish$default($this, 'failed', 'The first page could not be opened: ' + sent.c13());
+  if (wasOpen && (!(result === 'applied') || $this.l13_1 == null)) {
+    return finish$default($this, 'failed', 'The first page could not be opened: ' + sent.d13());
   }
   if (unknown) {
-    var text_0 = 'I could not tell whether this went through: ' + sent.c13() + '. I will not repeat it. Shall I carry on?';
-    if ($this.q13_1) {
-      $this.c14_1 = text_0;
-      $this.p13_1 = Waiting_Person_getInstance();
+    var text_0 = 'I could not tell whether this went through: ' + sent.d13() + '. I will not repeat it. Shall I carry on?';
+    if ($this.t13_1) {
+      $this.f14_1 = text_0;
+      $this.s13_1 = Waiting_Person_getInstance();
       return emptyList();
     }
-    $this.p13_1 = Waiting_Reply_getInstance();
-    $this.b14_1 = 'unknown';
+    $this.s13_1 = Waiting_Reply_getInstance();
+    $this.e14_1 = 'unknown';
     return listOf(ask$default($this, text_0));
   }
   return look($this);
 }
 function replied($this, event) {
-  if (!(text(event, 'to') == $this.z13_1))
+  if (!(text(event, 'to') == $this.c14_1))
     return emptyList();
   var answer = text(event, 'answer');
   var tmp;
@@ -943,21 +962,21 @@ function replied($this, event) {
     tmp = answer == null ? '' : answer;
   }
   var said = tmp;
-  if ($this.b14_1 === 'wall') {
+  if ($this.e14_1 === 'wall') {
     if (answer === 'no')
       return finish$default($this, 'needs_person', 'The page needs something only you can do, and you chose not to.');
     if (answer === 'text') {
-      var tmp0 = $this.j14_1;
+      var tmp0 = $this.o14_1;
       // Inline function 'kotlin.collections.plusAssign' call
-      var element = new Step('ask', $this.a14_1, said, null);
+      var element = new Step('ask', $this.d14_1, said, null);
       tmp0.d(element);
     }
     return emptyList();
   }
-  if (!$this.p13_1.equals(Waiting_Reply_getInstance()))
+  if (!$this.s13_1.equals(Waiting_Reply_getInstance()))
     return emptyList();
-  $this.z13_1 = null;
-  switch ($this.b14_1) {
+  $this.c14_1 = null;
+  switch ($this.e14_1) {
     case 'start':
       var tmp3_elvis_lhs = address(said, true);
       var tmp_0;
@@ -969,55 +988,114 @@ function replied($this, event) {
 
       var url = tmp_0;
       return open($this, url);
+    case 'outside':
+      var waited = $this.g14_1;
+      $this.g14_1 = null;
+      if (answer === 'yes') {
+        var tmp2 = $this.h14_1;
+        // Inline function 'kotlin.collections.plusAssign' call
+        var element_0 = $this.x13_1;
+        tmp2.d(element_0);
+      }
+
+      var tmp_1;
+      if (answer === 'yes' && !$this.t13_1 && !(waited == null)) {
+        var tmp_2 = text(waited, 'observation');
+        var tmp4_safe_receiver = $this.u13_1;
+        tmp_1 = tmp_2 == (tmp4_safe_receiver == null ? null : text(tmp4_safe_receiver, 'id'));
+      } else {
+        tmp_1 = false;
+      }
+
+      if (tmp_1)
+        return send($this, waited);
+      if (answer === 'no') {
+        var tmp4 = $this.b14_1;
+        // Inline function 'kotlin.collections.plusAssign' call
+        var element_1 = $this.x13_1;
+        tmp4.d(element_1);
+      }
+
+      var tmp5_safe_receiver = $this.w13_1;
+      if (tmp5_safe_receiver == null)
+        null;
+      else {
+        // Inline function 'kotlin.let' call
+        var tmp_3 = tmp5_safe_receiver;
+        switch (answer) {
+          case 'no':
+            tmp_3.b13_1 = 'not done: the person said no';
+            break;
+          case 'yes':
+            tmp_3.b13_1 = 'not done yet: the person said yes';
+            break;
+          default:
+            tmp_3.b13_1 = 'not done: the person was asked';
+            break;
+        }
+        // Inline function 'kotlin.collections.plusAssign' call
+        $this.o14_1.d(tmp5_safe_receiver);
+      }
+
+      $this.w13_1 = null;
+      used($this);
+      if (answer === 'text') {
+        var tmp8 = $this.o14_1;
+        // Inline function 'kotlin.collections.plusAssign' call
+        var element_2 = new Step('ask', $this.d14_1, said, null);
+        tmp8.d(element_2);
+      }
+
+      break;
     case 'unknown':
       if (answer === 'no') {
-        var tmp5_safe_receiver = lastOrNull($this.j14_1);
-        var tmp6_elvis_lhs = tmp5_safe_receiver == null ? null : tmp5_safe_receiver.c13();
-        return finish$default($this, 'stopped', 'Stopped at your word. The last step: ' + (tmp6_elvis_lhs == null ? 'none' : tmp6_elvis_lhs));
+        var tmp7_safe_receiver = lastOrNull($this.o14_1);
+        var tmp8_elvis_lhs = tmp7_safe_receiver == null ? null : tmp7_safe_receiver.d13();
+        return finish$default($this, 'stopped', 'Stopped at your word. The last step: ' + (tmp8_elvis_lhs == null ? 'none' : tmp8_elvis_lhs));
       } else if (answer === 'text') {
-        var tmp2 = $this.j14_1;
+        var tmp10 = $this.o14_1;
         // Inline function 'kotlin.collections.plusAssign' call
-        var element_0 = new Step('ask', $this.a14_1, said, null);
-        tmp2.d(element_0);
+        var element_3 = new Step('ask', $this.d14_1, said, null);
+        tmp10.d(element_3);
       }
 
       break;
     default:
-      var tmp4 = $this.j14_1;
+      var tmp12 = $this.o14_1;
       // Inline function 'kotlin.collections.plusAssign' call
 
-      var element_1 = new Step('ask', $this.a14_1, said, null);
-      tmp4.d(element_1);
+      var element_4 = new Step('ask', $this.d14_1, said, null);
+      tmp12.d(element_4);
       break;
   }
-  $this.e14_1 = null;
-  $this.f14_1 = false;
-  $this.h14_1.b2();
+  $this.j14_1 = null;
+  $this.k14_1 = false;
+  $this.m14_1.b2();
   return look($this);
 }
 function control($this, event) {
-  if ($this.k13_1 == null || !(text(event, 'surface') == $this.k13_1))
+  if ($this.l13_1 == null || !(text(event, 'surface') == $this.l13_1))
     return emptyList();
   var tmp;
   switch (text(event, 'holder')) {
     case 'user':
-      $this.q13_1 = true;
-      if ($this.p13_1.equals(Waiting_Model_getInstance()) || $this.p13_1.equals(Waiting_Observation_getInstance()))
-        $this.p13_1 = Waiting_Person_getInstance();
+      $this.t13_1 = true;
+      if ($this.s13_1.equals(Waiting_Model_getInstance()) || $this.s13_1.equals(Waiting_Observation_getInstance()))
+        $this.s13_1 = Waiting_Person_getInstance();
       tmp = emptyList();
       break;
     case 'agent':
-      $this.q13_1 = false;
-      var owed = $this.c14_1;
+      $this.t13_1 = false;
+      var owed = $this.f14_1;
       var tmp_0;
       if (!(owed == null)) {
-        $this.c14_1 = null;
-        $this.p13_1 = Waiting_Reply_getInstance();
-        $this.b14_1 = 'unknown';
+        $this.f14_1 = null;
+        $this.s13_1 = Waiting_Reply_getInstance();
+        $this.e14_1 = 'unknown';
         tmp_0 = listOf(ask$default($this, owed));
-      } else if ($this.p13_1.equals(Waiting_Person_getInstance())) {
-        if ($this.b14_1 === 'wall')
-          $this.z13_1 = null;
+      } else if ($this.s13_1.equals(Waiting_Person_getInstance())) {
+        if ($this.e14_1 === 'wall')
+          $this.c14_1 = null;
         tmp_0 = observe($this);
       } else {
         tmp_0 = emptyList();
@@ -1032,16 +1110,16 @@ function control($this, event) {
   return tmp;
 }
 function handedOver($this, event) {
-  if (!(text(event, 'to') === 'user') || !(text(event, 'surface') == $this.k13_1))
+  if (!(text(event, 'to') === 'user') || !(text(event, 'surface') == $this.l13_1))
     return emptyList();
   if (text(event, 'result') === 'live') {
-    $this.q13_1 = true;
-    if ($this.p13_1.equals(Waiting_Model_getInstance()) || $this.p13_1.equals(Waiting_Observation_getInstance()))
-      $this.p13_1 = Waiting_Person_getInstance();
+    $this.t13_1 = true;
+    if ($this.s13_1.equals(Waiting_Model_getInstance()) || $this.s13_1.equals(Waiting_Observation_getInstance()))
+      $this.s13_1 = Waiting_Person_getInstance();
     return emptyList();
   }
   var tmp;
-  if ($this.p13_1.equals(Waiting_Person_getInstance()) && $this.b14_1 === 'wall') {
+  if ($this.s13_1.equals(Waiting_Person_getInstance()) && $this.e14_1 === 'wall') {
     tmp = finish$default($this, 'needs_person', 'This page needs something only you can do, and this browser could not hand you the page.');
   } else {
     tmp = emptyList();
@@ -1049,17 +1127,17 @@ function handedOver($this, event) {
   return tmp;
 }
 function stopped($this, reason) {
-  var sent = $this.t13_1;
+  var sent = $this.w13_1;
   var tmp;
-  if (!($this.s13_1 == null) && !(sent == null) && $this.p13_1.equals(Waiting_Receipt_getInstance())) {
-    tmp = sent.c13() + ' was on its way, and whether it happened is not known.';
+  if (!($this.v13_1 == null) && !(sent == null) && $this.s13_1.equals(Waiting_Receipt_getInstance())) {
+    tmp = sent.d13() + ' was on its way, and whether it happened is not known.';
   } else {
-    if (!($this.s13_1 == null) && !(sent == null)) {
-      tmp = sent.c13() + ' was asked for and had not started.';
+    if (!($this.v13_1 == null) && !(sent == null)) {
+      tmp = sent.d13() + ' was asked for and had not started.';
     } else {
       // Inline function 'kotlin.collections.isNotEmpty' call
-      if (!$this.j14_1.k()) {
-        tmp = last($this.j14_1).c13();
+      if (!$this.o14_1.k()) {
+        tmp = last($this.o14_1).d13();
       } else {
         tmp = 'Nothing had been done.';
       }
@@ -1070,25 +1148,25 @@ function stopped($this, reason) {
   return finish$default($this, 'stopped', why + ' The last step: ' + last_0);
 }
 function invalid($this, reason) {
-  if ($this.d14_1)
+  if ($this.i14_1)
     return finish$default($this, 'failed', 'The model gave two answers that could not be used. The last problem: ' + reason);
-  $this.d14_1 = true;
+  $this.i14_1 = true;
   return askModel($this, reason);
 }
 function used($this) {
-  $this.l13_1 = $this.l13_1 - 1 | 0;
-  if ($this.l13_1 <= 0)
-    $this.m13_1 = true;
+  $this.m13_1 = $this.m13_1 - 1 | 0;
+  if ($this.m13_1 <= 0)
+    $this.n13_1 = true;
 }
 function look($this) {
-  if (!$this.q13_1)
+  if (!$this.t13_1)
     return observe($this);
-  $this.p13_1 = Waiting_Person_getInstance();
-  $this.b14_1 = '';
+  $this.s13_1 = Waiting_Person_getInstance();
+  $this.e14_1 = '';
   return emptyList();
 }
 function observe($this) {
-  var tmp0_elvis_lhs = $this.k13_1;
+  var tmp0_elvis_lhs = $this.l13_1;
   var tmp;
   if (tmp0_elvis_lhs == null) {
     return finish$default($this, 'failed', 'No page is open to look at.');
@@ -1096,11 +1174,11 @@ function observe($this) {
     tmp = tmp0_elvis_lhs;
   }
   var on = tmp;
-  $this.p13_1 = Waiting_Observation_getInstance();
+  $this.s13_1 = Waiting_Observation_getInstance();
   return listOf(message('observe', Agent$observe$lambda(on, $this)));
 }
 function askModel($this, again) {
-  var tmp0_elvis_lhs = $this.r13_1;
+  var tmp0_elvis_lhs = $this.u13_1;
   var tmp;
   if (tmp0_elvis_lhs == null) {
     return emptyList();
@@ -1108,9 +1186,9 @@ function askModel($this, again) {
     tmp = tmp0_elvis_lhs;
   }
   var shown = tmp;
-  $this.p13_1 = Waiting_Model_getInstance();
+  $this.s13_1 = Waiting_Model_getInstance();
   // Inline function 'kotlin.collections.mapIndexed' call
-  var this_0 = $this.j14_1;
+  var this_0 = $this.o14_1;
   // Inline function 'kotlin.collections.mapIndexedTo' call
   var destination = ArrayList_init_$Create$(collectionSizeOrDefault(this_0, 10));
   var index = 0;
@@ -1120,7 +1198,7 @@ function askModel($this, again) {
     var _unary__edvuaz = index;
     index = _unary__edvuaz + 1 | 0;
     var index_0 = checkIndexOverflow(_unary__edvuaz);
-    var tmp$ret$0 = item.b13(index_0 === get_lastIndex($this.j14_1));
+    var tmp$ret$0 = item.c13(index_0 === get_lastIndex($this.o14_1));
     destination.d(tmp$ret$0);
   }
   var lines = destination;
@@ -1131,24 +1209,24 @@ function askModel$default($this, again, $super) {
   return askModel($this, again);
 }
 function keep($this, note) {
-  if (note == null || $this.i14_1.l(note))
+  if (note == null || $this.n14_1.l(note))
     return Unit_instance;
   // Inline function 'kotlin.collections.plusAssign' call
-  $this.i14_1.d(note);
-  if ($this.i14_1.i() > 8) {
-    $this.i14_1.t3(0);
+  $this.n14_1.d(note);
+  if ($this.n14_1.i() > 8) {
+    $this.n14_1.t3(0);
   }
 }
 function send($this, what) {
-  $this.s13_1 = what;
-  $this.w13_1 = false;
-  $this.p13_1 = Waiting_Decision_getInstance();
+  $this.v13_1 = what;
+  $this.z13_1 = false;
+  $this.s13_1 = Waiting_Decision_getInstance();
   return listOf(what);
 }
 function ask($this, text, wants) {
   var id = next($this, 'q');
-  $this.z13_1 = id;
-  $this.a14_1 = text;
+  $this.c14_1 = id;
+  $this.d14_1 = text;
   return message('ask', Agent$ask$lambda(id, text, wants));
 }
 function ask$default($this, text, wants, $super) {
@@ -1157,12 +1235,12 @@ function ask$default($this, text, wants, $super) {
 }
 function finish($this, outcome, text, from) {
   var finished = message('finished', Agent$finish$lambda($this, outcome, text, from));
-  $this.i13_1 = null;
-  $this.p13_1 = Waiting_Nothing_getInstance();
-  $this.s13_1 = null;
-  $this.t13_1 = null;
-  $this.z13_1 = null;
+  $this.j13_1 = null;
+  $this.s13_1 = Waiting_Nothing_getInstance();
+  $this.v13_1 = null;
+  $this.w13_1 = null;
   $this.c14_1 = null;
+  $this.f14_1 = null;
   return listOf(finished);
 }
 function finish$default($this, outcome, text, from, $super) {
@@ -1170,8 +1248,8 @@ function finish$default($this, outcome, text, from, $super) {
   return finish($this, outcome, text, from);
 }
 function next($this, prefix) {
-  $this.k14_1 = $this.k14_1 + 1 | 0;
-  return prefix + '-' + $this.k14_1;
+  $this.p14_1 = $this.p14_1 + 1 | 0;
+  return prefix + '-' + $this.p14_1;
 }
 function Agent$begin$lambda($id) {
   return function ($this$message) {
@@ -1192,7 +1270,7 @@ function Agent$begin$lambda_0($id) {
 function Agent$open$lambda(this$0, $url) {
   return function ($this$message) {
     put($this$message, 'id', next(this$0, 'p'));
-    var tmp0_elvis_lhs = this$0.i13_1;
+    var tmp0_elvis_lhs = this$0.j13_1;
     put($this$message, 'task', tmp0_elvis_lhs == null ? '' : tmp0_elvis_lhs);
     put($this$message, 'url', $url);
     return Unit_instance;
@@ -1212,7 +1290,7 @@ function Agent$answered$lambda(this$0, $shown, $action, $needs) {
       var field = _destruct__k2r9zo.r1();
       // Inline function 'kotlin.collections.component2' call
       var content = _destruct__k2r9zo.s1();
-      $this$message.yv(field, content);
+      $this$message.zv(field, content);
     }
     return Unit_instance;
   };
@@ -1220,7 +1298,7 @@ function Agent$answered$lambda(this$0, $shown, $action, $needs) {
 function Agent$observe$lambda($on, this$0) {
   return function ($this$message) {
     put($this$message, 'surface', $on);
-    put_0($this$message, 'limit', this$0.d13_1);
+    put_0($this$message, 'limit', this$0.e13_1);
     put_1($this$message, 'picture', _get_picture__n32swj(this$0));
     return Unit_instance;
   };
@@ -1239,7 +1317,7 @@ function Agent$askModel$lambda$lambda($lines) {
 function Agent$askModel$lambda$lambda_0(this$0) {
   return function ($this$putJsonArray) {
     // Inline function 'kotlin.collections.forEach' call
-    var _iterator__ex2g4s = this$0.i14_1.f();
+    var _iterator__ex2g4s = this$0.n14_1.f();
     while (_iterator__ex2g4s.g()) {
       var element = _iterator__ex2g4s.h();
       add($this$putJsonArray, element);
@@ -1251,18 +1329,18 @@ function Agent$askModel$lambda($shown, this$0, $lines, $again) {
   return function ($this$message) {
     var tmp0_elvis_lhs = text($shown, 'id');
     put($this$message, 'observation', tmp0_elvis_lhs == null ? '' : tmp0_elvis_lhs);
-    put($this$message, 'task', this$0.j13_1);
+    put($this$message, 'task', this$0.k13_1);
     putJsonArray($this$message, 'done', Agent$askModel$lambda$lambda($lines));
-    $this$message.yv('page', $shown);
-    put_0($this$message, 'steps_left', this$0.l13_1);
+    $this$message.zv('page', $shown);
+    put_0($this$message, 'steps_left', this$0.m13_1);
     put($this$message, 'rules', rules(_get_picture__n32swj(this$0)));
     var tmp;
     // Inline function 'kotlin.collections.isNotEmpty' call
-    if (!this$0.i14_1.k()) {
+    if (!this$0.n14_1.k()) {
       putJsonArray($this$message, 'notes', Agent$askModel$lambda$lambda_0(this$0));
       tmp = Unit_instance;
     }
-    put($this$message, 'prompt', writePrompt(this$0.j13_1, $lines, $shown, this$0.d13_1, $again, this$0.i14_1));
+    put($this$message, 'prompt', writePrompt(this$0.k13_1, $lines, $shown, this$0.e13_1, $again, this$0.n14_1));
     var tmp1_safe_receiver = $again;
     if (tmp1_safe_receiver == null)
       null;
@@ -1295,7 +1373,7 @@ function Agent$finish$lambda$lambda($it) {
 }
 function Agent$finish$lambda(this$0, $outcome, $text, $from) {
   return function ($this$message) {
-    var tmp0_elvis_lhs = this$0.i13_1;
+    var tmp0_elvis_lhs = this$0.j13_1;
     put($this$message, 'task', tmp0_elvis_lhs == null ? '' : tmp0_elvis_lhs);
     put($this$message, 'outcome', $outcome);
     put($this$message, 'text', $text);
@@ -1340,54 +1418,62 @@ function Waiting_Person_getInstance() {
 function Agent(limit, modelLooks) {
   limit = limit === VOID ? 6000 : limit;
   modelLooks = modelLooks === VOID ? false : modelLooks;
-  this.d13_1 = limit;
-  this.e13_1 = modelLooks;
-  this.f13_1 = true;
+  this.e13_1 = limit;
+  this.f13_1 = modelLooks;
   this.g13_1 = true;
-  this.h13_1 = emptySet();
-  this.i13_1 = null;
-  this.j13_1 = '';
-  this.k13_1 = null;
-  this.l13_1 = 0;
-  this.m13_1 = false;
+  this.h13_1 = true;
+  this.i13_1 = emptySet();
+  this.j13_1 = null;
+  this.k13_1 = '';
+  this.l13_1 = null;
+  this.m13_1 = 0;
   this.n13_1 = false;
+  this.o13_1 = false;
+  this.p13_1 = false;
   var tmp = this;
   // Inline function 'kotlin.collections.mutableMapOf' call
-  tmp.o13_1 = LinkedHashMap_init_$Create$();
-  this.p13_1 = Waiting_Nothing_getInstance();
-  this.q13_1 = false;
-  this.r13_1 = null;
-  this.s13_1 = null;
-  this.t13_1 = null;
-  this.u13_1 = '';
-  this.v13_1 = 'no';
-  this.w13_1 = false;
-  this.x13_1 = 0;
+  tmp.q13_1 = LinkedHashMap_init_$Create$();
   var tmp_0 = this;
-  // Inline function 'kotlin.collections.mutableSetOf' call
-  tmp_0.y13_1 = LinkedHashSet_init_$Create$();
-  this.z13_1 = null;
-  this.a14_1 = '';
-  this.b14_1 = '';
-  this.c14_1 = null;
-  this.d14_1 = false;
-  this.e14_1 = null;
-  this.f14_1 = false;
+  // Inline function 'kotlin.collections.mutableMapOf' call
+  tmp_0.r13_1 = LinkedHashMap_init_$Create$();
+  this.s13_1 = Waiting_Nothing_getInstance();
+  this.t13_1 = false;
+  this.u13_1 = null;
+  this.v13_1 = null;
+  this.w13_1 = null;
+  this.x13_1 = '';
+  this.y13_1 = 'no';
+  this.z13_1 = false;
+  this.a14_1 = 0;
   var tmp_1 = this;
   // Inline function 'kotlin.collections.mutableSetOf' call
-  tmp_1.g14_1 = LinkedHashSet_init_$Create$();
+  tmp_1.b14_1 = LinkedHashSet_init_$Create$();
+  this.c14_1 = null;
+  this.d14_1 = '';
+  this.e14_1 = '';
+  this.f14_1 = null;
+  this.g14_1 = null;
   var tmp_2 = this;
-  // Inline function 'kotlin.collections.mutableMapOf' call
-  tmp_2.h14_1 = LinkedHashMap_init_$Create$();
+  // Inline function 'kotlin.collections.mutableSetOf' call
+  tmp_2.h14_1 = LinkedHashSet_init_$Create$();
+  this.i14_1 = false;
+  this.j14_1 = null;
+  this.k14_1 = false;
   var tmp_3 = this;
-  // Inline function 'kotlin.collections.mutableListOf' call
-  tmp_3.i14_1 = ArrayList_init_$Create$_0();
+  // Inline function 'kotlin.collections.mutableSetOf' call
+  tmp_3.l14_1 = LinkedHashSet_init_$Create$();
   var tmp_4 = this;
+  // Inline function 'kotlin.collections.mutableMapOf' call
+  tmp_4.m14_1 = LinkedHashMap_init_$Create$();
+  var tmp_5 = this;
   // Inline function 'kotlin.collections.mutableListOf' call
-  tmp_4.j14_1 = ArrayList_init_$Create$_0();
-  this.k14_1 = 0;
+  tmp_5.n14_1 = ArrayList_init_$Create$_0();
+  var tmp_6 = this;
+  // Inline function 'kotlin.collections.mutableListOf' call
+  tmp_6.o14_1 = ArrayList_init_$Create$_0();
+  this.p14_1 = 0;
 }
-protoOf(Agent).l14 = function (event) {
+protoOf(Agent).q14 = function (event) {
   var tmp0_elvis_lhs = text(event, 'type');
   var tmp;
   if (tmp0_elvis_lhs == null) {
@@ -1398,7 +1484,7 @@ protoOf(Agent).l14 = function (event) {
   var type = tmp;
   if (type === 'hello') {
     var tmp_0 = this;
-    var tmp_1 = event.eb('actions');
+    var tmp_1 = event.fb('actions');
     // Inline function 'kotlin.collections.orEmpty' call
     var tmp0_elvis_lhs_0 = tmp_1 instanceof JsonArray ? tmp_1 : null;
     // Inline function 'kotlin.collections.mapNotNull' call
@@ -1416,7 +1502,7 @@ protoOf(Agent).l14 = function (event) {
       } else {
         // Inline function 'kotlin.takeIf' call
         var tmp_3;
-        if (tmp0_safe_receiver.nv()) {
+        if (tmp0_safe_receiver.ov()) {
           tmp_3 = tmp0_safe_receiver;
         } else {
           tmp_3 = null;
@@ -1424,7 +1510,7 @@ protoOf(Agent).l14 = function (event) {
         tmp_2 = tmp_3;
       }
       var tmp1_safe_receiver = tmp_2;
-      var tmp0_safe_receiver_0 = tmp1_safe_receiver == null ? null : tmp1_safe_receiver.ov();
+      var tmp0_safe_receiver_0 = tmp1_safe_receiver == null ? null : tmp1_safe_receiver.pv();
       if (tmp0_safe_receiver_0 == null)
         null;
       else {
@@ -1432,9 +1518,9 @@ protoOf(Agent).l14 = function (event) {
         destination.d(tmp0_safe_receiver_0);
       }
     }
-    tmp_0.h13_1 = toSet(destination);
-    this.f13_1 = flag(event, 'picture');
-    this.g13_1 = text(event, 'handoff') === 'live';
+    tmp_0.i13_1 = toSet(destination);
+    this.g13_1 = flag(event, 'picture');
+    this.h13_1 = text(event, 'handoff') === 'live';
     return emptyList();
   }
   if (type === 'grant') {
@@ -1458,7 +1544,7 @@ protoOf(Agent).l14 = function (event) {
     if (tmp_6) {
       tmp_5 = true;
     } else {
-      var tmp_7 = event.eb('allows');
+      var tmp_7 = event.fb('allows');
       // Inline function 'kotlin.collections.orEmpty' call
       var tmp0_elvis_lhs_1 = tmp_7 instanceof JsonArray ? tmp_7 : null;
       var tmp6 = tmp0_elvis_lhs_1 == null ? emptyList() : tmp0_elvis_lhs_1;
@@ -1489,72 +1575,83 @@ protoOf(Agent).l14 = function (event) {
     }
     var sends = tmp_5;
     // Inline function 'kotlin.collections.set' call
-    this.o13_1.z1(about, sends);
-    if (about === this.i13_1)
-      this.n13_1 = sends;
+    this.r13_1.z1(about, sends);
+    var tmp13 = this.q13_1;
+    // Inline function 'kotlin.collections.contains' call
+    // Inline function 'kotlin.collections.containsKey' call
+    // Inline function 'kotlin.collections.set' call
+    var value = (isInterface(event, KtMap) ? event : THROW_CCE()).t1('spend');
+    tmp13.z1(about, value);
+    if (about === this.j13_1) {
+      this.o13_1 = sends;
+      var tmp_9 = this;
+      // Inline function 'kotlin.collections.contains' call
+      // Inline function 'kotlin.collections.containsKey' call
+      tmp_9.p13_1 = (isInterface(event, KtMap) ? event : THROW_CCE()).t1('spend');
+    }
     return emptyList();
   }
   if (type === 'task')
     return begin(this, event);
-  var tmp2_elvis_lhs = this.i13_1;
-  var tmp_9;
+  var tmp2_elvis_lhs = this.j13_1;
+  var tmp_10;
   if (tmp2_elvis_lhs == null) {
     return emptyList();
   } else {
-    tmp_9 = tmp2_elvis_lhs;
+    tmp_10 = tmp2_elvis_lhs;
   }
-  var current = tmp_9;
-  var tmp_10;
+  var current = tmp_10;
+  var tmp_11;
   switch (type) {
     case 'stop':
-      var tmp_11;
+      var tmp_12;
       if (text(event, 'task') === current) {
         var tmp4_elvis_lhs = text(event, 'reason');
-        tmp_11 = stopped(this, tmp4_elvis_lhs == null ? 'person' : tmp4_elvis_lhs);
+        tmp_12 = stopped(this, tmp4_elvis_lhs == null ? 'person' : tmp4_elvis_lhs);
       } else {
-        tmp_11 = emptyList();
+        tmp_12 = emptyList();
       }
 
-      tmp_10 = tmp_11;
+      tmp_11 = tmp_12;
       break;
     case 'surface':
-      if (this.k13_1 == null && text(event, 'owner') === 'agent')
-        this.k13_1 = text(event, 'surface');
-      tmp_10 = emptyList();
+      if (this.l13_1 == null && text(event, 'owner') === 'agent')
+        this.l13_1 = text(event, 'surface');
+      tmp_11 = emptyList();
       break;
     case 'observation':
-      tmp_10 = seen(this, event);
+      tmp_11 = seen(this, event);
       break;
     case 'modelAnswer':
-      tmp_10 = answered(this, event);
+      tmp_11 = answered(this, event);
       break;
     case 'decision':
-      tmp_10 = decided(this, event);
+      tmp_11 = decided(this, event);
       break;
     case 'receipt':
-      tmp_10 = received(this, event);
+      tmp_11 = received(this, event);
       break;
     case 'reply':
-      tmp_10 = replied(this, event);
+      tmp_11 = replied(this, event);
       break;
     case 'control':
-      tmp_10 = control(this, event);
+      tmp_11 = control(this, event);
       break;
     case 'handoff':
-      tmp_10 = handedOver(this, event);
+      tmp_11 = handedOver(this, event);
       break;
     default:
-      tmp_10 = emptyList();
+      tmp_11 = emptyList();
       break;
   }
-  return tmp_10;
+  return tmp_11;
 };
 function message(type, fill) {
   // Inline function 'kotlinx.serialization.json.buildJsonObject' call
   var builder = new JsonObjectBuilder();
   put(builder, 'type', type);
   fill(builder);
-  return builder.zv();
+  return builder.aw();
 }
 function refs(list) {
   // Inline function 'kotlin.collections.mapNotNull' call
@@ -1679,7 +1776,7 @@ function point(at, picture) {
   } else {
     // Inline function 'kotlin.takeIf' call
     var tmp_2;
-    if (!tmp1_safe_receiver.nv()) {
+    if (!tmp1_safe_receiver.ov()) {
       tmp_2 = tmp1_safe_receiver;
     } else {
       tmp_2 = null;
@@ -1703,7 +1800,7 @@ function point(at, picture) {
   } else {
     // Inline function 'kotlin.takeIf' call
     var tmp_6;
-    if (!tmp4_safe_receiver.nv()) {
+    if (!tmp4_safe_receiver.ov()) {
       tmp_6 = tmp4_safe_receiver;
     } else {
       tmp_6 = null;
@@ -1719,7 +1816,7 @@ function point(at, picture) {
     tmp_7 = tmp6_elvis_lhs;
   }
   var y = tmp_7;
-  var tmp_8 = picture.eb('width');
+  var tmp_8 = picture.fb('width');
   var tmp7_safe_receiver = tmp_8 instanceof JsonPrimitive ? tmp_8 : null;
   var tmp8_elvis_lhs = tmp7_safe_receiver == null ? null : get_doubleOrNull(tmp7_safe_receiver);
   var tmp_9;
@@ -1729,7 +1826,7 @@ function point(at, picture) {
     tmp_9 = tmp8_elvis_lhs;
   }
   var width = tmp_9;
-  var tmp_10 = picture.eb('height');
+  var tmp_10 = picture.fb('height');
   var tmp9_safe_receiver = tmp_10 instanceof JsonPrimitive ? tmp_10 : null;
   var tmp10_elvis_lhs = tmp9_safe_receiver == null ? null : get_doubleOrNull(tmp9_safe_receiver);
   var tmp_11;
@@ -1762,7 +1859,7 @@ function land(page, at) {
     tmp_2 = tmp3_elvis_lhs;
   }
   var y = tmp_2;
-  var tmp_3 = page.eb('boxes');
+  var tmp_3 = page.fb('boxes');
   // Inline function 'kotlin.collections.orEmpty' call
   var tmp0_elvis_lhs = tmp_3 instanceof JsonObject ? tmp_3 : null;
   // Inline function 'kotlin.collections.mapNotNull' call
@@ -1839,10 +1936,10 @@ function land(page, at) {
       tmp$ret$22 = minElem;
       break $l$block_1;
     }
-    var minValue = minElem.qc_1;
+    var minValue = minElem.rc_1;
     do {
       var e = iterator.h();
-      var v = e.qc_1;
+      var v = e.rc_1;
       if (compareTo(minValue, v) > 0) {
         minElem = e;
         minValue = v;
@@ -1852,18 +1949,18 @@ function land(page, at) {
     tmp$ret$22 = minElem;
   }
   var tmp4_safe_receiver = tmp$ret$22;
-  return tmp4_safe_receiver == null ? null : tmp4_safe_receiver.rc_1;
+  return tmp4_safe_receiver == null ? null : tmp4_safe_receiver.sc_1;
 }
 function fingerprint(page) {
   var tmp0_elvis_lhs = text(page, 'url');
   var tmp = (tmp0_elvis_lhs == null ? '' : tmp0_elvis_lhs) + '|';
-  var tmp_0 = objects(page.eb('elements'));
+  var tmp_0 = objects(page.fb('elements'));
   var tmp_1 = tmp + joinToString(tmp_0, ',', VOID, VOID, VOID, VOID, fingerprint$lambda) + '|';
-  var tmp_2 = objects(page.eb('text'));
+  var tmp_2 = objects(page.fb('text'));
   return tmp_1 + joinToString(tmp_2, ',', VOID, VOID, VOID, VOID, fingerprint$lambda_0) + '|';
 }
 function fingerprint$lambda(it) {
-  return '' + text(it, 'role') + ':' + text(it, 'name') + ':' + toString_0(it.eb('enabled')) + ':' + toString_0(it.eb('filled'));
+  return '' + text(it, 'role') + ':' + text(it, 'name') + ':' + toString_0(it.fb('enabled')) + ':' + toString_0(it.fb('filled'));
 }
 function fingerprint$lambda_0(it) {
   var tmp0_elvis_lhs = text(it, 'text');
@@ -2013,14 +2110,14 @@ function writePage(page, limit) {
     var element = 'The page is still loading.';
     lines.d(element);
   }
-  var tmp_0 = page.eb('complete');
+  var tmp_0 = page.fb('complete');
   var complete = tmp_0 instanceof JsonObject ? tmp_0 : null;
   if (!(flag(complete, 'text') && flag(complete, 'elements'))) {
     // Inline function 'kotlin.collections.plusAssign' call
     var element_0 = 'Only part of the page is listed here.';
     lines.d(element_0);
   }
-  var tmp_1 = page.eb('barrier');
+  var tmp_1 = page.fb('barrier');
   var tmp2_safe_receiver = tmp_1 instanceof JsonObject ? tmp_1 : null;
   var tmp3_elvis_lhs = tmp2_safe_receiver == null ? null : text(tmp2_safe_receiver, 'kind');
   var barrier = tmp3_elvis_lhs == null ? 'none' : tmp3_elvis_lhs;
@@ -2033,11 +2130,11 @@ function writePage(page, limit) {
     var element_2 = 'The page is blocked by: ' + barrier;
     lines.d(element_2);
   }
-  var tmp_2 = page.eb('boxes');
+  var tmp_2 = page.fb('boxes');
   var tmp4_safe_receiver = tmp_2 instanceof JsonObject ? tmp_2 : null;
   var tmp5_elvis_lhs = tmp4_safe_receiver == null ? null : tmp4_safe_receiver.w1();
   var onScreen = tmp5_elvis_lhs == null ? emptySet() : tmp5_elvis_lhs;
-  var controls = objects(page.eb('elements'));
+  var controls = objects(page.fb('elements'));
   // Inline function 'kotlin.collections.filter' call
   // Inline function 'kotlin.collections.filterTo' call
   var destination = ArrayList_init_$Create$_0();
@@ -2059,7 +2156,7 @@ function writePage(page, limit) {
   }
   var tmp_3 = to('Controls on screen:', destination_0);
   // Inline function 'kotlin.collections.map' call
-  var this_0 = objects(page.eb('text'));
+  var this_0 = objects(page.fb('text'));
   // Inline function 'kotlin.collections.mapTo' call
   var destination_1 = ArrayList_init_$Create$(collectionSizeOrDefault(this_0, 10));
   var _iterator__ex2g4s_1 = this_0.f();
@@ -2102,8 +2199,8 @@ function writePage(page, limit) {
   var _iterator__ex2g4s_4 = blocks.f();
   while (_iterator__ex2g4s_4.g()) {
     var _destruct__k2r9zo = _iterator__ex2g4s_4.h();
-    var heading = _destruct__k2r9zo.vc();
-    var items = _destruct__k2r9zo.wc();
+    var heading = _destruct__k2r9zo.wc();
+    var items = _destruct__k2r9zo.xc();
     // Inline function 'kotlin.collections.isNotEmpty' call
     if (!items.k()) {
       // Inline function 'kotlin.collections.plusAssign' call
@@ -2164,7 +2261,7 @@ function control_0(element) {
     tmp_5 = null;
   }
   var tmp_6 = tmp_5;
-  var tmp_7 = element.eb('checked');
+  var tmp_7 = element.fb('checked');
   var tmp0_safe_receiver = tmp_7 instanceof JsonPrimitive ? tmp_7 : null;
   var tmp_8;
   switch (tmp0_safe_receiver == null ? null : get_booleanOrNull(tmp0_safe_receiver)) {
@@ -2216,7 +2313,7 @@ function control_0(element) {
 }
 function readAnswer(text) {
   _init_properties_Format_kt__2ssrop();
-  var words = Regex_init_$Create$('<think>[\\s\\S]*?<\/think>').ua(text, '');
+  var words = Regex_init_$Create$('<think>[\\s\\S]*?<\/think>').va(text, '');
   var start = indexOf(words, _Char___init__impl__6a9atx(123));
   while (start >= 0) {
     var end = closing(words, start);
@@ -2229,7 +2326,7 @@ function readAnswer(text) {
         var endIndex = end + 1 | 0;
         // Inline function 'kotlin.js.asDynamic' call
         var tmp$ret$1 = words.substring(tmp1, endIndex);
-        tmp = tmp_0.eu(tmp$ret$1);
+        tmp = tmp_0.fu(tmp$ret$1);
       } catch ($p) {
         var tmp_1;
         if ($p instanceof IllegalArgumentException) {
@@ -2266,7 +2363,7 @@ function settle(answer, page) {
     tmp = tmp0_elvis_lhs;
   }
   var ref = tmp;
-  var tmp0 = objects(page.eb('elements'));
+  var tmp0 = objects(page.fb('elements'));
   var tmp$ret$1;
   $l$block: {
     // Inline function 'kotlin.collections.firstOrNull' call
@@ -2395,7 +2492,7 @@ function site(url) {
 }
 function text(_this__u8e3s4, key) {
   _init_properties_Format_kt__2ssrop();
-  var tmp = _this__u8e3s4.eb(key);
+  var tmp = _this__u8e3s4.fb(key);
   var tmp0_safe_receiver = tmp instanceof JsonPrimitive ? tmp : null;
   var tmp_0;
   if (tmp0_safe_receiver == null) {
@@ -2403,7 +2500,7 @@ function text(_this__u8e3s4, key) {
   } else {
     // Inline function 'kotlin.takeIf' call
     var tmp_1;
-    if (tmp0_safe_receiver.nv()) {
+    if (tmp0_safe_receiver.ov()) {
       tmp_1 = tmp0_safe_receiver;
     } else {
       tmp_1 = null;
@@ -2411,11 +2508,11 @@ function text(_this__u8e3s4, key) {
     tmp_0 = tmp_1;
   }
   var tmp1_safe_receiver = tmp_0;
-  return tmp1_safe_receiver == null ? null : tmp1_safe_receiver.ov();
+  return tmp1_safe_receiver == null ? null : tmp1_safe_receiver.pv();
 }
 function flag(_this__u8e3s4, key) {
   _init_properties_Format_kt__2ssrop();
-  var tmp = _this__u8e3s4 == null ? null : _this__u8e3s4.eb(key);
+  var tmp = _this__u8e3s4 == null ? null : _this__u8e3s4.fb(key);
   var tmp1_safe_receiver = tmp instanceof JsonPrimitive ? tmp : null;
   return (tmp1_safe_receiver == null ? null : get_booleanOrNull(tmp1_safe_receiver)) === true;
 }
@@ -2505,12 +2602,130 @@ function _init_properties_Format_kt__2ssrop() {
     FIELDS = setOf(['textbox', 'searchbox', 'spinbutton']);
   }
 }
+function get_GRAVE() {
+  _init_properties_Guard_kt__spkwj7();
+  return GRAVE;
+}
+var GRAVE;
+function get_MILD() {
+  _init_properties_Guard_kt__spkwj7();
+  return MILD;
+}
+var MILD;
+var Grave_Account_instance;
+var Grave_Money_instance;
+var Grave_Access_instance;
+var Grave_entriesInitialized;
+function Grave_initEntries() {
+  if (Grave_entriesInitialized)
+    return Unit_instance;
+  Grave_entriesInitialized = true;
+  Grave_Account_instance = new Grave('Account', 0);
+  Grave_Money_instance = new Grave('Money', 1);
+  Grave_Access_instance = new Grave('Access', 2);
+}
+function Grave(name, ordinal) {
+  Enum.call(this, name, ordinal);
+}
+function grave(name) {
+  _init_properties_Guard_kt__spkwj7();
+  // Inline function 'kotlin.text.lowercase' call
+  // Inline function 'kotlin.js.asDynamic' call
+  // Inline function 'kotlin.text.map' call
+  var this_0 = name.toLowerCase();
+  // Inline function 'kotlin.text.mapTo' call
+  var destination = ArrayList_init_$Create$(charSequenceLength(this_0));
+  var inductionVariable = 0;
+  while (inductionVariable < charSequenceLength(this_0)) {
+    var item = charSequenceGet(this_0, inductionVariable);
+    inductionVariable = inductionVariable + 1 | 0;
+    var tmp$ret$2 = new Char(isLetterOrDigit(item) ? item : _Char___init__impl__6a9atx(32));
+    destination.d(tmp$ret$2);
+  }
+  // Inline function 'kotlin.text.trim' call
+  var this_1 = joinToString(destination, '');
+  var tmp4 = toString(trim_0(isCharSequence(this_1) ? this_1 : THROW_CCE()));
+  // Inline function 'kotlin.text.replace' call
+  var words = Regex_init_$Create$(' +').va(tmp4, ' ');
+  if (get_MILD().sa(words))
+    return null;
+  var tmp7 = get_GRAVE();
+  var tmp$ret$8;
+  $l$block: {
+    // Inline function 'kotlin.collections.firstOrNull' call
+    var _iterator__ex2g4s = tmp7.f();
+    while (_iterator__ex2g4s.g()) {
+      var element = _iterator__ex2g4s.h();
+      var names = element.xc();
+      if (names.sa(words)) {
+        tmp$ret$8 = element;
+        break $l$block;
+      }
+    }
+    tmp$ret$8 = null;
+  }
+  var tmp0_safe_receiver = tmp$ret$8;
+  return tmp0_safe_receiver == null ? null : tmp0_safe_receiver.rc_1;
+}
+function needsThePerson(name, maySpend) {
+  _init_properties_Guard_kt__spkwj7();
+  var tmp0_subject = grave(name);
+  var tmp;
+  switch (tmp0_subject == null ? -1 : tmp0_subject.d2_1) {
+    case -1:
+      tmp = false;
+      break;
+    case 1:
+      tmp = !maySpend;
+      break;
+    case 0:
+    case 2:
+      tmp = true;
+      break;
+    default:
+      noWhenBranchMatchedException();
+      break;
+  }
+  return tmp;
+}
+function Grave_Account_getInstance() {
+  Grave_initEntries();
+  return Grave_Account_instance;
+}
+function Grave_Money_getInstance() {
+  Grave_initEntries();
+  return Grave_Money_instance;
+}
+function Grave_Access_getInstance() {
+  Grave_initEntries();
+  return Grave_Access_instance;
+}
+var properties_initialized_Guard_kt_3iln1x;
+function _init_properties_Guard_kt__spkwj7() {
+  if (!properties_initialized_Guard_kt_3iln1x) {
+    properties_initialized_Guard_kt_3iln1x = true;
+    // Inline function 'kotlin.collections.map' call
+    var this_0 = listOf_0([to(Grave_Account_getInstance(), listOf_0(['delete', 'erase', 'deactivate', 'terminate', 'unsubscribe', 'cancel [a-z].*', '(close|remove|end|leave) .*(account|profile|membership|subscription|plan)', '(reset|change) .*password'])), to(Grave_Money_getInstance(), listOf_0(['pay', 'buy', 'purchase', 'donate', 'checkout', '(place|complete|confirm|submit) .*order', 'order now', '(make|submit|confirm|complete) .*payment', '(.* )?check out( now)?$', 'start .*trial', 'transfer', 'withdraw', 'send .*money'])), to(Grave_Access_getInstance(), listOf_0(['authori[sz]e', '(approve|grant|give|allow) .*(access|permission|control)', 'share .*(contacts|account|location|files)', 'invite', 'publish', 'revoke', 'disable']))]);
+    // Inline function 'kotlin.collections.mapTo' call
+    var destination = ArrayList_init_$Create$(collectionSizeOrDefault(this_0, 10));
+    var _iterator__ex2g4s = this_0.f();
+    while (_iterator__ex2g4s.g()) {
+      var item = _iterator__ex2g4s.h();
+      var kind = item.wc();
+      var names = item.xc();
+      var tmp$ret$0 = to(kind, Regex_init_$Create$(joinToString(names, '|', '^(.* )?(', ')( .*)?$')));
+      destination.d(tmp$ret$0);
+    }
+    GRAVE = destination;
+    MILD = Regex_init_$Create$('^(cancel|check out (?!now$).+|.*(guide|reviews|policy|options|methods|protection|history))$');
+  }
+}
 function PeachAgent(limit, picture) {
-  this.m14_1 = new Agent(limit, picture);
+  this.r14_1 = new Agent(limit, picture);
 }
 protoOf(PeachAgent).on = function (event) {
   // Inline function 'kotlin.collections.map' call
-  var this_0 = this.m14_1.l14(get_jsonObject(Default_getInstance().eu(event)));
+  var this_0 = this.r14_1.q14(get_jsonObject(Default_getInstance().fu(event)));
   // Inline function 'kotlin.collections.mapTo' call
   var destination = ArrayList_init_$Create$(collectionSizeOrDefault(this_0, 10));
   var _iterator__ex2g4s = this_0.f();

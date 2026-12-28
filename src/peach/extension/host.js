@@ -163,6 +163,8 @@ export class Session {
     const web = /^https?:\/\//.test(seen.url);
     const status = surface.status || seen.status;
     const barrier = !web ? {kind: "unknown"} : surface.challenge ? {kind: "challenge"}
+      // A page that is not there is a wrong turn, not a refusal: the job goes on from another page.
+      : status === 404 || status === 410 ? {kind: "missing", status}
       : status >= 400 ? {kind: "denied", status} : seen.captcha ? {kind: "captcha"} : {kind: "none"};
     this.page = {id, world, elements: seen.elements, search: new Set(seen.search), width: seen.width, height: seen.height};
     this.addresses.set(id, web ? seen.url : surface.asked);
@@ -187,8 +189,10 @@ export class Session {
     }
     if (message.action === "back") {
       const history = await this.command(surface, "Page.getNavigationHistory");
-      if (history.currentIndex < 1) return {decision: "unavailable"};
-      return {decision: "ready", back: history.entries[history.currentIndex - 1].id};
+      // The window's own first, empty page is not a page of the job to go back to.
+      const before = history.entries[history.currentIndex - 1];
+      if (!before || !/^https?:/.test(before.url)) return {decision: "unavailable"};
+      return {decision: "ready", back: before.id};
     }
     return {decision: "ready", control};
   }

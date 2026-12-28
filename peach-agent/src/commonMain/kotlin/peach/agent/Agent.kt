@@ -45,6 +45,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var lastLook = false
     /** Whether this job may use an account or send anything, so a click that shows nothing may have sent something. */
     private var maySend = false
+    private var maySpend = false
+    private val maySpendByTask = mutableMapOf<String, Boolean>()
     private val maySendByTask = mutableMapOf<String, Boolean>()
     private var waiting = Waiting.Nothing
     private var personHolds = false
@@ -62,6 +64,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var questionText = ""
     private var questionIsAbout = ""
     private var owedQuestion: String? = null
+
+    /** A step that waits for the person's yes, because it is hard to take back. */
+    private var held: JsonObject? = null
+    private val agreed = mutableSetOf<String>()
 
     private var askedAgain = false
     private var lastMove: String? = null
@@ -93,7 +99,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             val sends = event.flag("account") || "spend" in event ||
                 (event["allows"] as? JsonArray).orEmpty().any { it == JsonPrimitive("submit") }
             maySendByTask[about] = sends
-            if (about == task) maySend = sends
+            maySpendByTask[about] = "spend" in event
+            if (about == task) { maySend = sends; maySpend = "spend" in event }
             return emptyList()
         }
         if (type == "task") return begin(event)
@@ -128,11 +135,11 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         words = event.text("text") ?: ""
         surface = event.text("surface")
         stepsLeft = steps
-        lastLook = false; maySend = maySendByTask[id] ?: false; wrongTurns = 0; personHolds = false
+        lastLook = false; maySend = maySendByTask[id] ?: false; maySpend = maySpendByTask[id] ?: false; wrongTurns = 0; personHolds = false
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear()
+        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -227,7 +234,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             return listOf(ask("I see no way on except to repeat a step that may already have gone through: ${writeStep(action, name, value)}. I will not repeat it. What should I do?"))
         }
         // Told once that the job does not allow it. A model that insists needs a person, not another try.
-        if (key in notAllowed) return finish("needs_person", "This step is outside what the job allows: ${writeStep(action, name, value)}")
+        if (key in notAllowed) {
+            if (!askedAgain) return invalid("That step is not part of this job. Take a different one, or finish.")
+            return finish("needs_person", "This step is outside what the job allows: ${writeStep(action, name, value)}")
+        }
         val move = fingerprint(shown) + key + "|" + oneLine(group ?: "", 120)
         // Waiting again for a page that is still loading is not going in a circle.
         val stillLoading = action == "wait" && shown.text("load") == "loading"
@@ -257,10 +267,18 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
         stepKey = key
         stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
-        return send(message("proposal") {
+        val proposal = message("proposal") {
             put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
             for ((field, content) in needs) put(field, content)
-        })
+        }
+        // Something that is hard to take back is the person's to decide, whatever the page says.
+        if (action in setOf("click", "select") && name != null && key !in agreed && needsThePerson(name, maySpend)) {
+            held = proposal
+            waiting = Waiting.Reply
+            questionIsAbout = "outside"
+            return listOf(ask("The next step would be ${quoted(name)}, and that may be hard to take back. Should I press it?"))
+        }
+        return send(proposal)
     }
 
     /** The fields a page action needs, taken from the model's answer, or null if they are wrong. */
@@ -399,6 +417,27 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             "start" -> {
                 val url = address(said, bare = true) ?: return finish("needs_person", "I need the address of a web page to start from.")
                 return open(url)
+            }
+            "outside" -> {
+                val waited = held
+                held = null
+                // Only a plain yes lets it through. Anything else is read by the model first.
+                if (answer == "yes") agreed += stepKey
+                // While the person holds the page nothing moves on it. Their yes is kept for afterwards.
+                if (answer == "yes" && !personHolds && waited != null && waited.text("observation") == page?.text("id")) return send(waited)
+                if (answer == "no") notAllowed += stepKey
+                step?.let {
+                    it.note = when (answer) {
+                        "no" -> "not done: the person said no"
+                        "yes" -> "not done yet: the person said yes"
+                        else -> "not done: the person was asked"
+                    }
+                    done += it
+                }
+                step = null
+                // A question uses up a step too, or a model that insists would ask for ever.
+                used()
+                if (answer == "text") done += Step("ask", questionText, said, null)
             }
             "unknown" -> when (answer) {
                 "no" -> return finish("stopped", "Stopped at your word. The last step: ${done.lastOrNull()?.line() ?: "none"}")

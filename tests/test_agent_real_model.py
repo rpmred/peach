@@ -291,6 +291,19 @@ async def test_the_real_model_finishes_whole_tasks():
                         330,
                     )
                     question = await js("answerForm.hidden ? null : question.textContent")
+                    # The person in this test asked for nothing that is hard to take back, and says no to it.
+                    refused = []
+                    while question and "may be hard to take back" in question and len(refused) < 3:
+                        refused.append(question)
+                        await js("answerNo.click()")
+                        await until(js, "answerForm.hidden", "the no to be taken")
+                        await until(
+                            js,
+                            "!!outcome.querySelector('p') || !answerForm.hidden",
+                            f"an end to: {name}",
+                            330,
+                        )
+                        question = await js("answerForm.hidden ? null : question.textContent")
                     if question is not None:
                         await js("halt.click()")
                         await until(js, "!!outcome.querySelector('p')", "stopped")
@@ -313,6 +326,7 @@ async def test_the_real_model_finishes_whole_tasks():
                             for line in site.seen[seen:]
                             if line.split()[1] in PAGES or "subscribe" in line
                         ],
+                        "refused": refused,
                         "seconds": round(time.monotonic() - began),
                         "model": relay.kept[asked:],
                     }
@@ -324,6 +338,8 @@ async def test_the_real_model_finishes_whole_tasks():
     for name, end in ends.items():
         print(f"\n{'RIGHT' if end['right'] else 'WRONG'}  {name}, {end['seconds']} s")
         print(f"  {end['how']}: {end['text']}")
+        for asked in end["refused"]:
+            print(f"  the person said no to: {asked}")
         for asked in end["model"]:
             print(f"  {asked['seconds']} s, {asked['why it ended']}: {asked['answer']}")
     assert [name for name in TASKS if not ends[name]["right"]] == []
