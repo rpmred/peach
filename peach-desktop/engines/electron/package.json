@@ -1,0 +1,8 @@
+{
+  "name": "peach-engine-electron",
+  "private": true,
+  "description": "One engine of the desktop test bed: Electron. See ../README.md.",
+  "main": "test.js",
+  "scripts": {"test": "electron ."},
+  "devDependencies": {"electron": "45.8.2"}
+}

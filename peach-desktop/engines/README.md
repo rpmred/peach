@@ -25,6 +25,7 @@ about itself. That line is a record, not a pass or fail.
 | Chrome, as an extension | `src/peach/extension/chrome.js` | `test.yml`, Linux, Chrome for Testing | Runs. Fails check 5 (56 pixels) and needs a private window |
 | WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`, on `macos-26` | Compiles. First run pending |
 | Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, Linux under `xvfb-run`. The Maven package `me.friwi:jcefmaven` fetches the engine | Compiles. First run pending |
+| Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there, on Linux, Mac and Windows | Written. First run pending |
 
 To add an engine: write one class with `open`, `world`, `run`, `press`, and the test above,
 add a job to `.github/workflows/desktop.yml`, and add a row here. Nothing is installed by
@@ -42,6 +43,20 @@ Only things we ran ourselves go here, with the run. Things read from source are 
   section 5. Proven sufficient for looking, clicking, scrolling and going back in Chrome.
 - *Read, not run:* Chromium has its own way to click and run scripts from inside the
   browser, which Brave also uses. No debugger, no bar.
+
+## Engines looked at and not added, with the reason
+
+From reading on 28 December 2026, nothing run. Each can be revisited.
+
+- **WebKitGTK** (Linux), **WebView2** (Windows, Edge) and **Qt WebEngine**: next to add, in that order.
+- **Servo**: has input, script and back. No separate script world and no way to read how
+  the site answered were found in its embedding API, and it builds from source.
+- **Ladybird**: ships builds several times a week, but is driven only through WebDriver, from outside.
+- **Firefox**: no way to embed it on a desktop, and its remote control sets `navigator.webdriver`.
+- **wry / Tauri**: no script worlds, no input, no picture.
+- **Full browsers to fork**: Brave (MPL-2.0) is the best reference for an agent without the
+  debugger, on Chromium's own actor code. WebKit browsers on the Mac: Nook and Ora are
+  GPL-3.0, DuckDuckGo's is Apache-2.0.
 
 ## What we do not know yet
 
