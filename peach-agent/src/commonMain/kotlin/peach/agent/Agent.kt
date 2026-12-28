@@ -625,8 +625,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             if (before.isNotEmpty()) putJsonArray("read") { before.forEach { add(it) } }
             put("prompt", writePrompt(words, lines, shown, limit, again, notes, before))
             again?.let { put("again", it) }
-            // Asked a second time: this goes to the stronger model if there is one.
-            if (hasHelper && again != null) put("helper", true)
+            // Asked a second time: this goes to the stronger model if there is one. So does the rest of
+            // a job whose answer was refused once: in run 52380863629 the judge sent the small model on,
+            // it opened all three plans and then named the wrong one, three times of three.
+            if (hasHelper && (again != null || refusals > 0)) put("helper", true)
         })
     }
 

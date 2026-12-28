@@ -1059,4 +1059,23 @@ class AgentTest {
         val prompt = agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10."}""")).single().str("prompt")
         assertTrue("Not opened from \"Kettles\": \"Details\" in \"Red kettle\"" in prompt)
     }
+
+    @Test
+    fun afterARefusedAnswerTheStrongerModelTakesTheRestOfTheJob() {
+        val agent = helped()
+        val first = step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        assertFalse("helper" in first)
+        agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}"""))
+        val on = agent.on(answer("o-2", """{"success":false,"failure_reason":"The red kettle was never opened."}""")).single()
+        assertEquals("true", on.str("helper"))
+        // Not only the ask that carries the reason: every step after it too.
+        val next = step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
+        assertFalse("again" in next)
+        assertEquals("true", next.str("helper"))
+        // A new job starts with the small model again.
+        agent.on(answer("o-3", """{"action":"finish","text":"Blue."}"""))
+        agent.on(answer("o-3", """{"success":true}"""))
+        agent.on(task(steps = 30, text = "Another job"))
+        assertFalse("helper" in agent.on(shop("o-4")).single())
+    }
 }

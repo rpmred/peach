@@ -1593,7 +1593,7 @@ function Agent$askModel$lambda($shown, this$0, $lines, $again) {
       put($this$message, 'again', tmp1_safe_receiver);
     }
     var tmp_1;
-    if (this$0.w13_1 && !($again == null)) {
+    if (this$0.w13_1 && (!($again == null) || this$0.f15_1 > 0)) {
       put_1($this$message, 'helper', true);
       tmp_1 = Unit_instance;
     }
