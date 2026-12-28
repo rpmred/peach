@@ -83,6 +83,11 @@ class FormatTest {
             page.getValue("notes").jsonArray.map { it.jsonPrimitive.content },
         )
         assertEquals(forged.getValue("prompt").jsonPrimitive.content, written)
+        val gone = JsonObject(page.getValue("observation").jsonObject + ("barrier" to JsonObject(mapOf("kind" to JsonPrimitive("missing")))))
+        assertEquals(
+            format.getValue("missing").jsonPrimitive.content,
+            writePage(gone, format.getValue("limit").jsonPrimitive.int),
+        )
     }
 
     @Test

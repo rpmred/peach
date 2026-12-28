@@ -75,14 +75,14 @@ fun oneLine(text: String, most: Int = 500): String {
 /** A control's name in quotes, with none inside it that could seem to close them early. */
 fun quoted(name: String): String = "\"" + oneLine(name, 120).replace('"', '\'') + "\""
 
-/** One line of "Done so far". The newest step also says what the model expected of it. */
+/** One line of "Done so far". The newest step also says what the model expected of it. What the person answered is kept whole. */
 fun writeStep(
     action: String, target: String? = null, value: String? = null, note: String? = null, expect: String? = null,
     group: String? = null,
 ): String =
     // What a control belongs to is part of which control it was: two links can both say "Details".
     action + (target?.let { " ${quoted(it)}" } ?: "") +
-        (if (target == null || group.isNullOrEmpty()) "" else " in ${quoted(group)}") + (value?.let { ": ${oneLine(it, 200)}" } ?: "") +
+        (if (target == null || group.isNullOrEmpty()) "" else " in ${quoted(group)}") + (value?.let { ": ${oneLine(it, if (action == "ask") 2000 else 200)}" } ?: "") +
         (if (note.isNullOrEmpty()) "" else " ($note)") +
         (if (expect.isNullOrEmpty()) "" else ", expecting: ${oneLine(expect, 120)}")
 
@@ -93,7 +93,8 @@ fun writePage(page: JsonObject, limit: Int): String {
     val complete = page["complete"] as? JsonObject
     if (!(complete.flag("text") && complete.flag("elements"))) lines += "Only part of the page is listed here."
     val barrier = (page["barrier"] as? JsonObject)?.text("kind") ?: "none"
-    if (barrier != "none") lines += "The page is blocked by: $barrier"
+    if (barrier == "missing") lines += "There is no page at this address."
+    else if (barrier != "none") lines += "The page is blocked by: $barrier"
     val onScreen = (page["boxes"] as? JsonObject)?.keys ?: emptySet()
     val controls = objects(page["elements"])
     val blocks = listOf(

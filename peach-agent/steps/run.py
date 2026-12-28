@@ -76,7 +76,8 @@ def write_step(action, target=None, value=None, note=None, expect=None, group=No
     line = action + (f" {quoted(target)}" if target is not None else "")
     # What a control belongs to is part of which control it was: two links can both say "Details".
     line += f" in {quoted(group)}" if target is not None and group else ""
-    line += f": {one_line(value, 200)}" if value is not None else ""
+    # What the person answered is kept whole.
+    line += f": {one_line(value, 2000 if action == 'ask' else 200)}" if value is not None else ""
     line += f" ({note})" if note else ""
     return line + (f", expecting: {one_line(expect, 120)}" if expect else "")
 
@@ -89,7 +90,9 @@ def write_page(step, limit, controls=True):
         lines.append("The page is still loading.")
     if not (page["complete"]["text"] and page["complete"]["elements"]):
         lines.append("Only part of the page is listed here.")
-    if page["barrier"]["kind"] != "none":
+    if page["barrier"]["kind"] == "missing":
+        lines.append("There is no page at this address.")
+    elif page["barrier"]["kind"] != "none":
         lines.append(f"The page is blocked by: {page['barrier']['kind']}")
     seen = page.get("boxes", {})
     blocks = [

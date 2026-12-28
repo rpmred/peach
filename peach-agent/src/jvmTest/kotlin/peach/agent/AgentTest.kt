@@ -626,4 +626,110 @@ class AgentTest {
         agent.on(shop("o-e"))
         assertEquals("proposal", agent.on(answer("o-e", blue)).single().kind)
     }
+
+    // The full review, 28 December: what happens to a person on a real site, not on a tidy one.
+
+    @Test
+    fun aNoInThePersonsOwnWordsIsNeverTakenAsAYes() {
+        val agent = started()
+        val question = click(agent, "o-1", "e1", "outcome_unknown", "none").single()
+        agent.on(reply(question, "text", "No, stop. I will check with the shop myself."))
+        val next = agent.on(page("o-2"))
+        assertTrue(next.isEmpty() || "check with the shop" in next.single().str("prompt"), next.toString())
+    }
+
+    @Test
+    fun aGuestsPaymentThatShowsNothingCountsAsMaybeSent() {
+        val agent = Agent()
+        agent.on(hello())
+        agent.on(json("""{"type":"grant","id":"g-1","task":"k-1","origins":["https://shop.example"],
+            "allows":["read","navigate","interact","submit"],"account":false,"spend":{"max":"50.00","currency":"USD"},
+            "expires":"2026-12-28T21:00:00Z"}"""))
+        agent.on(task(text = "Buy the kettle."))
+        agent.on(page("o-1", button = "Pay", submits = "unsure"))
+        assertEquals("ask", click(agent, "o-1", "e1", "applied", "none").single().kind)
+    }
+
+    @Test
+    fun aDeadLinkIsAReasonToGoBackAndNotTheEndOfTheJob() {
+        val agent = started()
+        click(agent, "o-1", "e1", "applied", "navigated")
+        val next = agent.on(page("o-2", barrier = """{"kind":"missing","status":404}""")).single()
+        assertEquals("askModel", next.kind)
+    }
+
+    @Test
+    fun aLongAnswerFromThePersonReachesTheModelWhole() {
+        val agent = started()
+        val question = agent.on(answer("o-1", """{"action":"ask","text":"Where should it go?"}""")).single()
+        val words = "Leave it with the neighbour. ".repeat(10) + "The door code is 4417."
+        agent.on(reply(question, "text", words))
+        assertTrue("4417" in agent.on(page("o-2")).single().str("prompt"))
+    }
+
+    @Test
+    fun aModelThatInsistsOnAStepThatMayHaveBeenSentIsTakenToThePerson() {
+        val agent = started()
+        val question = click(agent, "o-1", "e1", "outcome_unknown", "none").single()
+        agent.on(reply(question, "yes"))
+        agent.on(page("o-2"))
+        agent.on(answer("o-2", """{"action":"click","ref":"e1"}"""))
+        assertEquals("ask", agent.on(answer("o-2", """{"action":"click","ref":"e1"}""")).single().kind)
+    }
+
+    @Test
+    fun aWrongButtonTheJobDoesNotAllowIsAWrongTurnAndNotTheEnd() {
+        val agent = started()
+        val proposal = agent.on(answer("o-1", """{"action":"click","ref":"e1"}""")).single()
+        assertEquals("observe", agent.on(decision(proposal.str("id"), "denied")).single().kind)
+    }
+
+    @Test
+    fun aSecondStepOutsideTheJobGoesToThePerson() {
+        val agent = started()
+        val first = agent.on(answer("o-1", """{"action":"click","ref":"e1"}""")).single()
+        agent.on(decision(first.str("id"), "denied"))
+        assertTrue("does not allow it" in agent.on(reordered("o-2")).single().str("prompt"))
+        val second = agent.on(answer("o-2", """{"action":"click","ref":"e1"}""")).single()
+        val end = agent.on(decision(second.str("id"), "denied")).single()
+        assertEquals("needs_person", end.str("outcome"))
+    }
+
+    @Test
+    fun whatThePersonTypesAtAWallIsKeptAndANoStillCounts() {
+        val agent = Agent()
+        agent.on(hello())
+        agent.on(task())
+        val asked = agent.on(page("o-1", barrier = """{"kind":"captcha"}""")).single()
+        assertEquals("handoff", asked.str("wants"))
+        assertEquals(emptyList(), agent.on(reply(asked, "text", "Give me a minute.")))
+        assertEquals("needs_person", agent.on(reply(asked, "no")).single().str("outcome"))
+    }
+
+    // A phone may end the app at any moment. The browser keeps the job's events, and a new agent
+    // that is given them again stands exactly where the old one stood.
+    @Test
+    fun aJobSurvivesTheAppBeingEndedHalfway() {
+        val events = mutableListOf<JsonObject>()
+        fun Agent.live(event: JsonObject): List<JsonObject> { events += event; return on(event) }
+        val first = Agent()
+        first.live(hello())
+        first.live(json("""{"type":"grant","id":"g-1","task":"k-1","origins":["https://shop.example"],
+            "allows":["read","submit"],"account":false,"expires":"2026-12-28T21:00:00Z"}"""))
+        first.live(task(text = "Track my parcel."))
+        first.live(page("o-1"))
+        val pressed = first.live(answer("o-1", """{"action":"click","ref":"e1","note":"parcel 88 is in Leeds"}""")).single()
+        first.live(decision(pressed.str("id"), "ready"))
+
+        val second = Agent()
+        val again = events.flatMap { second.on(it) }
+        assertEquals(pressed, again.last())
+        // The press was on its way when the app ended, so nobody knows whether it arrived.
+        val question = second.on(receipt(pressed.str("id"), "outcome_unknown", "none")).single()
+        assertEquals("ask", question.kind)
+        second.on(reply(question, "yes"))
+        val shown = second.on(page("o-2")).single()
+        assertTrue("parcel 88 is in Leeds" in shown.str("prompt"))
+        assertTrue("not repeated" in second.on(answer("o-2", """{"action":"click","ref":"e1"}""")).single().str("again"))
+    }
 }

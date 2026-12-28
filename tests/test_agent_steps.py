@@ -117,6 +117,9 @@ def test_the_format_examples_say_what_the_program_does():
     for step in examples["steps"]:
         assert run.write_step(**{k: v for k, v in step.items() if k != "line"}) == step["line"]
     forged = examples["forged"]
+    gone = forged["page"]["observation"] | {"barrier": {"kind": "missing"}}
+    page = forged["page"] | {"observation": gone}
+    assert run.write_page(page, examples["limit"]) == examples["missing"]
     shown = run.write_prompt(forged["page"], examples["limit"], False, forged["again"])
     assert shown == (examples["rules"], forged["prompt"])
 

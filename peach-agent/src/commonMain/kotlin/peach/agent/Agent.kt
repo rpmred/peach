@@ -43,8 +43,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var surface: String? = null
     private var stepsLeft = 0
     private var lastLook = false
-    private var account = false
-    private val accountByTask = mutableMapOf<String, Boolean>()
+    /** Whether this job may use an account or send anything, so a click that shows nothing may have sent something. */
+    private var maySend = false
+    private val maySendByTask = mutableMapOf<String, Boolean>()
     private var waiting = Waiting.Nothing
     private var personHolds = false
     private var page: JsonObject? = null
@@ -54,6 +55,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var stepKey = ""
     private var stepSubmits = "no"
     private var personWasAsked = false
+    private var wrongTurns = 0
 
     private var question: String? = null
     private var questionText = ""
@@ -87,8 +89,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (type == "grant") {
             // A grant may arrive before its task does, so it is kept by the task it names.
             val about = event.text("task") ?: return emptyList()
-            accountByTask[about] = event.flag("account")
-            if (about == task) account = event.flag("account")
+            val sends = event.flag("account") || "spend" in event ||
+                (event["allows"] as? JsonArray).orEmpty().any { it == JsonPrimitive("submit") }
+            maySendByTask[about] = sends
+            if (about == task) maySend = sends
             return emptyList()
         }
         if (type == "task") return begin(event)
@@ -123,7 +127,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         words = event.text("text") ?: ""
         surface = event.text("surface")
         stepsLeft = steps
-        lastLook = false; account = accountByTask[id] ?: false; personHolds = false
+        lastLook = false; maySend = maySendByTask[id] ?: false; wrongTurns = 0; personHolds = false
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
@@ -151,7 +155,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         askedAgain = false
         val barrier = event["barrier"] as? JsonObject
         return when (val kind = barrier?.text("kind") ?: "unknown") {
-            "none" -> askModel()
+            // A dead link is a wrong turn, not a refusal: the agent can go back and try another way.
+            "none", "missing" -> askModel()
             // A wall meant for a person. The agent never tries to pass it: the person takes the page.
             "login", "captcha", "challenge", "interstitial" -> {
                 if (!canHandOver) return finish("needs_person", "This page shows a $kind that only you can pass, and this browser cannot hand you the page.")
@@ -214,7 +219,12 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val key = "${site(shown.text("url") ?: "")}|$action|$what|${value ?: ""}"
         // By name alone, without what the control belongs to: that is often a heading, which the page
         // can change after a payment went out. Better to refuse a second "Pay" than to press it twice.
-        if (key in mayHaveBeenSent) return invalid("That step may already have been sent. It is not repeated.")
+        if (key in mayHaveBeenSent) {
+            if (!askedAgain) return invalid("That step may already have been sent. It is not repeated.")
+            waiting = Waiting.Reply
+            questionIsAbout = "model"
+            return listOf(ask("I see no way on except to repeat a step that may already have gone through: ${writeStep(action, name, value)}. I will not repeat it. What should I do?"))
+        }
         val move = fingerprint(shown) + key + "|" + oneLine(group ?: "", 120)
         // Waiting again for a page that is still loading is not going in a circle.
         val stillLoading = action == "wait" && shown.text("load") == "loading"
@@ -298,10 +308,15 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 personWasAsked = true
                 emptyList()
             }
-            "denied" -> finish(
-                "needs_person",
-                (if (personWasAsked) "This step was not confirmed: " else "This step is outside what the job allows: ") + sent.line()
-            )
+            "denied" -> {
+                val refused = if (personWasAsked) "This step was not confirmed: " else "This step is outside what the job allows: "
+                // A no from the person ends the job. A wrong button on a public page is forgiven once.
+                if (personWasAsked || surface == null || ++wrongTurns > 1) return finish("needs_person", refused + sent.line())
+                sent.note = "not done: this job does not allow it"
+                done += sent
+                used()
+                look()
+            }
             "stale", "unavailable" -> {
                 if (surface == null) return finish("failed", "The first page could not be opened: ${sent.line()}")
                 sent.note = if (decision == "stale") "not done: the page had changed" else "not done: not possible on this page"
@@ -324,7 +339,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val nothingSeen = result == "applied" && event.text("effect") == "none"
         // Data may have gone out with nothing to see. Section 7 counts that as not knowing.
         val unknown = result == "outcome_unknown" ||
-            (nothingSeen && (stepSubmits == "yes" || (stepSubmits == "unsure" && account)))
+            (nothingSeen && (stepSubmits == "yes" || (stepSubmits == "unsure" && maySend)))
         proposal = null
         // The person was asked and no yes followed: a no, or a fingerprint that did not match.
         if (result == "failed" && personWasAsked && event["presence"] == null) {
@@ -368,9 +383,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val answer = event.text("answer")
         val said = if (answer == "text") event.text("text") ?: "" else answer ?: ""
         if (questionIsAbout == "wall") {
-            question = null
-            // A yes changes nothing by itself: only the host giving the page back does.
-            return if (answer == "no") finish("needs_person", "The page needs something only you can do, and you chose not to.") else emptyList()
+            // A yes changes nothing by itself: only the host giving the page back does. Until then a no still counts.
+            if (answer == "no") return finish("needs_person", "The page needs something only you can do, and you chose not to.")
+            if (answer == "text") done += Step("ask", questionText, said, null)
+            return emptyList()
         }
         // A reply still counts when the person holds the page. It is used once the page is back.
         if (waiting != Waiting.Reply) return emptyList()
@@ -380,8 +396,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 val url = address(said, bare = true) ?: return finish("needs_person", "I need the address of a web page to start from.")
                 return open(url)
             }
-            "unknown" -> if (answer == "no") {
-                return finish("stopped", "Stopped at your word. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+            "unknown" -> when (answer) {
+                "no" -> return finish("stopped", "Stopped at your word. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+                // The person's own words are not a yes. The model reads them before anything else happens.
+                "text" -> done += Step("ask", questionText, said, null)
             }
             else -> done += Step("ask", questionText, said, null)
         }

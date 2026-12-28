@@ -425,6 +425,12 @@ protoOf(JsonArray).f = function () {
 protoOf(JsonArray).i = function () {
   return this.pv_1.i();
 };
+function JsonPrimitive_0(value) {
+  _init_properties_JsonElement_kt__7cbdc2();
+  if (value == null)
+    return JsonNull_getInstance();
+  return new JsonLiteral(value, true);
+}
 function get_intOrNull(_this__u8e3s4) {
   _init_properties_JsonElement_kt__7cbdc2();
   // Inline function 'kotlinx.serialization.json.mapExceptionsToNull' call
@@ -455,7 +461,7 @@ function get_intOrNull(_this__u8e3s4) {
     return null;
   return result.x();
 }
-function JsonPrimitive_0(value) {
+function JsonPrimitive_1(value) {
   _init_properties_JsonElement_kt__7cbdc2();
   if (value == null)
     return JsonNull_getInstance();
@@ -468,12 +474,6 @@ function get_doubleOrNull(_this__u8e3s4) {
 function get_booleanOrNull(_this__u8e3s4) {
   _init_properties_JsonElement_kt__7cbdc2();
   return toBooleanStrictOrNull(_this__u8e3s4.ov());
-}
-function JsonPrimitive_1(value) {
-  _init_properties_JsonElement_kt__7cbdc2();
-  if (value == null)
-    return JsonNull_getInstance();
-  return new JsonLiteral(value, true);
 }
 function get_jsonObject(_this__u8e3s4) {
   _init_properties_JsonElement_kt__7cbdc2();
@@ -656,13 +656,13 @@ protoOf(JsonObjectBuilder).zv = function () {
   return new JsonObject(this.xv_1);
 };
 function put(_this__u8e3s4, key, value) {
-  return _this__u8e3s4.yv(key, JsonPrimitive_1(value));
+  return _this__u8e3s4.yv(key, JsonPrimitive_0(value));
 }
 function put_0(_this__u8e3s4, key, value) {
   return _this__u8e3s4.yv(key, JsonPrimitive_2(value));
 }
 function put_1(_this__u8e3s4, key, value) {
-  return _this__u8e3s4.yv(key, JsonPrimitive_0(value));
+  return _this__u8e3s4.yv(key, JsonPrimitive_1(value));
 }
 function putJsonArray(_this__u8e3s4, key, builderAction) {
   // Inline function 'kotlinx.serialization.json.buildJsonArray' call
@@ -685,7 +685,7 @@ protoOf(JsonArrayBuilder).zv = function () {
   return new JsonArray(this.aw_1);
 };
 function add(_this__u8e3s4, value) {
-  return _this__u8e3s4.bw(JsonPrimitive_1(value));
+  return _this__u8e3s4.bw(JsonPrimitive_0(value));
 }
 function JsonObjectDescriptor() {
   JsonObjectDescriptor_instance = this;
@@ -3176,7 +3176,7 @@ protoOf(JsonTreeMapDecoder).ok = function (descriptor) {
   return -1;
 };
 protoOf(JsonTreeMapDecoder).yz = function (tag) {
-  return (this.x11_1 % 2 | 0) === 0 ? JsonPrimitive_1(tag) : getValue(this.u11_1, tag);
+  return (this.x11_1 % 2 | 0) === 0 ? JsonPrimitive_0(tag) : getValue(this.u11_1, tag);
 };
 protoOf(JsonTreeMapDecoder).ak = function (descriptor) {
 };
@@ -4163,8 +4163,8 @@ export {
   JsonArray as JsonArray2urf8ey7u44sd,
   JsonObjectBuilder as JsonObjectBuilder2nl6rv6vdayuk,
   JsonObject as JsonObjectee06ihoeeiqj,
-  JsonPrimitive_1 as JsonPrimitiveolttw629wj53,
-  JsonPrimitive_0 as JsonPrimitive1xkjzc5d7ihuv,
+  JsonPrimitive_0 as JsonPrimitiveolttw629wj53,
+  JsonPrimitive_1 as JsonPrimitive1xkjzc5d7ihuv,
   JsonPrimitive as JsonPrimitive3ttzjh2ft5dnx,
   add as add2mhilexupr285,
   get_booleanOrNull as get_booleanOrNull376axlcpdhkmo,
