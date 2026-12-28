@@ -724,6 +724,21 @@ The owner, on 28 December: on a phone Peach has to browse with the person, and i
 | Staying in touch | A small floating window, a notification, and a button to take over |
 | No tab at all | Since September, pages that belong to no tab or window. One can become a normal tab when the person takes over |
 
+**Keeping these parts is a requirement for the base.** The owner, on 28 December: keeping the agent parts is "pretty important". They live in the Chrome layer of Chromium, so a base that leaves that layer out does not have them. Read in each project's source or in the report linked here, and not run:
+
+| Base | Has the parts |
+|---|---|
+| Plain Chromium | Yes |
+| Brave | Its assistant uses the hands. We found nothing that takes out the background parts on Android |
+| Titanium | Yes. Vanadium, which it is based on, only [turns Gemini in Chrome off by default](https://github.com/GrapheneOS/Vanadium/blob/main/patches/0123-Disable-Glic-features-by-default.patch) |
+| CEF, and JCEF on top of it | The code is in the Chrome layer that CEF builds on, but CEF switches the agent's screens off because they crash, and offers no way to call the rest |
+| [cefpack](https://github.com/maceip/cefpack) | No. It leaves out the Chrome layer |
+| Electron | No |
+| OpenAI's private Electron, called Owl | Yes, by [one person's study of the ChatGPT desktop app](https://github.com/reddpy/chatgpt-app-analysis/blob/main/docs/runtime/OWL-VS-ELECTRON-DIFF.md): Electron's shell with the whole Chrome layer put back. We found no public source or offer of it, so it is proof that the way works and not a base for us |
+| Android's WebView | No |
+
+We found no public CEF, JCEF or Electron build that puts them back.
+
 **With the person.** One live page, and one of the two has the wheel. The person sees what the agent does, and touching the page takes it back at once (sections 9 and 10).
 
 **Without the person.** The person starts the job in the app and leaves. The agent works on its own page, never on the one the person was reading. A notification says what it is doing and has a stop button. When it needs a payment, a sign-in or anything outside the job, it stops and asks, and the tap opens that page live. If nobody answers, it does nothing.
