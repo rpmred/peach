@@ -1746,11 +1746,11 @@ function received($this, event) {
     if (tmp_9) {
       tmp_8 = 'stopped partway, only this was done: ' + joinToString(halfway.r16_1, '; ');
     } else {
-      if (nothingSeen) {
-        tmp_8 = 'nothing on the page changed';
+      if (result === 'applied' && equals(event.pb('matches'), JsonPrimitive_0(false))) {
+        tmp_8 = 'the field does not hold it';
       } else {
-        if (result === 'applied' && equals(event.pb('matches'), JsonPrimitive_0(false))) {
-          tmp_8 = 'the field does not hold it';
+        if (nothingSeen) {
+          tmp_8 = 'nothing on the page changed';
         } else {
           if (result === 'applied') {
             tmp_8 = null;

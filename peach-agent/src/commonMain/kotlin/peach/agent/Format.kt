@@ -200,7 +200,7 @@ fun readAnswer(text: String, key: String = "action"): JsonObject? {
 }
 
 // These are only ever clicked. An "option" said about one of them does not make it a list.
-private val CLICKED = setOf("button", "link", "option", "tab", "menuitem", "checkbox", "radio", "switch")
+internal val CLICKED = setOf("button", "link", "option", "tab", "menuitem", "checkbox", "radio", "switch")
 private val FIELDS = setOf("textbox", "searchbox", "spinbutton")
 
 /**
