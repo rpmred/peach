@@ -34,8 +34,10 @@ class ElectronPage {
     } catch (error) {
       return String(error.message);
     }
-    // Chromium drops every press until the page has painted for the first time, and a page can
-    // be loaded before that (widget_input_handler_manager.h, kHasNotPainted). So wait for it.
+    // Chromium drops a press, and says nothing, while it holds back the first picture of a new
+    // page (widget_input_handler_manager.h, kDeferCommits, read and not traced). A page can be
+    // loaded before that picture is out, so wait for it. Without the wait the press was lost in
+    // 3 of 6 runs on Linux, with it in none of 8 (run 52339109752).
     for (let i = 0; i < 100 && !await this.painted(); i++) await new Promise(done => setTimeout(done, 50));
     if (!await this.painted()) return "The page loaded but did not paint in time";
   }
