@@ -238,7 +238,6 @@ Some actions need more than a standing grant. For each of these the host stops a
 | Approving an adjustment (section 12) | It changes how Peach presents itself to a site |
 | Giving a grant `"account": true`, or extending one | It lets the agent act as the signed-in user |
 | Any action needing `submit` on a surface that uses an account | It sends data to a site in the user's name |
-| Any action needing `submit` on a page with a card field, signed in or not | It may spend money |
 | Any action needing `upload` | It moves a file off the device |
 | Repeating an action whose receipt was `outcome_unknown` | It may do the same thing twice |
 
@@ -355,9 +354,7 @@ Both run apart from the user's pages, and their results belong to the run, never
 
 Peach may learn from scan findings and change how Get and agent surfaces behave. This section sets the gate. It does not define any change.
 
-**A repair is not an adjustment.** If Peach itself makes a real browser look different from the same browser used by hand, that is a bug in Peach. It is fixed for everyone and needs no approval. An adjustment is a change made because of what one site looks for.
-
-**Proposed limit, for the owner to accept or change:** no adjustment claims to be another device, another browser or another person, and none solves a CAPTCHA. A challenge goes to the person through section 10.
+**A repair is not an adjustment.** If Peach itself makes a real browser look different from the same browser used by hand, that is a bug in Peach. It is fixed for everyone and needs no approval. An adjustment is a change made because of what one site looks for. How far one may go is open (question 8).
 
 An **adjustment** is one named change to host behaviour, proposed from one or more findings:
 
@@ -408,10 +405,13 @@ These answers come from reading and research, not from tests, unless they say ot
 5. **Can a host tell that a click sends data?** Not reliably. `submits` now has `unsure`.
 6. **Do hidden pages keep running on phones?** Not something to promise yet. iOS suspends apps in the background, and browsers slow hidden pages down. Phone hosts declare `"background": false` until measured in step 5.
 7. **How does live handoff work elsewhere?** On Android and iOS, the same page view or session moves in front of the user. On desktop it depends on the browser chosen, and it is one of the three tests in section 19.
-8. **Which targets may be adapted to?** Open, for the owner. The desktop team's position is that a user's approval speaks for the user and not for the site, so a value beyond `owned` and `permitted` needs a stated basis. The repair rule in section 12 makes this question smaller, because ordinary fixes no longer depend on it.
+8. **Which targets may be adapted to, and how far?** Open, for the owner. Neither view below is project policy.
+   * The desktop author's view: a user's approval speaks for the user and not for the site, so a value beyond `owned` and `permitted` needs a stated basis.
+   * The mobile author's view: an adjustment should not claim to be another device, browser or person, and should not solve a CAPTCHA. A challenge goes to the person through section 10.
+   * The repair rule in section 12 makes the question smaller, because ordinary fixes no longer depend on it.
 9. **Is remote Scan acceptable on phones?** Yes, with two limits. The person sees that the address is being sent to another machine. And the report describes the site as seen by Linux Chrome from that machine's network, which can differ from what the phone gets.
 10. **Devices without a biometric.** Suggestion: accept the device's own PIN or password through the system prompt, and report `"presence": "device_lock"`. With no screen lock at all, refuse. The owner asked for Touch ID, so this is the owner's decision.
-11. **Is the risky list right?** One row was added: submitting a page with a card field, even when signed out. `unsure` clicks get an ordinary question instead of a biometric prompt, to keep those prompts rare enough to be read.
+11. **Is the risky list right?** The five rows stay as they are. One gap for the owner to consider: paying as a guest is not covered, because the page uses no account. `unsure` clicks get an ordinary question instead of a biometric prompt, to keep those prompts rare enough to be read.
 
 ## 15. What becomes of v1
 
@@ -542,8 +542,9 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 | Decision | Needed before | Suggestion |
 |---|---|---|
-| Which sites may be adapted to (question 8), and how far an adjustment may go (section 12) | Step C | Keep `owned` and `permitted`, and the proposed limit, for now. Repairs need no decision |
+| Which sites may be adapted to, and how far (question 8) | Step C | Open. Both views are in question 8. Repairs need no decision |
 | May the presence proof be sent to sites? | Step 4 | **No.** It would announce the agent and let sites link the person across them |
+| Should paying as a guest also need Touch ID? (question 11) | Step 4 | **Yes.** It spends money without an account |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
 | Is the on-device model good enough? | After step 1 | Look at the scores first |
 | GeckoView first on Android | Step 5 | **Yes,** unless the measurements say otherwise |
