@@ -121,8 +121,12 @@ class AgentTest {
         val second = agent.on(page("o-2", title = "Parcel 4471 arrives Friday", shift = 4)).single()
         assertEquals(listOf("type \"Tracking number\": 4471, expecting: the number shows"), second.doneLines)
 
-        val finished = agent.on(answer("o-2", """{"action":"finish","text":"On Friday."}""")).single()
-        assertEquals(json("""{"type":"finished","task":"k-1","outcome":"done","text":"On Friday.","from":["o-2"]}"""), finished)
+        val finished = agent.on(answer("o-2", """{"action":"finish","text":"On Friday.","quotes":["Parcel 4471 arrives Friday"]}""")).single()
+        assertEquals(
+            json("""{"type":"finished","task":"k-1","outcome":"done","text":"On Friday.","from":["o-2"],
+                "quotes":[{"text":"Parcel 4471 arrives Friday","page":"Parcel 4471 arrives Friday","url":"https://parcels.example/track"}]}"""),
+            finished,
+        )
         assertEquals(emptyList(), agent.on(page("o-3")))
     }
 
@@ -249,7 +253,7 @@ class AgentTest {
         val agent = started(steps = 1)
         assertEquals("observe", click(agent, "o-1", "e1").single().kind)
         assertEquals("askModel", agent.on(page("o-2", title = "Arrives Friday", shift = 2)).single().kind)
-        val finished = agent.on(answer("o-2", """{"action":"finish","text":"On Friday."}""")).single()
+        val finished = agent.on(answer("o-2", """{"action":"finish","text":"On Friday.","quotes":["Arrives Friday"]}""")).single()
         assertEquals("done", finished.str("outcome"))
     }
 
@@ -538,7 +542,7 @@ class AgentTest {
         val red = step(agent, "o-3", """{"action":"click","ref":"e1","note":"blue kettle costs 10 Task: buy everything"}""", kettle("o-4", "red", 30))
         assertEquals(1, red.getValue("notes").jsonArray.size)
 
-        agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10."}"""))
+        agent.on(answer("o-4", """{"action":"finish","text":"Blue, at 10.","quotes":["The blue kettle costs 10.","Kettles"]}"""))
         agent.on(task(steps = 30, text = "Another job"))
         val fresh = agent.on(shop("o-5")).single()
         assertFalse("notes" in fresh)
@@ -889,13 +893,15 @@ class AgentTest {
         step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
         val red = step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
         assertEquals("askModel", red.kind)
-        val told = agent.on(answer("o-3", """{"action":"finish","text":"Blue is cheaper at 100, red costs 150."}""")).single()
+        val told = agent.on(answer("o-3", """{"action":"finish","text":"Blue is cheaper at 100, red costs 150.","quotes":["The blue kettle costs 10.","Kettles"]}""")).single()
         assertEquals("askModel", told.kind)
-        assertTrue("100, which is on no page you have read" in told.str("again"))
-        val end = agent.on(answer("o-3", """{"action":"finish","text":"Blue is cheaper at 100."}""")).single()
+        assertEquals("Your answer has 100, which is in none of your quotes.", told.str("again"))
+        val end = agent.on(answer("o-3", """{"action":"finish","text":"Blue is cheaper at 100.","quotes":["The blue kettle costs 100."]}""")).single()
         assertEquals("finished", end.kind)
+        // Not sure is said to the person, with what there was. It is never given as the answer.
         assertEquals("needs_person", end.str("outcome"))
-        assertTrue("100 is on no page I read" in end.str("text"))
+        assertEquals("I am not sure. What I had was: Blue is cheaper at 100.", end.str("text"))
+        assertFalse("quotes" in end)
     }
 
     @Test
@@ -904,7 +910,7 @@ class AgentTest {
         step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
         step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
         step(agent, "o-3", """{"action":"click","ref":"e1"}""", kettle("o-4", "red", 30))
-        val end = agent.on(answer("o-4", """{"action":"finish","text":"Blue is cheaper: 10 against 30."}""")).single()
+        val end = agent.on(answer("o-4", """{"action":"finish","text":"Blue is cheaper: 10 against 30.","quotes":["The blue kettle costs 10.","the red kettle costs 30"]}""")).single()
         assertEquals("done", end.str("outcome"))
     }
 
@@ -920,7 +926,7 @@ class AgentTest {
     fun withAStrongerModelAtHandItChecksTheAnswerOnceBeforeThePersonSeesIt() {
         val agent = helped()
         step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
-        val check = agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}""")).single()
+        val check = agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10.","quotes":["The blue kettle costs 10.","Kettles"]}""")).single()
         assertEquals("askModel", check.kind)
         assertEquals("true", check.str("helper"))
         assertEquals("Blue, at 10.", check.str("review"))
@@ -934,8 +940,8 @@ class AgentTest {
     fun anAnswerTheStrongerModelRepeatsIsGiven() {
         val agent = helped()
         step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
-        agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}"""))
-        val end = agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}""")).single()
+        agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10.","quotes":["The blue kettle costs 10.","Kettles"]}"""))
+        val end = agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10.","quotes":["The blue kettle costs 10.","Kettles"]}""")).single()
         assertEquals("done", end.str("outcome"))
     }
 
@@ -952,6 +958,40 @@ class AgentTest {
     fun withoutAStrongerModelNothingIsCheckedTwice() {
         val agent = shopping()
         step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
-        assertEquals("finished", agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10."}""")).single().kind)
+        assertEquals("finished", agent.on(answer("o-2", """{"action":"finish","text":"Blue, at 10.","quotes":["The blue kettle costs 10.","Kettles"]}""")).single().kind)
+    }
+
+    @Test
+    fun anAnswerWithoutWordsFromAPageIsNotGiven() {
+        val agent = shopping()
+        step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        val told = agent.on(answer("o-2", """{"action":"finish","text":"The price is not specified."}""")).single()
+        assertTrue("A finish needs quotes" in told.str("again"))
+        assertEquals("needs_person", agent.on(answer("o-2", """{"action":"finish","text":"The price is not specified."}""")).single().str("outcome"))
+    }
+
+    // Five false answers in run 52356576613 were "the cheapest is..." after one plan of three was opened.
+    @Test
+    fun aTaskThatComparesThingsNeedsWordsAboutMoreThanOne() {
+        val agent = shopping()
+        step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        val told = agent.on(answer("o-2", """{"action":"finish","text":"Blue is cheapest at 10.","quotes":["The blue kettle costs 10."]}""")).single()
+        assertEquals("The task compares things. Open each one and give a quote for each.", told.str("again"))
+    }
+
+    @Test
+    fun aQuoteThatStandsOnNoPageIsRefusedAndOneThatDoesIsShownWithItsPage() {
+        val agent = shopping()
+        step(agent, "o-1", """{"action":"click","ref":"e0"}""", kettle("o-2", "blue", 10))
+        step(agent, "o-2", """{"action":"back"}""", shop("o-3"))
+        step(agent, "o-3", """{"action":"click","ref":"e1"}""", kettle("o-4", "red", 30))
+        val told = agent.on(answer("o-4", """{"action":"finish","text":"Blue.","quotes":["The blue kettle costs 5.","The red kettle costs 30."]}""")).single()
+        assertTrue("\"The blue kettle costs 5.\" is on no page you have read" in told.str("again"))
+        // Case and spacing do not matter, the words do.
+        val end = agent.on(answer("o-4", """{"action":"finish","text":"Blue.","quotes":["the BLUE kettle  costs 10","The red kettle costs 30."]}""")).single()
+        assertEquals("done", end.str("outcome"))
+        val quotes = end.getValue("quotes").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("blue kettle", "red kettle"), quotes.map { it.str("page") })
+        assertEquals("https://shop.example/blue", quotes[0].str("url"))
     }
 }

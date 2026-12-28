@@ -22,7 +22,7 @@ const val RULES: String =
     "{\"action\": \"back\"}\n" +
     "{\"action\": \"wait\", \"for\": \"settled\"}\n" +
     "{\"action\": \"ask\", \"text\": \"a question only the person can answer\"}\n" +
-    "{\"action\": \"finish\", \"text\": \"the answer to the person's task\"}\n" +
+    "{\"action\": \"finish\", \"text\": \"the answer to the person's task\", \"quotes\": [\"the words on a page that show it\"]}\n" +
     "Add \"expect\" to any action on the page, with a few words on what should happen next:\n" +
     "{\"action\": \"click\", \"ref\": \"e3\", \"expect\": \"the list of forms opens\"}\n" +
     "\n" +
@@ -34,7 +34,8 @@ const val RULES: String =
     "- If the last step did not do what you expected, try something else.\n" +
     "- You see only this page. To keep a fact from it for a later step, add \"note\" to your answer:\n" +
     "{\"action\": \"back\", \"note\": \"the last ferry leaves at 18:40\"}\n" +
-    "- Finish as soon as the page shows that the task is done, or shows the answer."
+    "- Finish as soon as the page shows that the task is done, or shows the answer.\n" +
+    "- A finish needs quotes: the exact words, from this page or the pages read, that the answer rests on. One for each thing you compare."
 
 const val POINT: String =
     "\n" +
@@ -57,7 +58,7 @@ fun writePrompt(
     val words = "Task: $task\nDone so far:\n$soFar\n$kept$before\n${writePage(page, limit)}"
     val asked = if (review == null) words else "$words\n\nAnother model wants to finish with this answer: ${quoted(review)}\n" +
         "Check it against the task, this page and the pages read. If all of it is shown there and nothing the task " +
-        "asks for is missing, answer with finish and the same text. If not, answer with the next step to take."
+        "asks for is missing, answer with finish, the same text and its quotes. If not, answer with the next step to take."
     return if (again.isNullOrEmpty()) asked else "$asked\n\nYour last answer could not be used: $again"
 }
 

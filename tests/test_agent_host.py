@@ -143,8 +143,8 @@ def click(prompt, kind, name, group=None):
     return json.dumps({"action": "click", "ref": found[1], "expect": "the next page"})
 
 
-def finish(text):
-    return json.dumps({"action": "finish", "text": text})
+def finish(text, *quotes):
+    return json.dumps({"action": "finish", "text": text, "quotes": list(quotes)})
 
 
 def to_the_answer(prompt):
@@ -153,7 +153,7 @@ def to_the_answer(prompt):
     if "Page: Opening hours" in prompt:
         return click(prompt, "link", "Holiday hours")
     assert "Closed on 1 January." in prompt, prompt
-    return finish("It is closed on 1 January.")
+    return finish("It is closed on 1 January.", "Closed on 1 January.")
 
 
 async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
@@ -314,6 +314,16 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 model.script = to_the_answer
                 await ask(f"Start at {site.address}/ and say when the parcel office is closed.")
                 await until(outcome("It is closed on 1 January."), "the answer")
+                # The words the answer rests on are shown under it, with the page they stand on.
+                assert await js("outcome.querySelector('blockquote').firstChild.textContent") == (
+                    "Closed on 1 January."
+                )
+                assert await js("outcome.querySelector('blockquote a').href") == (
+                    site.address + "/holiday"
+                )
+                assert (
+                    await js("outcome.querySelector('blockquote a').textContent") == "Holiday hours"
+                )
                 assert await js("outcome.querySelector('a').href") == site.address + "/holiday"
                 assert await js(steps) == ['click "Opening hours"', 'click "Holiday hours"']
                 assert [m["model"] for m in model.asked] == ["second"] * 3
@@ -372,7 +382,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
 
                 def asks(prompt):
                     if 'ask "Shall I open the newsletter?": no' in prompt:
-                        return finish("Left it there.")
+                        return finish("Left it there.", "We keep your parcels safe.")
                     if 'ask "Shall I read the opening hours?": yes' in prompt:
                         return json.dumps({"action": "ask", "text": "Shall I open the newsletter?"})
                     return json.dumps({"action": "ask", "text": "Shall I read the opening hours?"})
@@ -413,7 +423,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                         assert 'link "Hidden offer"' not in prompt, prompt
                         return click(prompt, "link", "Details", "Red kettle")
                     assert "The red kettle costs 30." in prompt, prompt
-                    return finish("It costs 30.")
+                    return finish("It costs 30.", "The red kettle costs 30.")
 
                 model.script = picks_the_red_one
                 await ask(f"Start at {site.address}/shop and say what the red kettle costs.")
@@ -424,7 +434,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 # A hidden tick box is used through its label, and a wrapped link is still found.
                 def ticks_then_follows(prompt):
                     if "Page: Red kettle" in prompt:
-                        return finish("Wrapped, and it costs 30.")
+                        return finish("Wrapped, and it costs 30.", "The red kettle costs 30.")
                     if 'checkbox "Gift wrap" (ticked)' in prompt:
                         assert "Gift wrap is on." in prompt, prompt
                         return click(prompt, "link", "Red kettle page")

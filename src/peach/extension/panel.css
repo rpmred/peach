@@ -44,4 +44,6 @@ textarea, select, input[type=text], input[type=password] { width: 100%; min-widt
 textarea { resize: vertical }
 ol { padding-left: 20px; font-size: 13px; margin: 8px 0 }
 #outcome p { color: var(--ink); font-size: 15px }
+#outcome blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid currentColor; color: var(--ink); font-size: 14px }
+#outcome blockquote footer { font-size: 12px; opacity: .75 }
 #modelForm { margin-top: 18px }

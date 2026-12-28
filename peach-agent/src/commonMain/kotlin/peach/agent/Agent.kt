@@ -86,6 +86,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     /** The pages this job has left, kept by Peach itself. */
     private val read = mutableListOf<PageRead>()
     private var reviewed = false
+
+    /** The words the answer rests on, with the page each stands on. Shown to the person beside it. */
+    private var rests: List<Quote> = emptyList()
     private val done = mutableListOf<Step>()
     private var counter = 0
 
@@ -147,7 +150,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); reviewed = false; held = null; agreed.clear()
+        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); reviewed = false; rests = emptyList(); held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -210,13 +213,18 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val noted = said.text("note")?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() }
         if (action == "finish") {
             val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
-            // A figure that is on no page the job read was made up. It is never given as the answer.
+            // An answer is given only with the words it rests on, and only if they stand on a page the job read.
             val heard = done.filter { it.action == "ask" }.mapNotNull { it.value }
-            unfounded(text, read.map { it.text } + pageRead(shown).text + objects(shown["elements"]).mapNotNull { it.text("name") } + words + heard)?.let { figure ->
-                if (askedAgain) return finish("needs_person", "I am not sure of the answer. What I had was: ${oneLine(text, 300)} But $figure is on no page I read.")
+            val pages = read + pageRead(shown)
+            val quotes = (answer["quotes"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { each -> each.isString }?.content }
+                .map { oneLine(it, 300) }.filter { it.isNotEmpty() }.take(6)
+            unfounded(text, quotes, pages, words, heard)?.let { why ->
+                // Not sure is said, never hidden: the person gets what there was, and why it is not vouched for.
+                if (askedAgain) return finish("needs_person", "I am not sure. What I had was: ${oneLine(text, 300)}")
                 askedAgain = true
-                return askModel("Your answer has $figure, which is on no page you have read. Open the page that shows it, or ask.")
+                return askModel(why)
             }
+            rests = quotes.map { Quote(it, standsOn(it, pages)!!) }
             // With a stronger model at hand, it checks the answer once before the person sees it.
             if (hasHelper && !reviewed) {
                 reviewed = true
@@ -615,6 +623,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val finished = message("finished") {
             put("task", task ?: ""); put("outcome", outcome); put("text", text)
             from?.let { putJsonArray("from") { add(it) } }
+            if (outcome == "done" && rests.isNotEmpty()) putJsonArray("quotes") {
+                for (each in rests) add(buildJsonObject { put("text", each.text); put("page", oneLine(each.page.title, 200)); put("url", each.page.url) })
+            }
         }
         task = null
         waiting = Waiting.Nothing
