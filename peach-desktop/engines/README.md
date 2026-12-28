@@ -26,6 +26,7 @@ about itself. That line is a record, not a pass or fail.
 | Chrome, as an extension | `src/peach/extension/chrome.js` | `test.yml`, Linux, Chrome for Testing | Runs. Fails check 5 (56 pixels) and needs a private window |
 | WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`. Needs only Xcode's tools | **Passes all six**, 6 runs of 6 on the owner's Mac (macOS 27.3, Apple Silicon, 28 December 2026). Never run on GitHub: no Mac was given |
 | Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | **Fails** (run 52332037022). Windows: opens the page, then its in-program DevTools call never answers. Linux: hangs when the first client is made. Cause not found |
+| Chromium Embedded, Rust | `peach-desktop/engines/cefrs` | `cargo build` then `sh run.sh` there; Linux under `xvfb-run` with `openbox` and `--no-sandbox`. The crate `cef` 158.1.1 (tauri-apps/cef-rs). Its tool `export-cef-dir` downloads CEF's prebuilt archive (Chromium 158.0.8127.108) into `CEF_PATH`, as cef-rs's own workflow does | **Passes all six** on Linux and Windows, 12 runs of 12 on each (runs 52349662028 and 52351089742): half with CEF's own mouse calls, half with Chromium's input command. Passed first time. Sandbox off on both. Mac: not set up, it needs an app bundle |
 | Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there. Linux needs `xvfb-run` and a window manager (`openbox`) | **Passes all six.** Windows 6 runs of 6. Linux 8 of 8 (run 52339109752) once the press waits for the page's first paint; before that it lost the press in 3 of 6. Mac: never run |
 | WebKit on Linux (GTK) | `peach-desktop/engines/webkitgtk` | `apt install python3-gi gir1.2-webkit2-4.1 xdotool`, then `python3 test.py` under `xvfb-run` with a window manager | **Passes all six**, 3 runs of 3 (run 52338954888, fix by the mobile team). The press comes from the display server, not from inside the program |
 
@@ -60,6 +61,23 @@ Only things we ran ourselves go here, with the run. Things read from source are 
   passed 3 times in 6. Ask each engine several times before believing a pass.
 - **Chromium Embedded through Java is not an easy route.** After four tries it has not
   got past its first DevTools call on Windows or its first client on Linux.
+- **Chromium Embedded through Rust does all six from inside the program, on Linux and Windows.**
+  Runs 52349662028 and 52351089742. The status comes from `CefLoadHandler::OnLoadEnd`. The
+  reader's world is made with three DevTools commands sent through
+  `CefBrowserHost::SendDevToolsMessage` on CEF's main thread, answered through a
+  `CefDevToolsMessageObserver`: `Page.getFrameTree`, `Page.createIsolatedWorld`,
+  `Runtime.evaluate`. No socket is behind them. The press works both through
+  `SendMouseMoveEvent` and `SendMouseClickEvent` and through `Input.dispatchMouseEvent`. The
+  window is CEF's own (Views), with no bars, and the page's height did not change: 800 on
+  Linux, 681 on Windows.
+- **It does not name itself.** Its user agent is Chrome's, `Chrome/158.0.0.0`, with nothing
+  added, and `navigator.webdriver` is false. Rule 11 still asks for a name of our own.
+- **The Java binding's hang is not in the engine.** The command the Java binding uses,
+  `ExecuteDevToolsMethod`, answered here in 6 runs of 6 on each system, and so did CEF's
+  Chrome style in place of the bare one, also 6 of 6 on each (run 52351089742). What differs in Java was not run and is a guess: there CEF's loop runs inside
+  the Java program beside its window toolkit and the browser sits in a Java window, where
+  here CEF has the main thread and makes its own window. The Java package is also an
+  older engine (152).
 - *Read, not run:* Chromium has its own way to click and run scripts from inside the
   browser, which Brave also uses. No debugger, no bar.
 
