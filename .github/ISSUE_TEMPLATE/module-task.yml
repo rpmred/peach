@@ -1,0 +1,33 @@
+name: Module Task
+description: Track a scoped feature, bug, or spike for a Peach module.
+title: "[mod] "
+labels: ["type:feature"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Primary Module
+      options:
+        - mod:code
+        - mod:agent
+        - mod:desktop
+        - mod:mobile
+        - mod:browser-core
+        - mod:scan
+        - mod:pm
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Scope
+      placeholder: What concrete outcome is needed and which paths are in scope?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria & Verification
+      placeholder: Which CI jobs or real-device checks prove this is done?
+    validations:
+      required: true

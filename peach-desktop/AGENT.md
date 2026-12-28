@@ -1,5 +1,9 @@
 # The desktop agent: what it has to do, and what will be hard
 
+> **28 December 2026 Consolidation & PM Sync:** This branch (`desktop-webkit`) is now merged into `main` together with `peach-code` (schema v2.1 + `model-v2.schema.json`), `peach-agent` (unfrozen fast loop + standalone `HostGuard`/`PeachGuard`), and `peach-mobile`. Track desktop work via GitHub Issues (`gh issue list --repo rpmred/peach -l mod:desktop`), and see [docs/PM.md](../docs/PM.md) and [docs/decisions/](../docs/decisions/README.md) (ADR-0001: Chromium everywhere behind thin platform chrome; ADR-0003: owned fast agent loop + `HostGuard`).
+>
+> **Updated status vs. below:** `HostGuard` (`PeachGuard`) is now wired into `src/peach/extension/host.js` on top of `chrome.js`; `page.js` now extracts `<select>` `options`/`selected` and visible `frames`; `peach-agent` now implements `batch`, `press`, `hover`, `invoke_tool`, parallel `get`, `status`/`not_sure`, and `user_action`. Next desktop host wiring items live in Milestone `M2` on GitHub Issues.
+
 28 December 2026. Desktop only. Nothing here is about phones, about passing a task
 from one device to another, or about a cloud. It is the story of the agent, not a build plan.
 

@@ -56,3 +56,23 @@ needs something this Mac does not have" is a reason to run it elsewhere, not to 
   that test fails instead of skipping if Firefox is missing.
 - `pytest -rs` in the workflows lists every skipped test and why. Read that list: a
   subsystem whose test was skipped has not been run.
+
+## Project management and module coordination
+
+Peach uses **GitHub Issues, Milestones, Labels, and append-only ADRs** ([docs/PM.md](docs/PM.md),
+[docs/decisions/](docs/decisions/README.md)). Do not coordinate module ownership or contract edits
+by trading diverging branches or editing draft markdown files in isolation.
+
+- **`main` is the single trunk:** Branch from `origin/main` for one GitHub Issue (`<module>/#<n>-<slug>`),
+  push for CI (`test.yml`), and merge back to `main` once green. Keep at most one active worktree per session.
+- **Check your module queue first:** Run `gh issue list --repo rpmred/peach -l mod:<module>` (use
+  `mod:desktop`, `mod:mobile`, `mod:agent`, `mod:code`, `mod:browser-core`, `mod:scan`).
+- **`peach-code/` is the single contract source of truth:** Never edit `messages-v2.schema.json`,
+  `model-v2.schema.json`, or `spec-v2-draft.md` without updating examples and running CI across all
+  modules. Whenever Kotlin code in `peach-agent/` changes, regenerate the extension bundle with
+  `gradle extensionAgent` (build-only, no tests on this Mac) and verify with `peach-agent/same-build.py`.
+- **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`
+  / `PeachGuard`) on the host boundary.
+- **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)
+  (Chromium everywhere behind thin platform chrome; adapter seam stays intact so `peach-code` and
+  `peach-agent` remain decoupled from engine trials).
