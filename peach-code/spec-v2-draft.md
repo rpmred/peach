@@ -635,7 +635,7 @@ So Peach is a browser of its own on every system.
 | [Vivaldi](https://vivaldi.com/source) | Windows, Mac, Linux, Android, iOS | BSD for what is published | Not a whole browser we can build. The published part has its changes to Chromium and backends for sync, notes, sessions and ad blocking. Its interface is [not under an open licence](https://help.vivaldi.com/desktop/privacy/is-vivaldi-open-source/). We read the folder names in a [mirror](https://github.com/ric2b/Vivaldi-browser), not the code. Good for parts |
 | [Zen](https://github.com/zen-browser/desktop) | Windows, Mac, Linux | MPL 2.0 | Well liked. Firefox's engine, so behind on standards, and no phone |
 
-**The suggestion is to start from Brave and take out everything the person did not ask for,** with Helium as the model for how quiet it should feel. The owner has not confirmed this. It has a price:
+**The suggestion is to start from Brave and take out everything the person did not ask for,** with Helium as the model for how quiet it should feel. The owner has no view on which one, so this is the spec owner's working choice, not the owner's decision. **Second choice: plain Chromium with only our own changes.** We switch to it if a real build shows that Brave's Android version lacks the parts in section 19a. Third is WebView, fourth is Firefox's engine. The choice has a price:
 
 * Every Chromium security update has to reach our users, on every system, for as long as Peach exists.
 * Brave's own services, such as updates and sync, are not ours. We would run our own or leave them out.
@@ -881,7 +881,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
-| Which browser to start from | Now | **Brave,** with everything in the way switched off (section 19). On Android the owner has not ruled out WebView. We suggest it only for a quick trial, because what an agent needs while the person is away is part of Chrome, not of WebView (section 19a) |
+| Which browser to start from. The owner has no view (28 December), so work goes on with the suggestion | Settled by the first real build | **Brave,** with everything in the way switched off (section 19). Plain Chromium is second. On Android the owner has not ruled out WebView. We suggest it only for a quick trial, because what an agent needs while the person is away is part of Chrome, not of WebView (section 19a) |
 | How much agent Peach needs of its own, and whether other agents may use Peach's browser when the person lets them in | After the browser | **A small loop of our own, and a door for others** (section 16) |
 | Peach as its own browser on iPhone. The owner said "we probably should" | Step 6 | **Yes, where Apple allows our engine** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
