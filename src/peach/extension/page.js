@@ -126,6 +126,13 @@ export function collect(id) {
     if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && item.submits === "no"))
       item.filled = el.value !== "";
     if (el instanceof HTMLInputElement && el.type === "password") item.secret = true;
+    if (el instanceof HTMLSelectElement) {
+      const opts = [...el.options].map(o => clean(o.textContent || o.label || o.value, 200)).filter(Boolean).slice(0, 50);
+      if (opts.length) item.options = opts;
+      const chosen = el.selectedOptions?.[0];
+      const chosenText = chosen ? clean(chosen.textContent || chosen.label || chosen.value, 200) : "";
+      if (chosenText) item.selected = chosenText;
+    }
     const ticked = checked(el, item.role);
     if (ticked !== undefined) item.checked = ticked;
     if (item.submits === "yes" && searches(el.form)) search.push(ref);
@@ -189,6 +196,7 @@ export function collect(id) {
 
   // Frames from other sites are not read. A visible test for robots in one is a wall.
   let captcha = false;
+  const frames = [];
   for (const frame of document.querySelectorAll("iframe")) {
     const box = frame.getBoundingClientRect();
     if (!visible(frame) || box.width < 30 || box.height < 30) continue;
@@ -199,6 +207,7 @@ export function collect(id) {
     } catch {
       continue;
     }
+    if (frames.length < 50) frames.push({id: "f-" + (frames.length + 1), origin: from.origin, readable: false});
     const google = /(^|\.)(google\.com|recaptcha\.net)$/.test(from.hostname) &&
       /\/recaptcha\/(api2|enterprise)\/(anchor|bframe)/.test(from.pathname) &&
       from.searchParams.get("size") !== "invisible";
@@ -210,7 +219,7 @@ export function collect(id) {
   return {
     url: location.href, title: document.title.slice(0, 500), ready: document.readyState,
     status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0,
-    width: innerWidth, height: innerHeight, captcha, text, elements, boxes, complete, search
+    width: innerWidth, height: innerHeight, captcha, text, elements, boxes, frames, complete, search
   };
 }
 

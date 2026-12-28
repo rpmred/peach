@@ -1,30 +1,21 @@
 # peach-agent
 
-The first portable piece is `peach.agent.PageContext`. It checks proposed heading actions against the latest [observation](../peach-code/README.md). It has no browser handle, model, network client, prompt loop or Codude dependency. The mobile app can use its own browser and decide whether to load the library at all.
+Shared Kotlin Multiplatform agent runtime and standalone host-side safety policy (`JVM` for Android/desktop JVM, `JS` ES modules for Chromium/extension hosts, and `macOS` native `PeachAgent.framework` for Swift).
 
-## Integration
+## What Works Today
 
-Use one instance per browser surface. Serialize calls on the host event loop. Pass only an observation the user has chosen to share. Invalidate it on withdrawal, navigation, tab change or cancellation. An invalid observation also revokes the previous one.
+* **`peach.agent.Agent`** (`Agent.kt`) — Deterministic event-driven state machine implementing [messages-v2.schema.json](../peach-code/messages-v2.schema.json) and [model-v2.schema.json](../peach-code/model-v2.schema.json):
+  * Core loop: `observe` → `askModel` → validate → `proposal` → `decision` → `receipt` → judge (`JUDGE_RULES`) → `finished` (`done` / `not_sure` / `needs_person` / `blocked` / `stopped` / `failed`).
+  * **Speed & control primitives** (per [ADR-0003](../docs/decisions/ADR-0003-owned-agent-loop-and-host-guard.md)): compound `batch` proposals (1–20 steps per LLM turn), `invoke_tool` (WebMCP / host fast paths), parallel `get` (`parallel_get` + `get_result`), `press`, `hover`, combobox `options`/`selected`, §8b `status` + `user_action` follow, and `receipt.new_surface` / `surface.state == "closed"`.
+* **`peach.agent.HostGuard` / `PeachGuard`** (`Guard.kt`, `PeachAgent.kt`) — Standalone host-side policy evaluator enforcing stale-observation rejection, secret-field protection, form-submit grants, origin boundaries, local-network denial, grave Account/Money/Access gating (including inside every `batch` sub-step and `invoke_tool`), and non-repetition after `outcome_unknown` sends.
+* **`peach.agent.Format`** (`Format.kt`) — Shared prompt formatting, one-line untrusted-text sanitization, JSON answer parsing, `settle()` intent normalization, and `JUDGE_RULES` / `writeJudge`.
+* **`peach.agent.Memory`** (`Memory.kt`) — Cross-page `PageRead` retention so comparison tasks carry previously read page text in code.
+* **`peach.agent.PageContext`** (`PageContext.kt`) — Legacy v1 heading-only observation validator kept for Swift/Android smoke compatibility.
 
-```kotlin
-val context = PageContext()
-if (context.observe(observationJson)) {
-    when (context.checkHeading(observationId, headingRef)) {
-        "ready" -> browser.requestScroll(observationId, headingRef)
-        "stale" -> showReviewAgain()
-        "unavailable" -> showReadOnly()
-    }
-}
-```
+## Host Integration
 
-The example's browser and UI callbacks belong to the app. A delayed proposal can become stale even after a ready decision. Recheck control, identity and permission at dispatch. Never bind a queued request to whichever tab happens to be visible.
+* **Android / JVM:** Use Gradle `includeBuild` and depend on `org.peach:peach-agent` (see [smoke/android](smoke/android/build.gradle.kts)). Call `HostGuard` on the browser host boundary before dispatching input.
+* **JS / Chrome Extension / Chromium:** Exported as `PeachAgent` and `PeachGuard` in `src/peach/extension/peach-agent.mjs`. After Kotlin edits, rebuild with `gradle extensionAgent` (JDK 17 + Gradle 8.11.1) and verify with `python3 same-build.py build/dist/js/productionLibrary ../src/peach/extension`.
+* **macOS / Swift:** Import `PeachAgent.framework` (see [smoke/Consumer.swift](smoke/Consumer.swift)).
 
-* Android hosts can depend on this Gradle project. Its JVM variant uses Kotlin and kotlinx.serialization. See the [Android consumer](smoke/android/settings.gradle.kts) and its [build](smoke/android/build.gradle.kts). Use Gradle’s `includeBuild` to keep the library’s plugin versions separate, then add `implementation("org.peach:peach-agent")`. Gradle substitutes the local library and resolves its runtime dependencies.
-* macOS hosts can import the native PeachAgent framework from Swift. See the [Swift consumer](smoke/Consumer.swift). Build Intel and Apple Silicon variants separately.
-* iOS is a future target. Keep browser handles, platform UI and process management outside common Kotlin. An iOS integration still needs device and simulator builds and lifecycle checks.
-
-Branch CI uses Gradle 8.11.1 and JDK 17. It runs JVM tests, assembles a consumer APK, runs native tests and the Swift consumer on Intel macOS, and cross-links an Apple Silicon framework. Source builds are separate from the desktop loader release.
-
-## Where future work belongs
-
-The plan for the agent runtime is in the [Peach spec draft](../peach-code/spec-v2-draft.md), from section 16. None of it is built yet. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
+CI runs JVM unit tests (`AgentTest`, `GuardTest`, `FormatTest`, `ExamplesTest`), `same-build.py` bundle parity, Android consumer assembly, and Intel/Apple Silicon macOS framework builds on GitHub Actions (`test.yml`). Never run test suites locally on the owner's Mac (see [AGENTS.md](../AGENTS.md)).

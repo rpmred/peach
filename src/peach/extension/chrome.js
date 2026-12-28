@@ -73,6 +73,19 @@ export class ChromePage {
     return this.command("Input.dispatchMouseEvent", {type: "mouseWheel", x, y, deltaX: 0, deltaY: down});
   }
 
+  /** A real hover movement to a point in the page. */
+  hover(x, y) {
+    return this.command("Input.dispatchMouseEvent", {type: "mouseMoved", x, y});
+  }
+
+  /** A real key press (Enter, Escape, Tab, etc.) with optional modifiers. */
+  async key(key, modifiers = []) {
+    const bits = {alt: 1, ctrl: 2, meta: 4, shift: 8};
+    const mask = modifiers.reduce((acc, m) => acc | (bits[m] ?? 0), 0);
+    await this.command("Input.dispatchKeyEvent", {type: "keyDown", key, modifiers: mask});
+    await this.command("Input.dispatchKeyEvent", {type: "keyUp", key, modifiers: mask});
+  }
+
   /** The page before this one in the tab's history, or nothing if there is none. */
   async earlier() {
     const history = await this.command("Page.getNavigationHistory");

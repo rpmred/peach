@@ -122,3 +122,26 @@ jobs:
           swiftc -F "$frameworks" -framework PeachAgent -Xlinker -rpath -Xlinker "$frameworks" \
             smoke/Consumer.swift -o build/consumer
           build/consumer
+
+  # The Android browser baseline. Its on-screen test needs a real phone, so this job builds and runs unit tests.
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: peach-mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.6.0'
+      - run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: peach-mobile
+          path: peach-mobile/build/outputs/apk/**/*.apk
+          retention-days: 7

@@ -1054,4 +1054,117 @@ class AgentTest {
         agent.on(task(steps = 30, text = "Another job"))
         assertFalse("helper" in agent.on(shop("o-4")).single())
     }
+
+    private fun fastHello() = json(
+        """{"type":"hello","spec":2,"host":"fast-host",
+        "actions":["click","type","select","press","hover","scroll","back","wait","batch","invoke_tool"],
+        "background":true,"handoff":"live","get":true,"parallel_get":3,"scan":"none","picture":false,
+        "batch":true,"tools":true,"status":true,"follow":true,"adaptation":false,"presence":"biometric","passkeys":false}"""
+    )
+
+    private fun fastPage(id: String) = json(
+        """{"type":"observation","spec":2,"id":"$id","surface":"s-1","url":"https://shop.example/form",
+        "title":"Order form","load":"settled","barrier":{"kind":"none"},
+        "text":[{"ref":"t0","role":"heading","level":1,"text":"Order form"}],
+        "elements":[
+            {"ref":"e0","role":"textbox","name":"Recipient","enabled":true,"filled":false},
+            {"ref":"e1","role":"combobox","name":"Size","enabled":true,"options":["Small","Medium","Large"],"selected":"Medium"},
+            {"ref":"e2","role":"textbox","name":"Password","enabled":true,"secret":true},
+            {"ref":"e3","role":"link","name":"Close my account","enabled":true,"submits":"no"}
+        ],
+        "tools":[{"name":"search_catalog","description":"Search products by keyword","submits":"no"}],
+        "complete":{"text":true,"elements":true,"frames":true}}"""
+    )
+
+    @Test
+    fun batchActionFillsAndSelectsInOneTurnAndBlocksSmuggledSecretsOrGraveClicks() {
+        val agent = Agent()
+        agent.on(fastHello())
+        agent.on(task(steps = 10, text = "Fill form"))
+        val ask = agent.on(fastPage("o-1")).single()
+        assertTrue("options: \"Small\", \"Medium\", \"Large\"" in ask.str("prompt"))
+        assertTrue("Tools:\nsearch_catalog: Search products by keyword" in ask.str("prompt"))
+
+        // Batch smuggling a password field is rejected cleanly
+        val badSecret = agent.on(answer("o-1", """{"action":"batch","steps":[{"action":"type","ref":"e0","text":"Sam"},{"action":"type","ref":"e2","text":"pw"}]}""")).single()
+        assertEquals("askModel", badSecret.kind)
+        assertTrue("password" in badSecret.str("again"))
+
+        // Clean batch emits a single batch proposal and handles receipt steps
+        val batchProp = agent.on(answer("o-1", """{"action":"batch","steps":[{"action":"type","ref":"e0","text":"Sam","clear":true},{"action":"select","ref":"e1","option":"Large"},{"action":"press","key":"Enter"}]}""")).single()
+        assertEquals("proposal", batchProp.kind)
+        assertEquals("batch", batchProp.str("action"))
+        assertEquals(3, batchProp.getValue("steps").jsonArray.size)
+        agent.on(decision(batchProp.str("id"), "ready"))
+        val next = agent.on(json("""{"type":"receipt","proposal":"${batchProp.str("id")}","result":"applied","effect":"changed","steps":[{"index":0,"result":"applied","effect":"changed","matches":true},{"index":1,"result":"applied","effect":"changed"},{"index":2,"result":"applied","effect":"changed"}]}""")).single()
+        assertEquals("observe", next.kind)
+
+        // Batch containing a grave action asks the person first (with status=waiting_person)
+        agent.on(fastPage("o-2"))
+        val graveMsgs = agent.on(answer("o-2", """{"action":"batch","steps":[{"action":"type","ref":"e0","text":"Sam"},{"action":"click","ref":"e3"}]}"""))
+        assertEquals(listOf("status", "ask"), graveMsgs.map { it.kind })
+        assertEquals("waiting_person", graveMsgs[0].str("state"))
+    }
+
+    @Test
+    fun invokeToolAndParallelGetAccelerateReadsAndStoreOutputInMemory() {
+        val agent = Agent()
+        agent.on(fastHello())
+        agent.on(task(steps = 10, text = "Compare plans"))
+        agent.on(fastPage("o-1"))
+
+        // invoke_tool executes and records receipt output
+        val toolProp = agent.on(answer("o-1", """{"action":"invoke_tool","tool":"search_catalog","arguments":{"query":"kettle"}}""")).single()
+        assertEquals("invoke_tool", toolProp.str("action"))
+        assertEquals("search_catalog", toolProp.str("tool"))
+        agent.on(decision(toolProp.str("id"), "ready"))
+        assertEquals("observe", agent.on(json("""{"type":"receipt","proposal":"${toolProp.str("id")}","result":"applied","effect":"changed","output":"Found 2 kettles"}""")).single().kind)
+        val afterTool = agent.on(fastPage("o-2")).single()
+        assertTrue("Found 2 kettles" in afterTool.str("prompt"))
+
+        // Parallel get fans out up to parallel_get URLs in one turn
+        val gets = agent.on(answer("o-2", """{"action":"get","urls":["https://shop.example/a","https://shop.example/b"]}"""))
+        assertEquals(listOf("status", "get", "get"), gets.map { it.kind })
+        val g1 = gets[1].str("id")
+        val g2 = gets[2].str("id")
+        assertEquals(emptyList(), agent.on(json("""{"type":"get_result","id":"$g1","url":"https://shop.example/a","outcome":"usable","title":"Plan A","text":"Plan A costs 12.","adjustments":[]}""")))
+        val afterGets = agent.on(json("""{"type":"get_result","id":"$g2","url":"https://shop.example/b","outcome":"usable","title":"Plan B","text":"Plan B costs 9.","adjustments":[]}""")).single()
+        assertEquals("askModel", afterGets.kind)
+        assertTrue("Plan A costs 12." in afterGets.str("prompt"))
+        assertTrue("Plan B costs 9." in afterGets.str("prompt"))
+    }
+
+    @Test
+    fun pressHoverUserActionStatusNotSureAndSurfaceCloseWorkEndToEnd() {
+        val agent = Agent()
+        agent.on(fastHello())
+        agent.on(task(steps = 10, text = "Check form"))
+        agent.on(fastPage("o-1"))
+
+        // press and hover proposals work
+        val hoverProp = agent.on(answer("o-1", """{"action":"hover","ref":"e1"}""")).single()
+        assertEquals("hover", hoverProp.str("action"))
+        agent.on(decision(hoverProp.str("id"), "ready"))
+        assertEquals("observe", agent.on(json("""{"type":"receipt","proposal":"${hoverProp.str("id")}","result":"applied","effect":"changed","new_surface":"s-2"}""")).single().kind)
+
+        // Surface updated to s-2 via new_surface; closing s-2 ends the job cleanly
+        val closed = agent.on(json("""{"type":"surface","surface":"s-2","owner":"agent","visible":false,"state":"closed"}""")).single()
+        assertEquals("finished", closed.kind)
+        assertEquals("stopped", closed.str("outcome"))
+
+        // user_action resumes following when host opted into follow, and judge refusal emits status + not_sure
+        val follow = Agent()
+        follow.on(fastHello())
+        follow.on(task(steps = 10, text = "Check"))
+        follow.on(fastPage("o-1"))
+        follow.on(control("user"))
+        val resumed = follow.on(json("""{"type":"user_action","surface":"s-1","action":"click","role":"button","name":"Next","submitted":false}"""))
+        assertEquals(listOf("status", "observe"), resumed.map { it.kind })
+        follow.on(fastPage("o-2"))
+        follow.on(answer("o-2", """{"action":"finish","text":"Maybe 9."}"""))
+        val unsure = follow.on(answer("o-2", "not valid json"))
+        assertEquals(listOf("status", "finished"), unsure.map { it.kind })
+        assertEquals("unsure", unsure[0].str("state"))
+        assertEquals("not_sure", unsure[1].str("outcome"))
+    }
 }

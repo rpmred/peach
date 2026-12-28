@@ -84,8 +84,8 @@ function show(kind, data) {
     session = asked = null;
     ui.agentState.textContent = "";
     ui.outcome.replaceChildren();
-    const said = {done: "", needs_person: "Peach needs you: ", blocked: "The site refused: ", stopped: "Stopped. ",
-      failed: "Peach could not do it: "}[data.outcome] ?? "Peach broke off: ";
+    const said = {done: "", not_sure: "Peach is not sure: ", needs_person: "Peach needs you: ",
+      blocked: "The site refused: ", stopped: "Stopped. ", failed: "Peach could not do it: "}[data.outcome] ?? "Peach broke off: ";
     line(ui.outcome, "p", said + data.text);
     for (const address of data.addresses ?? []) {
       const link = line(line(ui.outcome, "p", "Read on "), "a", address);

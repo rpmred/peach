@@ -44,6 +44,27 @@ const val POINT: String =
 /** The fixed words that come first, so a model that keeps what it has read need not read them again. */
 fun rules(picture: Boolean): String = if (picture) RULES + POINT else RULES
 
+/**
+ * Rules extended only with the fast/advanced actions this specific host advertised in `hello`.
+ * When none of the extra capabilities are enabled, returns the exact shared [rules] string.
+ */
+fun rules(picture: Boolean, actions: Set<String>, hasTools: Boolean = false, canGet: Boolean = false): String {
+    val extras = mutableListOf<String>()
+    if ("press" in actions) extras += """{"action": "press", "key": "Enter"}"""
+    if ("hover" in actions) extras += """{"action": "hover", "ref": "e3"}"""
+    if ("batch" in actions) {
+        extras += """{"action": "batch", "steps": [{"action": "type", "ref": "e1", "text": "..."}, {"action": "select", "ref": "e2", "option": "..."}]} (fill/select several controls in one fast turn)"""
+    }
+    if (hasTools && "invoke_tool" in actions) {
+        extras += """{"action": "invoke_tool", "tool": "tool_name", "arguments": {...}} (prefer a listed tool when it directly performs the step)"""
+    }
+    if (canGet) {
+        extras += """{"action": "get", "urls": ["https://..."]} (read public pages in parallel without clicking through each one)"""
+    }
+    val base = rules(picture)
+    return if (extras.isEmpty()) base else base + "\n\nAdditional fast actions available on this host:\n" + extras.joinToString("\n")
+}
+
 /** The part that changes: the task, what has been done, the page, and why a last answer was refused. */
 fun writePrompt(
     task: String, done: List<String>, page: JsonObject, limit: Int, again: String? = null, notes: List<String> = emptyList(),
@@ -99,9 +120,20 @@ fun writePage(page: JsonObject, limit: Int): String {
     val barrier = (page["barrier"] as? JsonObject)?.text("kind") ?: "none"
     if (barrier == "missing") lines += "There is no page at this address."
     else if (barrier != "none") lines += "The page is blocked by: $barrier"
+    val dialogs = objects(page["dialogs"])
+    if (dialogs.isNotEmpty()) {
+        for (dialog in dialogs) {
+            lines += "Dialog (${oneLine(dialog.text("kind") ?: "alert", 32)}): ${quoted(dialog.text("text") ?: "")}"
+        }
+    }
     val onScreen = (page["boxes"] as? JsonObject)?.keys ?: emptySet()
     val controls = objects(page["elements"])
-    val blocks = listOf(
+    val tools = objects(page["tools"]).map { tool ->
+        val sends = if (tool.text("submits") == "yes") " (sends data)" else ""
+        "${oneLine(tool.text("name") ?: "", 80)}: ${oneLine(tool.text("description") ?: "", 200)}$sends"
+    }
+    val blocks = listOfNotNull(
+        ("Tools:" to tools).takeIf { tools.isNotEmpty() },
         "Controls on screen:" to controls.filter { onScreen.isEmpty() || it.text("ref") in onScreen }.map(::control),
         "Text:" to objects(page["text"]).map { (if (it.text("role") == "heading") "# " else "") + oneLine(it.text("text") ?: "") },
         "Controls further down or up:" to controls.filter { onScreen.isNotEmpty() && it.text("ref") !in onScreen }.map(::control),
@@ -124,6 +156,11 @@ fun writePage(page: JsonObject, limit: Int): String {
 
 /** One control as the model sees it: its ref, what it is, its name, and what matters about it. */
 fun control(element: JsonObject): String {
+    val options = (element["options"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        .take(12)
+        .map { quoted(oneLine(it, 60)) }
+    val selected = element.text("selected")?.takeIf { it.isNotEmpty() }
     val notes = listOfNotNull(
         "has text in it".takeIf { element.flag("filled") },
         "password".takeIf { element.flag("secret") },
@@ -135,6 +172,8 @@ fun control(element: JsonObject): String {
             false -> "not ticked"
             null -> null
         },
+        selected?.let { "selected: ${quoted(oneLine(it, 60))}" },
+        if (options.isNotEmpty()) "options: ${options.joinToString(", ")}" else null,
     )
     val group = element.text("group")?.takeIf { it.isNotEmpty() }?.let { " in ${quoted(it)}" } ?: ""
     return "${element.text("ref") ?: ""} ${element.text("role") ?: ""} ${quoted(element.text("name") ?: "")}$group" +
