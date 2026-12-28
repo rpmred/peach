@@ -59,6 +59,58 @@ jobs:
         run: gradle test
         working-directory: peach-desktop/engines/jcef
 
+  cefrs:
+    name: Chromium Embedded (Rust, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: peach-desktop/engines/cefrs
+    env:
+      # Where the engine's files are kept. cef-rs's build script reads this.
+      CEF_PATH: ${{ github.workspace }}/cef
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            cef
+            peach-desktop/engines/cefrs/target
+          key: cefrs-${{ runner.os }}-${{ hashFiles('peach-desktop/engines/cefrs/Cargo.lock') }}
+      # The engine is fetched the way tauri-apps/cef-rs fetches it in its own workflow: its
+      # export-cef-dir tool downloads CEF's prebuilt "minimal" archive for this machine.
+      - name: Fetch CEF
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo install export-cef-dir --version 158.1.1 --locked
+          export-cef-dir --force "$CEF_PATH"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
+      - run: cargo build --locked
+      - if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            cef
+            peach-desktop/engines/cefrs/target
+          key: cefrs-${{ runner.os }}-${{ hashFiles('peach-desktop/engines/cefrs/Cargo.lock') }}
+      # Asked six times, because one pass proves little: three with CEF's own mouse calls
+      # and three with Chromium's input command. See run.sh.
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; sh run.sh --no-sandbox'
+      - if: runner.os != 'Linux'
+        run: sh run.sh
+
   electron:
     name: Electron (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

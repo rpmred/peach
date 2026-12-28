@@ -1,0 +1,18 @@
+[package]
+name = "peach-engine-cefrs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "One engine of the desktop test bed: Chromium Embedded through Rust. See ../README.md."
+
+# Not part of any other workspace.
+[workspace]
+
+[dependencies]
+# The crate's version names the engine: 158.1.1 is Chromium Embedded 158.0.7. Without the
+# default features: "sandbox" on Windows needs CEF's bootstrap.exe in place of this program.
+cef = { version = "=158.1.1", default-features = false }
+serde_json = "1"
+
+[profile.dev]
+debug = 0
