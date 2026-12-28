@@ -178,12 +178,6 @@
         "helper": {
           "type": "boolean"
         },
-        "tools": {
-          "type": "boolean"
-        },
-        "batch": {
-          "type": "boolean"
-        },
         "status": {
           "type": "boolean"
         },
@@ -681,6 +675,12 @@
               },
               "parameters": {
                 "type": "object"
+              },
+              "source": {
+                "enum": [
+                  "host",
+                  "site"
+                ]
               }
             }
           }
@@ -1549,7 +1549,8 @@
             "properties": {
               "index": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 19
               },
               "result": {
                 "enum": [
@@ -1573,7 +1574,35 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "result": {
+                "const": "applied"
+              }
+            },
+            "required": [
+              "result",
+              "steps"
+            ]
+          },
+          "then": {
+            "properties": {
+              "steps": {
+                "items": {
+                  "properties": {
+                    "result": {
+                      "const": "applied"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "grant": {
       "type": "object",
@@ -1757,8 +1786,7 @@
       "required": [
         "type",
         "id",
-        "task",
-        "url"
+        "task"
       ],
       "properties": {
         "type": {
@@ -1776,8 +1804,48 @@
           "type": "string",
           "pattern": "^https?://",
           "maxLength": 4096
+        },
+        "observation": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "url"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "ref"
+                ]
+              },
+              {
+                "required": [
+                  "observation"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "observation",
+            "ref"
+          ],
+          "not": {
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ]
     },
     "scan": {
       "type": "object",
@@ -1859,50 +1927,13 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
           }
         },
-        "new_surface": {
+        "title": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "maxLength": 500
         },
-        "output": {
+        "text": {
           "type": "string",
           "maxLength": 8000
-        },
-        "steps": {
-          "type": "array",
-          "maxItems": 20,
-          "items": {
-            "type": "object",
-            "required": [
-              "index",
-              "result",
-              "effect"
-            ],
-            "properties": {
-              "index": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "result": {
-                "enum": [
-                  "applied",
-                  "failed",
-                  "interrupted",
-                  "outcome_unknown"
-                ]
-              },
-              "effect": {
-                "enum": [
-                  "navigated",
-                  "changed",
-                  "scrolled",
-                  "none"
-                ]
-              },
-              "matches": {
-                "type": "boolean"
-              }
-            }
-          }
         }
       }
     },
@@ -2276,7 +2307,10 @@
         },
         "submitted": {
           "type": "boolean"
-        }
+        },
+        "text": false,
+        "value": false,
+        "option": false
       }
     },
     "error": {
