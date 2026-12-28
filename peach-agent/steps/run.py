@@ -53,6 +53,8 @@ Rules:
 - Ask if the page needs a sign-in, a CAPTCHA, or something you were not told. Never invent it.
 - Scroll if what you need is not listed and only part of the page is. Wait if it is still loading.
 - If the last step did not do what you expected, try something else.
+- You see only this page. To keep a fact from it for a later step, add "note" to your answer:
+{"action": "back", "note": "the blue kettle costs 10"}
 - Finish as soon as the page shows that the task is done, or shows the answer."""
 POINT = """
 You also see a picture of the screen. Instead of a ref you may answer with a point in it:

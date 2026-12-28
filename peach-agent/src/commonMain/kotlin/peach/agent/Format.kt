@@ -32,6 +32,8 @@ const val RULES: String =
     "- Ask if the page needs a sign-in, a CAPTCHA, or something you were not told. Never invent it.\n" +
     "- Scroll if what you need is not listed and only part of the page is. Wait if it is still loading.\n" +
     "- If the last step did not do what you expected, try something else.\n" +
+    "- You see only this page. To keep a fact from it for a later step, add \"note\" to your answer:\n" +
+    "{\"action\": \"back\", \"note\": \"the blue kettle costs 10\"}\n" +
     "- Finish as soon as the page shows that the task is done, or shows the answer."
 
 const val POINT: String =
@@ -43,9 +45,13 @@ const val POINT: String =
 fun rules(picture: Boolean): String = if (picture) RULES + POINT else RULES
 
 /** The part that changes: the task, what has been done, the page, and why a last answer was refused. */
-fun writePrompt(task: String, done: List<String>, page: JsonObject, limit: Int, again: String? = null): String {
+fun writePrompt(
+    task: String, done: List<String>, page: JsonObject, limit: Int, again: String? = null, notes: List<String> = emptyList(),
+): String {
     val soFar = if (done.isEmpty()) "- nothing yet" else done.joinToString("\n") { "- $it" }
-    val words = "Task: $task\nDone so far:\n$soFar\n\n${writePage(page, limit)}"
+    // Notes are the model's own words about pages that strangers wrote: kept apart, never rules.
+    val kept = if (notes.isEmpty()) "" else "Your notes from earlier pages:\n" + notes.joinToString("\n") { "- ${oneLine(it, 200)}" } + "\n"
+    val words = "Task: $task\nDone so far:\n$soFar\n$kept\n${writePage(page, limit)}"
     return if (again.isNullOrEmpty()) words else "$words\n\nYour last answer could not be used: $again"
 }
 
@@ -70,8 +76,13 @@ fun oneLine(text: String, most: Int = 500): String {
 fun quoted(name: String): String = "\"" + oneLine(name, 120).replace('"', '\'') + "\""
 
 /** One line of "Done so far". The newest step also says what the model expected of it. */
-fun writeStep(action: String, target: String? = null, value: String? = null, note: String? = null, expect: String? = null): String =
-    action + (target?.let { " ${quoted(it)}" } ?: "") + (value?.let { ": ${oneLine(it, 200)}" } ?: "") +
+fun writeStep(
+    action: String, target: String? = null, value: String? = null, note: String? = null, expect: String? = null,
+    group: String? = null,
+): String =
+    // What a control belongs to is part of which control it was: two links can both say "Details".
+    action + (target?.let { " ${quoted(it)}" } ?: "") +
+        (if (target == null || group.isNullOrEmpty()) "" else " in ${quoted(group)}") + (value?.let { ": ${oneLine(it, 200)}" } ?: "") +
         (if (note.isNullOrEmpty()) "" else " ($note)") +
         (if (expect.isNullOrEmpty()) "" else ", expecting: ${oneLine(expect, 120)}")
 

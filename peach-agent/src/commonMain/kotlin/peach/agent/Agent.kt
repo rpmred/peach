@@ -28,9 +28,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private enum class Waiting { Nothing, Observation, Model, Decision, Receipt, Reply, Person }
 
     /** One step that was asked for, as "Done so far" will show it. */
-    private class Step(val action: String, val target: String?, val value: String?, val expect: String?) {
+    private class Step(val action: String, val target: String?, val value: String?, val expect: String?, val group: String? = null) {
         var note: String? = null
-        fun line(withExpectation: Boolean = false) = writeStep(action, target, value, note, expect.takeIf { withExpectation })
+        fun line(withExpectation: Boolean = false) =
+            writeStep(action, target, value, note, expect.takeIf { withExpectation }, group)
     }
 
     private var hostPictures = true
@@ -63,6 +64,12 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var lastMove: String? = null
     private var circled = false
     private val mayHaveBeenSent = mutableSetOf<String>()
+
+    /** How often each step was taken from each page, to notice a circle that is longer than one step. */
+    private val tried = mutableMapOf<String, Int>()
+
+    /** What the model chose to keep from pages it no longer sees. Its own words, not facts. */
+    private val notes = mutableListOf<String>()
     private val done = mutableListOf<Step>()
     private var counter = 0
 
@@ -120,7 +127,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); done.clear()
+        mayHaveBeenSent.clear(); done.clear(); tried.clear(); notes.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -168,12 +175,14 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         // Settled first, so every check below is made on the step that would really be taken.
         val answer = settle(said, shown)
         val action = answer.text("action") ?: return invalid("It names no action.")
+        val noted = said.text("note")?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() }
         if (action == "finish") {
             val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
             return finish("done", text, shown.text("id"))
         }
         if (action == "ask") {
             val text = answer.text("text") ?: return invalid("An ask needs its question in text.")
+            keep(noted)
             waiting = Waiting.Reply
             questionIsAbout = "model"
             return listOf(ask(text))
@@ -197,8 +206,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (action == "type" && target.flag("secret")) return invalid("That is a password field. Only the person fills those in, so ask them.")
         val name = target?.let { it.text("name") ?: it.text("text") ?: "" }
         val value = needs.text("text") ?: needs.text("option")
+        val group = target?.text("group")?.takeIf { it.isNotEmpty() }
         val what = when {
-            target != null -> "${target.text("role")}|${oneLine(name ?: "", 120)}"
+            target != null -> "${target.text("role")}|${oneLine(name ?: "", 120)}|${oneLine(group ?: "", 120)}"
             else -> needs.text("by") ?: needs.text("url") ?: needs["at"]?.toString() ?: needs["for"]?.toString() ?: ""
         }
         val key = "${site(shown.text("url") ?: "")}|$action|$what|${value ?: ""}"
@@ -206,19 +216,27 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val move = fingerprint(shown) + key
         // Waiting again for a page that is still loading is not going in a circle.
         val stillLoading = action == "wait" && shown.text("load") == "loading"
-        if (move == lastMove && !stillLoading) {
+        // The same step from the same page for the third time is a circle too, however many
+        // other steps lay between. Scrolling and waiting may rightly be repeated.
+        val often = action !in setOf("scroll", "wait") && (tried[move] ?: 0) >= 2
+        if ((move == lastMove && !stillLoading) || often) {
             if (circled) {
                 waiting = Waiting.Reply
                 questionIsAbout = "model"
-                return listOf(ask("I keep trying the same step and the page does not change. What should I do?"))
+                return listOf(ask("I keep taking the same step and it gets me no further. What should I do?"))
             }
             circled = true
-            return askModel("You tried that step and the page did not change. Try something else.")
+            return askModel(
+                if (often) "You have taken that same step from this same page twice already. Take a different step, finish, or ask."
+                else "You tried that step and the page did not change. Try something else."
+            )
         }
         circled = false
         lastMove = move
+        tried[move] = (tried[move] ?: 0) + 1
+        keep(noted)
         val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
-        step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"))
+        step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
         stepKey = key
         stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
         return send(message("proposal") {
@@ -462,9 +480,17 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             put("page", shown)
             put("steps_left", stepsLeft)
             put("rules", rules(picture))
-            put("prompt", writePrompt(words, lines, shown, limit, again))
+            if (notes.isNotEmpty()) putJsonArray("notes") { notes.forEach { add(it) } }
+            put("prompt", writePrompt(words, lines, shown, limit, again, notes))
             again?.let { put("again", it) }
         })
+    }
+
+    /** Keep a note the model made, a few of them and each one once. */
+    private fun keep(note: String?) {
+        if (note == null || note in notes) return
+        notes += note
+        if (notes.size > 8) notes.removeAt(0)
     }
 
     private fun send(what: JsonObject): List<JsonObject> {
