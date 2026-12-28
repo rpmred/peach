@@ -24,8 +24,8 @@ about itself. That line is a record, not a pass or fail.
 |---|---|---|---|
 | Chrome, as an extension | `src/peach/extension/chrome.js` | `test.yml`, Linux, Chrome for Testing | Runs. Fails check 5 (56 pixels) and needs a private window |
 | WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`, on `macos-26` | Compiles. First run pending |
-| Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, Linux under `xvfb-run`. The Maven package `me.friwi:jcefmaven` fetches the engine | Compiles. First run pending |
-| Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there, on Linux, Mac and Windows | Written. First run pending |
+| Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | Linux: the engine starts and then hangs before the first page (run 52329376346). Windows: first run pending |
+| Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there, on Linux, Mac and Windows | **Passes all six on Windows** (run 52329376346). Linux: the press does not reach the page yet. Mac: no runner yet |
 
 To add an engine: write one class with `open`, `world`, `run`, `press`, and the test above,
 add a job to `.github/workflows/desktop.yml`, and add a row here. Nothing is installed by
@@ -41,6 +41,12 @@ Only things we ran ourselves go here, with the run. Things read from source are 
   in Chrome (run 52324750424). WebKit and Chromium Embedded pending.
 - **The agent needs nine things from an engine**, listed in `peach-desktop/AGENT.md`,
   section 5. Proven sufficient for looking, clicking, scrolling and going back in Chrome.
+- **Electron can do all six from inside the program, on Windows.** The page saw a trusted
+  click, could not see the reader, and saw no change of height. Run 52329376346. It took
+  two fixes: no menu bar, and a focused window before the page loads.
+- **Electron names itself to every site** in its user agent (`Electron/45.8.2`). Rule 11
+  says the browser never lies about what the person uses, so a browser built on it would
+  have to be a real browser with a name of its own, not Electron pretending to be Chrome.
 - *Read, not run:* Chromium has its own way to click and run scripts from inside the
   browser, which Brave also uses. No debugger, no bar.
 

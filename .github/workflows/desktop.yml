@@ -30,9 +30,13 @@ jobs:
         working-directory: peach-desktop
 
   jcef:
-    name: Chromium Embedded (Java)
-    runs-on: ubuntu-latest
+    name: Chromium Embedded (Java, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     env:
       PEACH_NO_SANDBOX: '1'
     steps:
@@ -44,8 +48,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.11.1'
-      - run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
-      - run: xvfb-run -a -s "-screen 0 1600x1000x24" gradle test
+      # A window manager, because a window gets the keyboard from one and input goes to the window that has it.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; gradle test'
+        working-directory: peach-desktop/engines/jcef
+      - if: runner.os != 'Linux'
+        run: gradle test
         working-directory: peach-desktop/engines/jcef
 
   electron:
@@ -66,6 +76,8 @@ jobs:
           node-version: '24'
       - run: npm install --no-audit --no-fund
       - if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" npx electron --no-sandbox .
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb openbox
+          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; npx electron --no-sandbox .'
       - if: runner.os != 'Linux'
         run: npx electron .
