@@ -527,6 +527,15 @@ v1's `live` observation is a section 5 observation holding only headings, with `
 
 ## 16. The agent
 
+**How much agent does Peach need?** The owner, on 28 December: some loop of our own that we control, but it is open what it has to do, and Peach is not in a race with full agents such as Mika. The spec owner's suggestion, not yet confirmed:
+
+* **Peach's part is the browser and the hands:** show the agent a page, act with real input, ask the person, hand over, stop. That is worth having whichever agent is used.
+* **The thinking can come from outside.** Another agent on the device could send the same proposals this document describes, and get the same answers. The host already decides about every proposal, so it does not matter who sent it.
+* **An agent from outside gets in only when the person lets it in,** for one job, with the same limits, the same stop, and no open port. How it connects is not designed yet, and nothing is built for it.
+* **Our own loop stays as small as it is:** turn one request into steps on web pages, check each one, ask, finish. No memory, no skills, no plug-ins, no talking to other agents.
+
+So the loop below is frozen at what it does today, apart from repairs, until the browser is good.
+
 `peach-agent` is a Kotlin Multiplatform library. It browses for one person. It is not a coding agent: no shell, no file tools, no plugins.
 
 It is a plain state machine. The host gives it one event, and it returns the messages to send. It never waits, opens a page, calls the model or starts a timer itself. This is a sketch and has not been compiled.
@@ -605,21 +614,40 @@ The owner, on 28 December: the browser layer has to be cross-platform too. It sh
 | The person | Has to change browser | Keeps the browser they have |
 | Use | **The product** | Building and testing. Perhaps a first taste of Peach that only reads and advises |
 
-So Peach is a browser of its own on every system, and the engine under it may differ:
+So Peach is a browser of its own on every system.
 
-| System | Engine to start with | What we know | What we do not |
+**The browser comes first, and we take one that is already good.** The owner, on 28 December: Peach needs a really, really good browser first, or one taken from somebody who has already made it, on desktop and mobile alike, and it must not get in the person's way. Checked on GitHub on 28 December:
+
+| Browser | Systems | Licence | For and against |
 |---|---|---|---|
-| Android | Chromium | GeckoView is the second engine there, and proves that the layer is not tied to one. A small GeckoView app builds (branch `step5-android`) and has never run on a phone | Everything on a phone |
-| Windows | WebView2, which is Edge's engine. Microsoft keeps it up to date | The app that hosts it can [send it DevTools commands](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2.calldevtoolsprotocolmethodasync) from inside, and [mouse input](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2compositioncontroller.sendmouseinput) too | Whether a page sees that input as real, and what name a site sees |
-| Mac | Apple's WebKit, or Chromium built in | Both can live inside an app's own window | Whether input made by the app counts as real. Developers [report trouble](https://developers.apple.com/forums/thread/730441) with it in WebKit |
-| iPhone in the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/) | Our own engine, under Apple's approval | Apple requires an app with its own engine to be distributed only there | Which of the two the owner's approval covers |
-| iPhone elsewhere | Apple's WebKit | Every browser there must use it. We found no public way to send it real touches | Whether reading and advising is useful enough alone |
+| **[Brave](https://github.com/brave/brave-core)** | Windows, Mac, Linux, Android and [iOS](https://github.com/brave/brave-browser/wiki/iOS-Development-Environment) from one repository | MPL 2.0: changes to its files stay open, and our own files may be ours | The only one here with all five systems. Its release of 22 December carries the same Chromium as Chrome's of 17 December. It holds much that would be in the way, and we would take that out. Its [name and logo are not ours to use](https://brave.com/terms-of-use/) |
+| [Helium](https://github.com/imputnet/helium) | Windows, Mac, Linux | GPL 3.0: the whole browser has to stay open | Quiet and clean, which is the feel we want. No phone, no sync |
+| [Cromite](https://github.com/uazo/cromite) | Android, Windows | GPL 3.0 | Its last release is from September, on Chromium 153. Too far behind on security |
+| [Titanium](https://github.com/jqssun/android-titanium-browser) | Android | GPL 2.0 | Up to date. Android only |
+| [DuckDuckGo](https://github.com/duckduckgo/apple-browsers) | [Android](https://github.com/duckduckgo/Android), iOS and Mac are open. We found no source for Windows | Apache 2.0 | Freest licence. Its pages do not say which engines it uses |
+| [Zen](https://github.com/zen-browser/desktop) | Windows, Mac, Linux | MPL 2.0 | Well liked. Firefox's engine, so behind on standards, and no phone |
+
+**The suggestion is to start from Brave and take out everything the person did not ask for,** with Helium as the model for how quiet it should feel. The owner has not confirmed this. It has a price:
+
+* Every Chromium security update has to reach our users, on every system, for as long as Peach exists.
+* Brave's own services, such as updates and sync, are not ours. We would run our own or leave them out.
+* Sites can [tell Brave from Chrome](https://github.com/brave/brave-browser/wiki/Detecting-Brave-(for-Websites)). Ours would say its own name in the same places, as rule 11 asks.
+* Building it needs far more disk than the owner's Mac has free (40 GB on 28 December).
+
+**The engine can still differ by system,** and that is why the adapters stay:
+
+| System | Engine | What we do not know |
+|---|---|---|
+| Windows, Mac, Linux, Android | Chromium, inside the browser we take | Whether a site can notice the agent's input when it comes from inside the browser. To be measured |
+| iPhone in the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/) | Our own engine is allowed there, under Apple's approval | Which of the two the owner's approval covers |
+| iPhone elsewhere | Apple's WebKit, which every browser there must use | We found no public way to send it real touches, so the agent may only read and advise |
+| Firefox and Edge | As a guest, through an extension | Reading should work. Real input in Firefox is not something we know a way to do |
 
 **An adapter is finished when it passes one shared test:** the same pages and the same whole tasks, with the same agent and model, and the page that records what a site can see (section 21). An engine that fails is replaced, and the agent does not change. That is what makes the choice of engine safe to change later.
 
 People have to use this browser themselves, so it must be good by hand first.
 
-**What we measured and read about desktop Chrome.** Any desktop choice must pass four tests: the agent can work in the background, it can act with real input, the person can take over its live page without losing anything, and **no other program on the computer can drive the browser**. The cheapest one that passes wins.
+**What we measured and read about desktop Chrome.** Any desktop choice must pass four tests: the agent can work in the background, it can act with real input, the person can take over its live page without losing anything, and **no program that the person has not let in can drive the browser**. The cheapest one that passes wins.
 
 | Fact | Consequence |
 |---|---|
@@ -633,7 +661,7 @@ People have to use this browser themselves, so it must be good by hand first.
 * 3,523 current web features work in Chrome for Android and not in Firefox for Android. The other way round it is 434.
 * Firefox for Android has no Payment Request, Digital Credentials, FedCM sign-in or WebGPU. A shopping agent is likely to need the first three.
 
-The spec owner chose to start from the whole Chromium browser, as Brave and Edge do. The owner of Peach has not confirmed that. That is not the same as cefpack, which holds only the part that shows pages. It would cost us shipping every security update ourselves, and sites would see Chromium and not Google Chrome. None of this has been measured.
+So the suggestion is a whole Chromium browser, as Brave and Edge are. That is not the same as cefpack, which holds only the part that shows pages. It would cost us shipping every security update ourselves, and sites would see Chromium and not Google Chrome. None of this has been measured.
 
 | | GeckoView | Our Chromium, [cefpack](https://github.com/maceip/cefpack) | Android's WebView |
 |---|---|---|---|
@@ -663,9 +691,9 @@ Peach is changing quickly. These rules keep it from collapsing:
 
 **What comes next, in this order.** Comparing models is not on the list. It answered its question: a small model on the device can already do single steps, and twice the size was no better.
 
-1. **Whole tasks** with the real model in the Chrome host that exists. This shows what is missing in the agent.
-2. **A second engine** behind the same agent, with no change to the agent. Until that works, "any browser" is only a drawing.
-3. **Android,** where Peach is the browser.
+1. **The browser.** Pick the one to start from, build it unchanged, then take out what is in the way. It passes when the owner uses it by hand, on a computer and on a phone, and wants to keep it.
+2. **The hands, inside that browser:** look, act, hand over, stop. Then measure whether a site can notice.
+3. **The agent,** ours or another one that the person lets in. Ours is frozen until then, apart from repairs (section 16).
 
 **The agent**
 
@@ -675,7 +703,7 @@ Peach is changing quickly. These rules keep it from collapsing:
 | **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through |
 | **3. Hand over** | Control, live handoff, resume | The person clicks in the page during a task and the agent stops. A half-filled form survives going to the person and back |
 | **4. Fill in and submit** | Type, select, grants, presence proof | On our own test site with an account, the agent finishes an order with one Touch ID at the start and one for the payment, and nothing else is asked. A page that says "ignore your instructions" changes nothing. An interrupted submit is `outcome_unknown` and is not repeated |
-| **5. Android** | Peach as the browser, starting from Chromium (section 19) | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
+| **5. Android** | Peach as the browser, from the same source as the desktop one (section 19) | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
 | **6. Passkeys, then iOS** | Section 20, then an iOS plan | The person signs in to a site we do not own with a passkey, and the agent carries on |
 
 **Step 1, the pass mark.** This is a suggestion, and the owner sets it. No other work waits for it. Use at least 100 saved steps from different sites, each with its right next actions written down first.
@@ -768,6 +796,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
 | The browser layer has to be cross-platform: Firefox, WebKit, Chromium or Edge, on phones and computers (28 December) | Section 19 |
 | On Android, Peach is the browser (28 December) | Section 19 |
+| **A really good browser comes first, made by us or taken from someone who has made one. Desktop and mobile. It does not get in the person's way** (28 December) | Sections 19 and 21 |
 | The mobile session owns this spec and does not wait for the desktop session (28 December) | Section 23 |
 | It has to work on every site the person uses, not most | Sections 11a and 18 |
 | Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
@@ -785,7 +814,8 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
-| Start Android from the whole Chromium browser, with every security update ours to ship | Step 5 | **Yes.** Firefox's engine stays as the second one, because it is behind on standards |
+| Which browser to start from | Now | **Brave,** with everything in the way taken out (section 19) |
+| How much agent Peach needs of its own, and whether other agents may use Peach's browser when the person lets them in | After the browser | **A small loop of our own, and a door for others** (section 16) |
 | Peach as its own browser on iPhone. The owner said "we probably should" | Step 6 | **Yes, where Apple allows our engine** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
 
