@@ -294,7 +294,6 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         keep(noted)
         val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
         step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"), group)
-        if (action == "click" && name != null) opened.getOrPut(shown.text("url") ?: "") { mutableSetOf() } += name to (group ?: "")
         stepKey = key
         stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
         val proposal = message("proposal") {
@@ -409,6 +408,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             else -> "not done: it did not reach the page"
         }
         done += sent
+        // Only a press that did something opened anything. One that failed must not read as "opened" to the judge.
+        if (sent.action == "click" && sent.target != null && result == "applied" && !nothingSeen) {
+            opened.getOrPut(page?.text("url") ?: "") { mutableSetOf() } += sent.target to (sent.group ?: "")
+        }
         if (unknown) mayHaveBeenSent += stepKey
         // A scroll moved the page even if it is listed the same way, so the next one is no circle.
         if (event.text("effect") == "scrolled") lastMove = null
