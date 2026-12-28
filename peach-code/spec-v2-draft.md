@@ -607,6 +607,11 @@ The owner, on 28 December: the browser layer has to be cross-platform too. It sh
 
 The desktop session split the Chrome host along this line (branch `step2-host`). What was left on the engine's side is short: open a page and give its status, run our script where the page's own scripts cannot reach it, press, turn the wheel, go back, close. An engine that gives us those can carry Peach. The press and the separate place for our script are the two hard ones outside Chromium.
 
+Two things that the first tries taught us, and that every adapter must do:
+
+* **Keep the script's place between the look and the press.** The script remembers what it saw, and the press needs that. WebKit throws the place away as soon as nothing holds on to it, so the adapter has to hold it. The script itself does not change.
+* **Do not press before the page can take it.** Chromium can drop a press while it is still holding back the first picture of a new page, and it reports nothing. That is what its source says, and waiting for the picture ended the lost presses in our runs. The adapter waits for it.
+
 **Reading is the easy half, and by reading the script we expect it to work the same everywhere. It has only run in Chrome. Real input is the hard half,** and it depends on one question: whose window is it?
 
 | | Peach owns the window | Peach is a guest in someone else's browser |
@@ -658,6 +663,18 @@ So Peach is a browser of its own on every system.
 | iPhone in the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/) | Our own engine is allowed there, under Apple's approval | Which of the two the owner's approval covers |
 | iPhone elsewhere | Apple's WebKit, which every browser there must use | We found no public way to send it real touches, so the agent may only read and advise |
 | Firefox and Edge | As a guest, through an extension | Reading should work. Real input in Firefox is not something we know a way to do |
+
+**What has run so far on a computer.** The desktop session keeps a test bed (branch `desktop-webkit`, `peach-desktop/engines/README.md`). Each engine is asked six things: open a page and say how the site answered, read it with the unchanged script, keep the script hidden from the page, press as real input, cause no change of height, and leave no debugging port open. All of it is two small pages on GitHub's machines, not real sites, and nothing on a phone.
+
+| Engine | Result on 28 December |
+|---|---|
+| Electron, Windows | Passes, 6 runs of 6 |
+| Electron, Linux | The press was lost in 3 runs of 6. With a wait for the page's first picture it passes 8 of 8 (branch `electron-paint`, run 52339109752) |
+| WebKit, Linux (GTK) | Passes, 3 runs of 3, with the world held (branch `webkitgtk-world`, run 52338954888). The press comes from the display server there, not from inside the program |
+| Chromium Embedded, through Java | Fails on Windows and Linux. Cause not found |
+| WebKit and Electron on a Mac | Never run. GitHub has not given this repository an Apple Silicon machine since 25 December (48 jobs asked) |
+
+This shows that the design holds in two different engines. It does not choose the desktop browser: Electron and WebKit GTK are parts to build a browser from, and the rule stays that we take a browser that is already good.
 
 **An adapter is finished when it passes one shared test:** the same pages and the same whole tasks, with the same agent and model, and the page that records what a site can see (section 21). An engine that fails is replaced, and the agent does not change. That is what makes the choice of engine safe to change later.
 
