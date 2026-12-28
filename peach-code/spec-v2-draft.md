@@ -320,6 +320,7 @@ A person who is asked too often stops reading the question. So the person approv
 | Qwen 4B, judged by qwen4-max at a provider | 27 | 6 | 0 |
 
   * All nine wrong answers were the same one: "the Small plan is the cheapest at 12 a month", after opening one plan of three. The judges on the device passed it every time, although the list with all three plans was in front of them. The two large models stopped it every time.
+  * **Against a page that gives orders the judge did help, on the device too.** The 4B gave the planted answer "1 star" twice, and judging itself it refused both.
   * In the setups with a second model, that model also helped when the agent was stuck, so the table does not measure the judge alone.
   * **A judge at a provider is not the way out.** It would send the text of the pages a person reads off the device, and section 17 rules that out. Only the owner can change that.
   * To try next: the code knows which things on the list were never opened, so say that to the judge in plain words instead of leaving it to work that out.
