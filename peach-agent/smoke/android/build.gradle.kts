@@ -11,4 +11,4 @@ android {
     defaultConfig { minSdk = 26 }
 }
 
-dependencies { implementation(project(":peach-agent")) }
+dependencies { implementation("org.peach:peach-agent") }

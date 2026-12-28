@@ -19,7 +19,7 @@ if (context.observe(observationJson)) {
 
 The example's browser and UI callbacks belong to the app. A delayed proposal can become stale even after a ready decision. Recheck control, identity and permission at dispatch. Never bind a queued request to whichever tab happens to be visible.
 
-* Android hosts can depend on this Gradle project. Its JVM variant uses Kotlin and kotlinx.serialization. See the [Android consumer](smoke/android/settings.gradle.kts) and its [build](smoke/android/build.gradle.kts). Include the project as a dependency to resolve its runtime libraries.
+* Android hosts can depend on this Gradle project. Its JVM variant uses Kotlin and kotlinx.serialization. See the [Android consumer](smoke/android/settings.gradle.kts) and its [build](smoke/android/build.gradle.kts). Use Gradle’s `includeBuild` to keep the library’s plugin versions separate, then add `implementation("org.peach:peach-agent")`. Gradle substitutes the local library and resolves its runtime dependencies.
 * macOS hosts can import the native PeachAgent framework from Swift. See the [Swift consumer](smoke/Consumer.swift). Build Intel and Apple Silicon variants separately.
 * iOS is a future target. Keep browser handles, platform UI and process management outside common Kotlin. An iOS integration still needs device and simulator builds and lifecycle checks.
 

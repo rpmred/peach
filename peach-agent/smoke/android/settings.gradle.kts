@@ -3,5 +3,4 @@ pluginManagement {
 }
 
 rootProject.name = "peach-android-consumer"
-include(":peach-agent")
-project(":peach-agent").projectDir = file("../..")
+includeBuild("../..")
