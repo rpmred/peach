@@ -88,6 +88,13 @@ export function collect(id) {
     if (!visible(el) || el.closest("[aria-hidden=true],[inert]")) continue;
     const box = el.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
+    // Something lies over its middle, such as an open dialog: a person could not use it either.
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit && el !== hit && !el.contains(hit) && ![...(el.labels ?? [])].some(label => label.contains(hit)))
+        continue;
+    }
     if (elements.length === 200) {
       complete.elements = false;
       break;
