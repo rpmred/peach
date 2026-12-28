@@ -31,7 +31,13 @@ export function collect(id) {
     const ids = el.getAttribute("aria-labelledby");
     let found = el.getAttribute("aria-label") ||
       (ids && ids.split(/\s+/).map(i => document.getElementById(i)?.innerText ?? "").join(" ")) ||
-      (el.labels?.length ? [...el.labels].map(label => label.innerText).join(" ") : "");
+      (el.labels?.length ? [...el.labels].map(label => {
+        // A list inside its own label is not part of its name: "Size", not "Size Small Medium Large".
+        if (!label.querySelector("select")) return label.innerText;
+        const copy = label.cloneNode(true);
+        for (const list of copy.querySelectorAll("select")) list.remove();
+        return copy.textContent;
+      }).join(" ") : "");
     if (!clean(found) && presses(el)) found = el.type === "image" ? el.alt : el.value || el.type;
     if (!clean(found) && !field(el)) found = el.innerText || el.querySelector("img[alt]")?.alt;
     if (!clean(found)) found = el.getAttribute("placeholder") || el.getAttribute("title") ||
@@ -254,28 +260,27 @@ export function locate(id, ref) {
   return reaches ? {x, y} : {gone: "covered"};
 }
 
-/** The control a look gave this ref to, if it is still that control. */
-function still(id, ref) {
+// The three below are sent to the page one at a time, as locate is, so each finds its control itself.
+
+/** Put the keyboard on a control, for a key that is meant for it. */
+export function focus(id, ref) {
   const page = globalThis.peachPage;
   if (page?.id !== id) return {gone: "stale"};
   const el = page.nodes.get(ref);
   if (!el) return {gone: "unavailable"};
   if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
-  return {el};
-}
-
-/** Put the keyboard on a control, for a key that is meant for it. */
-export function focus(id, ref) {
-  const found = still(id, ref);
-  if (found.gone) return found;
-  found.el.focus({preventScroll: false});
-  return document.activeElement === found.el ? {} : {gone: "unavailable"};
+  el.focus({preventScroll: false});
+  return document.activeElement === el ? {} : {gone: "unavailable"};
 }
 
 /** What a field holds now, so the host can say whether the typing arrived as it was meant. */
 export function holds(id, ref) {
-  const found = still(id, ref);
-  return found.gone ? found : {value: String(found.el.value ?? found.el.textContent ?? "")};
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  return {value: String(el.value ?? el.textContent ?? "")};
 }
 
 /**
@@ -284,9 +289,11 @@ export function holds(id, ref) {
  * does it. These two events are the only input Peach makes that is not real.
  */
 export function choose(id, ref, option) {
-  const found = still(id, ref);
-  if (found.gone) return found;
-  const el = found.el;
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
   if (!(el instanceof HTMLSelectElement) || el.disabled) return {gone: "unavailable"};
   const plain = text => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
   const wanted = plain(option);
