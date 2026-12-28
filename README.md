@@ -8,6 +8,16 @@
 
 Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks, solve CAPTCHAs or disguise automation.
 
+## Co-browsing components
+
+| Area | Responsibility |
+| --- | --- |
+| [peach-code](peach-code/README.md) | Versioned browser observations and shared examples |
+| [peach-agent](peach-agent/README.md) | Optional Kotlin Multiplatform library for checking proposed actions on Android and macOS |
+| [peach-desktop](peach-desktop/README.md) | Chrome integration, local controls and isolated reading |
+
+The desktop release runs independently. The library currently checks heading references. There is no model connection or autonomous agent loop.
+
 ## Install
 
 macOS (Apple Silicon and Intel) and x86_64 Linux. Chrome must already be installed.

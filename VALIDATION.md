@@ -37,3 +37,9 @@ The table describes repeatable checks in the branch workflow. Use the CI result 
 | User takeover and coordination | Stop a job, disconnect its port, reject concurrent reads and hand control back | A fresh user visit does not transfer browser state |
 
 The extension test uses a disposable extension copy and opens its panel document as a Chrome extension tab. It exercises the real browser and native messaging channel. It does not automate the toolbar gesture or test Chrome Web Store installation. The isolated reader test substitutes an approved loopback destination for the public address check. No real third-party site is used as a test target.
+
+## Browser observations
+
+The dedicated Chrome for Testing job validates live and preview observations, scrolls an offscreen heading, rejects an identical replacement node, clears history while a review is pending and checks same-document navigation. A separate window activation and a blocked queue result are injected into the panel handlers. The real reader receives 401, 403 and 429 headers with unfinished bodies on loopback.
+
+The Kotlin JVM and Chrome checks use the same decision examples in `peach-code`. The Android check assembles a debug APK. It does not run the app on a phone. The Intel Mac executes a Swift consumer and builds a second framework for Apple Silicon. The mobile agent library is source-only in this desktop release.
