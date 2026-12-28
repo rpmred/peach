@@ -605,7 +605,9 @@ The owner, on 28 December: the browser layer has to be cross-platform too. It sh
 4. **Keep** the person's sessions and downloads, as any browser does.
 5. **Say what it cannot do,** in `hello`. The agent then does not ask for it.
 
-**Reading is the easy half, and it works the same everywhere. Real input is the hard half,** and it depends on one question: whose window is it?
+The desktop session split the Chrome host along this line (branch `step2-host`). What was left on the engine's side is short: open a page and give its status, run our script where the page's own scripts cannot reach it, press, turn the wheel, go back, close. An engine that gives us those can carry Peach. The press and the separate place for our script are the two hard ones outside Chromium.
+
+**Reading is the easy half, and by reading the script we expect it to work the same everywhere. It has only run in Chrome. Real input is the hard half,** and it depends on one question: whose window is it?
 
 | | Peach owns the window | Peach is a guest in someone else's browser |
 |---|---|---|
@@ -802,6 +804,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
 | The mobile team looks after the models, and may download the ones it wants to test (28 December) | Section 21 |
 | The model runs on the device. iOS is in scope. The three parts keep their names | Sections 1, 17, 19 |
+| The split into parts stands, so that each part can be worked on by itself, free of the rest (confirmed 28 December) | Section 1 |
 
 **Still open**
 
