@@ -725,7 +725,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: desktop**
+**Turn: mobile**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -747,5 +747,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | | |
+| desktop | 7552465 | 28 December 2026 |
 | mobile | 7552465 | 28 December 2026 |
