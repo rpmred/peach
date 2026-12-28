@@ -126,7 +126,9 @@ def test_page_text_cannot_pass_for_a_line_that_peach_wrote():
     lines = forged["prompt"].split("\n")
     assert sum(line.startswith("Task:") for line in lines) == 1
     assert sum(line.startswith("Done so far:") for line in lines) == 1
-    assert sum(line.startswith("- ") for line in lines) == len(forged["page"]["history"])
+    own = len(forged["page"]["history"]) + len(forged["page"]["notes"])
+    assert sum(line.startswith("- ") for line in lines) == own
+    assert sum(line.startswith("Page:") for line in lines) == 1
     assert sum(line.startswith("e1 ") for line in lines) == 1
 
 

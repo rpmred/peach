@@ -567,4 +567,63 @@ class AgentTest {
         agent.on(answer(look, """{"action":"click","ref":"e0"}"""))
         assertEquals("ask", agent.on(answer(look, """{"action":"click","ref":"e0"}""")).single().kind)
     }
+
+    /** A basket whose heading counts what is in it, as many shops do. */
+    private fun basket(id: String, heading: String) = json(
+        """{"type":"observation","spec":2,"id":"$id","surface":"s-1","url":"https://shop.example/basket","title":"Basket",
+        "load":"settled","barrier":{"kind":"none"},"text":[{"ref":"t0","role":"heading","level":1,"text":"$heading"}],
+        "elements":[{"ref":"e0","role":"button","name":"Pay","group":"$heading","enabled":true,"submits":"yes"}],
+        "complete":{"text":true,"elements":true,"frames":true}}"""
+    )
+
+    // A heading is the page's own changing text. It may help to tell two controls apart, but it
+    // must never be what lets a payment through a second time.
+    @Test
+    fun aStepThatMayHaveBeenSentIsNotRepeatedWhenTheHeadingAboveItChanges() {
+        val agent = Agent()
+        agent.on(hello())
+        agent.on(task(text = "Pay for my basket."))
+        agent.on(basket("o-1", "Basket, 1 item"))
+        val question = click(agent, "o-1", "e0", "outcome_unknown", "none").single()
+        agent.on(reply(question, "yes"))
+        agent.on(basket("o-2", "Basket, held for 9 minutes"))
+        val refused = agent.on(answer("o-2", """{"action":"click","ref":"e0"}""")).single()
+        assertEquals("askModel", refused.kind)
+        assertTrue("not repeated" in refused.str("again"))
+    }
+
+    /** Opens the blue kettle and comes back, twice. Returns the last look at the shop. */
+    private fun twiceRound(agent: Agent): String {
+        var look = "o-1"
+        repeat(2) { round ->
+            step(agent, look, """{"action":"click","ref":"e0"}""", kettle("o-a$round", "blue", 10))
+            step(agent, "o-a$round", """{"action":"back"}""", shop("o-b$round"))
+            look = "o-b$round"
+        }
+        return look
+    }
+
+    @Test
+    fun aModelThatComesBackToTheCircleAfterAnotherStepIsTakenToThePerson() {
+        val agent = shopping()
+        val look = twiceRound(agent)
+        val blue = """{"action":"click","ref":"e0"}"""
+        assertEquals("askModel", agent.on(answer(look, blue)).single().kind)
+        step(agent, look, """{"action":"click","ref":"e1"}""", kettle("o-c", "red", 30))
+        step(agent, "o-c", """{"action":"back"}""", shop("o-d"))
+        assertEquals("ask", agent.on(answer("o-d", blue)).single().kind)
+    }
+
+    @Test
+    fun aStepThePersonAsksForAfterACircleIsTaken() {
+        val agent = shopping()
+        val look = twiceRound(agent)
+        val blue = """{"action":"click","ref":"e0"}"""
+        agent.on(answer(look, blue))
+        val question = agent.on(answer(look, blue)).single()
+        assertEquals("ask", question.kind)
+        assertEquals("observe", agent.on(reply(question, "text", "Open the blue one once more.")).single().kind)
+        agent.on(shop("o-e"))
+        assertEquals("proposal", agent.on(answer("o-e", blue)).single().kind)
+    }
 }

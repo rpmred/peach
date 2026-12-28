@@ -54,7 +54,7 @@ Rules:
 - Scroll if what you need is not listed and only part of the page is. Wait if it is still loading.
 - If the last step did not do what you expected, try something else.
 - You see only this page. To keep a fact from it for a later step, add "note" to your answer:
-{"action": "back", "note": "the blue kettle costs 10"}
+{"action": "back", "note": "the last ferry leaves at 18:40"}
 - Finish as soon as the page shows that the task is done, or shows the answer."""
 POINT = """
 You also see a picture of the screen. Instead of a ref you may answer with a point in it:
@@ -71,9 +71,11 @@ def quoted(name):
     return '"' + one_line(name, 120).replace('"', "'") + '"'
 
 
-def write_step(action, target=None, value=None, note=None, expect=None):
+def write_step(action, target=None, value=None, note=None, expect=None, group=None):
     """One line of "Done so far". The newest step also says what the model expected of it."""
     line = action + (f" {quoted(target)}" if target is not None else "")
+    # What a control belongs to is part of which control it was: two links can both say "Details".
+    line += f" in {quoted(group)}" if target is not None and group else ""
     line += f": {one_line(value, 200)}" if value is not None else ""
     line += f" ({note})" if note else ""
     return line + (f", expecting: {one_line(expect, 120)}" if expect else "")
@@ -134,8 +136,12 @@ def control(element):
 
 def write_prompt(step, limit, picture, again=None, controls=True):
     done = "\n".join(f"- {line}" for line in step["history"]) or "- nothing yet"
+    # Notes are the model's own words about pages that strangers wrote: kept apart, never rules.
+    notes = "".join(f"- {one_line(note, 200)}\n" for note in step.get("notes", []))
+    notes = f"Your notes from earlier pages:\n{notes}" if notes else ""
     # The fixed part comes first, so a model that keeps what it has read need not read it again.
-    words = f"Task: {step['task']}\nDone so far:\n{done}\n\n{write_page(step, limit, controls)}"
+    words = f"Task: {step['task']}\nDone so far:\n{done}\n{notes}\n"
+    words += write_page(step, limit, controls)
     if again:
         words += f"\n\nYour last answer could not be used: {again}"
     return RULES + (POINT if picture else ""), words

@@ -33,7 +33,7 @@ const val RULES: String =
     "- Scroll if what you need is not listed and only part of the page is. Wait if it is still loading.\n" +
     "- If the last step did not do what you expected, try something else.\n" +
     "- You see only this page. To keep a fact from it for a later step, add \"note\" to your answer:\n" +
-    "{\"action\": \"back\", \"note\": \"the blue kettle costs 10\"}\n" +
+    "{\"action\": \"back\", \"note\": \"the last ferry leaves at 18:40\"}\n" +
     "- Finish as soon as the page shows that the task is done, or shows the answer."
 
 const val POINT: String =

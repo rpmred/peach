@@ -65,7 +65,7 @@ class FormatTest {
     fun everyStepIsWrittenAsTheSharedExamplesWriteIt() {
         for (step in format.getValue("steps").jsonArray.map { it.jsonObject }) {
             fun word(key: String) = step[key]?.jsonPrimitive?.content
-            val line = writeStep(word("action")!!, word("target"), word("value"), word("note"), word("expect"))
+            val line = writeStep(word("action")!!, word("target"), word("value"), word("note"), word("expect"), word("group"))
             assertEquals(word("line"), line)
         }
     }
@@ -80,6 +80,7 @@ class FormatTest {
             page.getValue("observation").jsonObject,
             format.getValue("limit").jsonPrimitive.int,
             forged.getValue("again").jsonPrimitive.content,
+            page.getValue("notes").jsonArray.map { it.jsonPrimitive.content },
         )
         assertEquals(forged.getValue("prompt").jsonPrimitive.content, written)
     }

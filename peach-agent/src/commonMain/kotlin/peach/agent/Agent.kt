@@ -208,24 +208,29 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val value = needs.text("text") ?: needs.text("option")
         val group = target?.text("group")?.takeIf { it.isNotEmpty() }
         val what = when {
-            target != null -> "${target.text("role")}|${oneLine(name ?: "", 120)}|${oneLine(group ?: "", 120)}"
+            target != null -> "${target.text("role")}|${oneLine(name ?: "", 120)}"
             else -> needs.text("by") ?: needs.text("url") ?: needs["at"]?.toString() ?: needs["for"]?.toString() ?: ""
         }
         val key = "${site(shown.text("url") ?: "")}|$action|$what|${value ?: ""}"
+        // By name alone, without what the control belongs to: that is often a heading, which the page
+        // can change after a payment went out. Better to refuse a second "Pay" than to press it twice.
         if (key in mayHaveBeenSent) return invalid("That step may already have been sent. It is not repeated.")
-        val move = fingerprint(shown) + key
+        val move = fingerprint(shown) + key + "|" + oneLine(group ?: "", 120)
         // Waiting again for a page that is still loading is not going in a circle.
         val stillLoading = action == "wait" && shown.text("load") == "loading"
         // The same step from the same page for the third time is a circle too, however many
         // other steps lay between. Scrolling and waiting may rightly be repeated.
-        val often = action !in setOf("scroll", "wait") && (tried[move] ?: 0) >= 2
+        val times = if (action in setOf("scroll", "wait")) 0 else tried[move] ?: 0
+        val often = times >= 2
         if ((move == lastMove && !stillLoading) || often) {
-            if (circled) {
+            // Told once already, just now or before some other steps.
+            if (circled || times > 2) {
                 waiting = Waiting.Reply
                 questionIsAbout = "model"
                 return listOf(ask("I keep taking the same step and it gets me no further. What should I do?"))
             }
             circled = true
+            if (often) tried[move] = times + 1
             return askModel(
                 if (often) "You have taken that same step from this same page twice already. Take a different step, finish, or ask."
                 else "You tried that step and the page did not change. Try something else."
@@ -380,8 +385,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             }
             else -> done += Step("ask", questionText, said, null)
         }
+        // The person has spoken, so a step they ask for is not held up by what came before.
         lastMove = null
         circled = false
+        tried.clear()
         return look()
     }
 
