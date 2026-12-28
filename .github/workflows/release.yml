@@ -21,6 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      # The agent is Kotlin. The extension runs it as JavaScript, which is built here and not kept in the repository.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      - name: Build the agent for the extension
+        run: gradle -p peach-agent extensionAgent
       - id: next
         run: |
           version=$(loader/next-version.sh)
@@ -49,6 +59,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+      # The agent is Kotlin. The extension runs it as JavaScript, which is built here and not kept in the repository.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      - name: Build the agent for the extension
+        run: gradle -p peach-agent extensionAgent
       - uses: actions/download-artifact@v8
         with:
           name: release

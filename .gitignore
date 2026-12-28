@@ -6,6 +6,8 @@ __pycache__/
 .coverage
 htmlcov/
 dist/
+# The agent as JavaScript: built by `gradle -p peach-agent extensionAgent`.
+src/peach/extension/*.mjs
 build/
 *.egg-info/
 captures/

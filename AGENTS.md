@@ -69,8 +69,8 @@ by trading diverging branches or editing draft markdown files in isolation.
   `mod:desktop`, `mod:mobile`, `mod:agent`, `mod:code`, `mod:browser-core`, `mod:scan`).
 - **`peach-code/` is the single contract source of truth:** Never edit `messages-v2.schema.json`,
   `model-v2.schema.json`, or `spec-v2-draft.md` without updating examples and running CI across all
-  modules. Whenever Kotlin code in `peach-agent/` changes, regenerate the extension bundle with
-  `gradle extensionAgent` (build-only, no tests on this Mac) and verify with `peach-agent/same-build.py`.
+  modules. The agent's JavaScript for the extension (`src/peach/extension/*.mjs`) is not
+  kept in the repository: `gradle -p peach-agent extensionAgent` builds it, and CI does so before tests and releases.
 - **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`
   / `PeachGuard`) on the host boundary.
 - **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)

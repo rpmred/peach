@@ -15,7 +15,7 @@ Shared Kotlin Multiplatform agent runtime and standalone host-side safety policy
 ## Host Integration
 
 * **Android / JVM:** Use Gradle `includeBuild` and depend on `org.peach:peach-agent` (see [smoke/android](smoke/android/build.gradle.kts)). Call `HostGuard` on the browser host boundary before dispatching input.
-* **JS / Chrome Extension / Chromium:** Exported as `PeachAgent` and `PeachGuard` in `src/peach/extension/peach-agent.mjs`. After Kotlin edits, rebuild with `gradle extensionAgent` (JDK 17 + Gradle 8.11.1) and verify with `python3 same-build.py build/dist/js/productionLibrary ../src/peach/extension`.
+* **JS / Chrome Extension / Chromium:** Exported as `PeachAgent` and `PeachGuard` in `src/peach/extension/peach-agent.mjs`. That file is not kept in the repository: `gradle extensionAgent` (JDK 17 + Gradle 8.11.1) builds it, and CI does so before tests and releases.
 * **macOS / Swift:** Import `PeachAgent.framework` (see [smoke/Consumer.swift](smoke/Consumer.swift)).
 
-CI runs JVM unit tests (`AgentTest`, `GuardTest`, `FormatTest`, `ExamplesTest`), `same-build.py` bundle parity, Android consumer assembly, and Intel/Apple Silicon macOS framework builds on GitHub Actions (`test.yml`). Never run test suites locally on the owner's Mac (see [AGENTS.md](../AGENTS.md)).
+CI runs JVM unit tests (`AgentTest`, `GuardTest`, `FormatTest`, `ExamplesTest`), the JavaScript build for the extension, Android consumer assembly, and Intel/Apple Silicon macOS framework builds on GitHub Actions (`test.yml`). Never run test suites locally on the owner's Mac (see [AGENTS.md](../AGENTS.md)).
