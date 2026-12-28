@@ -533,7 +533,7 @@ class Agent {
 // Message: observe, open, get, proposal, close, ask, say, askModel, finished
 ```
 
-Nothing can race with `stop`, because the agent does one thing at a time and is never in the middle of waiting. The shared example files test it directly, and Swift can call it without extra code. `askModel` and `modelAnswer` stay between the agent and the host's model adapter, so they are not part of the messages in sections 3 to 13. The words the model is shown and the way its answers are read are fixed by `peach-agent/steps/format.examples.json`. Every host uses the same ones, because a score from one set of words says nothing about another.
+Nothing can race with `stop`, because the agent does one thing at a time and is never in the middle of waiting. The shared example files test it directly, and Swift can call it without extra code. `askModel` and `modelAnswer` stay between the agent and the host's model adapter, so they are not part of the messages in sections 3 to 13. The words the model is shown and the way its answers are read are fixed by `peach-agent/steps/format.examples.json`. Every host uses the same ones, because a score from one set of words says nothing about another. Some models were trained on their own fixed words and do not follow others. Their words live in the same folder, every host uses them unchanged, and the score names the words it was made with.
 
 The loop is: observe, ask the model, check its answer, propose, read the receipt, compare, repeat.
 
@@ -638,7 +638,17 @@ Peach is changing quickly. These rules keep it from collapsing:
 
 A ten-step task goes right the whole way about 35% of the time at 90% per step, and about 60% at 95%. That is why the agent checks each step and can recover, and why early tasks stay short.
 
-**Models are named after both teams have signed this file.** The list should hold at least one that points at pictures, one that chooses from a list, and one general model. The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
+**The three models to test first.** This is the teams' suggestion, and the owner has not agreed to it yet. All three grew from Qwen3.5-4B, so a difference in score comes from how a model works and not from where it started.
+
+| Kind | Model | Licence | Download, cut to about 4 bits | Know before the test |
+|---|---|---|---|---|
+| General | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | Apache 2.0 | 2.7 GB, and 0.7 GB more to see pictures | Can use our words as they are |
+| Points at pictures | [MolmoWeb2-4B](https://huggingface.co/allenai/molmoweb2_4B) | Apache 2.0. Its makers say it is meant for research and education | 2.7 GB and 0.7 GB | Uses its own fixed words. It has no way to ask the person, and was not trained for signing in or paying |
+| Chooses from a list | [pplx-decider-flash-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3) | Apache 2.0 | 2.8 GB, converted by a third party | Picks one of up to 255 options. It cannot write, so typed text must be copied from the task or come from another model |
+
+[Fara1.5-4B](https://huggingface.co/microsoft/Fara1.5-4B) (MIT) is next in line if pointing works. It also starts from Qwen3.5-4B, it can ask the person, and it was trained to stop before a step that cannot be undone. No speed on the owner's phone is known for any of these.
+
+The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
 
 **Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
 
@@ -676,7 +686,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 | Decision | Needed before | Suggestion |
 |---|---|---|
-| Which on-device models to test, and the pass mark (section 21) | Step 1 | After both teams have signed. Nothing to decide yet |
+| Which on-device models to test, and the pass mark (section 21) | Step 1 | The three models in section 21, and the pass mark as it stands there |
 | Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
@@ -687,7 +697,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -709,5 +719,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 3f56efa | 28 December 2026 |
-| mobile | 3f56efa | 28 December 2026 |
+| desktop | | |
+| mobile | | |
