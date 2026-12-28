@@ -383,6 +383,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
 
                 # A judge that says no twice: the person is told Peach is not sure, and is not given an answer.
                 model.judged.clear()
+                model.script = to_the_answer
                 model.judge = lambda prompt: json.dumps(
                     {"success": False, "failure_reason": "The holiday page does not say so."}
                 )
