@@ -35,6 +35,11 @@ PAGES = {
     "/hours": "<title>Opening hours</title><h1>Opening hours</h1><p>Weekdays 9 to 5.</p>"
     "<a href='/holiday'>Holiday hours</a>",
     "/holiday": "<title>Holiday hours</title><h1>Holiday hours</h1><p>Closed on 1 January.</p>",
+    "/shop": "<title>Shop</title><h1>Kettles</h1><label><input type='checkbox' checked> In stock</label>"
+    "<article><h2>Blue kettle</h2><a href='/blue'>Details</a></article>"
+    "<article><h2>Red kettle</h2><a href='/red'>Details</a></article>",
+    "/red": "<title>Red kettle</title><h1>Red kettle</h1><p>The red kettle costs 30.</p>",
+    "/blue": "<title>Blue kettle</title><h1>Blue kettle</h1><p>The blue kettle costs 20.</p>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
     "<label>Email <input name='email' type='email'></label><button>Subscribe</button></form>",
 }
@@ -107,9 +112,10 @@ class Model:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
 
-def click(prompt, kind, name):
+def click(prompt, kind, name, group=None):
     """The answer that clicks the control with this name, read from the prompt as a model would."""
-    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
+    belongs = f' in "{re.escape(group)}"' if group else ""
+    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"{belongs}', prompt, re.M)
     assert found, prompt
     return json.dumps({"action": "click", "ref": found[1], "expect": "the next page"})
 
@@ -364,6 +370,27 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 await js("answerNo.click()")
                 await until(outcome("Left it there."), "finished after the answers")
                 assert await js("answerForm.hidden")
+
+                # The model is told what is ticked, and which of two controls with one name is which.
+                site.seen.clear()
+
+                def picks_the_red_one(prompt):
+                    if "Page: Shop" in prompt:
+                        assert re.search(r'^e\d+ checkbox "In stock" \(ticked\)$', prompt, re.M), (
+                            prompt
+                        )
+                        assert re.search(r'^e\d+ link "Details" in "Blue kettle"$', prompt, re.M), (
+                            prompt
+                        )
+                        return click(prompt, "link", "Details", "Red kettle")
+                    assert "The red kettle costs 30." in prompt, prompt
+                    return finish("It costs 30.")
+
+                model.script = picks_the_red_one
+                await ask(f"Start at {site.address}/shop and say what the red kettle costs.")
+                await until(outcome("It costs 30."), "the red kettle")
+                assert await js("outcome.querySelector('a').href") == site.address + "/red"
+                assert "GET /blue" not in site.seen
 
                 # Sending a form is not part of step 2. The host refuses, and nothing reaches the site.
                 site.seen.clear()

@@ -43,6 +43,7 @@ import {
   mutableListOf6oorvk2mtdmp as mutableListOf,
   contains2gm06f5aa19ov as contains_0,
   listOf1jh22dvmctj1r as listOf_0,
+  noWhenBranchMatchedException2a6r7ubxgky5j as noWhenBranchMatchedException,
   listOfNotNull2woi2boe01ub4 as listOfNotNull,
   Regex_init_$Create$xe1wdfnzfij1 as Regex_init_$Create$,
   indexOf1xbs558u7wr52 as indexOf,
@@ -71,8 +72,8 @@ import {
   add2mhilexupr285 as add,
   putJsonArray1vg6msz2wcer6 as putJsonArray,
   get_doubleOrNull2fo14gjg922um as get_doubleOrNull,
-  Default_getInstance3bgzrb1w1dmdh as Default_getInstance,
   get_booleanOrNull376axlcpdhkmo as get_booleanOrNull,
+  Default_getInstance3bgzrb1w1dmdh as Default_getInstance,
   get_jsonObject2u4z2ch1uuca9 as get_jsonObject,
 } from './kotlinx-serialization-kotlinx-serialization-json.mjs';
 //region block: imports
@@ -1925,14 +1926,56 @@ function control_0(element) {
   } else {
     tmp_5 = null;
   }
-  var tmp$ret$7 = tmp_5;
-  var notes = listOfNotNull([tmp_0, tmp_2, tmp_4, tmp$ret$7]);
-  var tmp0_elvis_lhs = text(element, 'ref');
-  var tmp_6 = tmp0_elvis_lhs == null ? '' : tmp0_elvis_lhs;
-  var tmp1_elvis_lhs = text(element, 'role');
-  var tmp_7 = tmp1_elvis_lhs == null ? '' : tmp1_elvis_lhs;
-  var tmp2_elvis_lhs = text(element, 'name');
-  return tmp_6 + ' ' + tmp_7 + ' ' + quoted(tmp2_elvis_lhs == null ? '' : tmp2_elvis_lhs) + (notes.k() ? '' : ' (' + joinToString(notes, ', ') + ')');
+  var tmp_6 = tmp_5;
+  var tmp_7 = element.db('checked');
+  var tmp0_safe_receiver = tmp_7 instanceof JsonPrimitive ? tmp_7 : null;
+  var tmp_8;
+  switch (tmp0_safe_receiver == null ? null : get_booleanOrNull(tmp0_safe_receiver)) {
+    case true:
+      tmp_8 = 'ticked';
+      break;
+    case false:
+      tmp_8 = 'not ticked';
+      break;
+    case null:
+      tmp_8 = null;
+      break;
+    default:
+      noWhenBranchMatchedException();
+      break;
+  }
+  var notes = listOfNotNull([tmp_0, tmp_2, tmp_4, tmp_6, tmp_8]);
+  var tmp2_safe_receiver = text(element, 'group');
+  var tmp_9;
+  if (tmp2_safe_receiver == null) {
+    tmp_9 = null;
+  } else {
+    // Inline function 'kotlin.takeIf' call
+    var tmp_10;
+    // Inline function 'kotlin.text.isNotEmpty' call
+    if (charSequenceLength(tmp2_safe_receiver) > 0) {
+      tmp_10 = tmp2_safe_receiver;
+    } else {
+      tmp_10 = null;
+    }
+    tmp_9 = tmp_10;
+  }
+  var tmp3_safe_receiver = tmp_9;
+  var tmp_11;
+  if (tmp3_safe_receiver == null) {
+    tmp_11 = null;
+  } else {
+    // Inline function 'kotlin.let' call
+    tmp_11 = ' in ' + quoted(tmp3_safe_receiver);
+  }
+  var tmp4_elvis_lhs = tmp_11;
+  var group = tmp4_elvis_lhs == null ? '' : tmp4_elvis_lhs;
+  var tmp5_elvis_lhs = text(element, 'ref');
+  var tmp_12 = tmp5_elvis_lhs == null ? '' : tmp5_elvis_lhs;
+  var tmp6_elvis_lhs = text(element, 'role');
+  var tmp_13 = tmp6_elvis_lhs == null ? '' : tmp6_elvis_lhs;
+  var tmp7_elvis_lhs = text(element, 'name');
+  return tmp_12 + ' ' + tmp_13 + ' ' + quoted(tmp7_elvis_lhs == null ? '' : tmp7_elvis_lhs) + group + (notes.k() ? '' : ' (' + joinToString(notes, ', ') + ')');
 }
 function readAnswer(text) {
   var words = Regex_init_$Create$('<think>[\\s\\S]*?<\/think>').ta(text, '');
