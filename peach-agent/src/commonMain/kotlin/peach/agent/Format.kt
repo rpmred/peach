@@ -113,8 +113,15 @@ fun control(element: JsonObject): String {
         "password".takeIf { element.flag("secret") },
         "switched off".takeIf { !element.flag("enabled") },
         "sends data".takeIf { element.text("submits") == "yes" },
+        // A box that says nothing about itself is not the same as one that is not ticked.
+        when ((element["checked"] as? JsonPrimitive)?.booleanOrNull) {
+            true -> "ticked"
+            false -> "not ticked"
+            null -> null
+        },
     )
-    return "${element.text("ref") ?: ""} ${element.text("role") ?: ""} ${quoted(element.text("name") ?: "")}" +
+    val group = element.text("group")?.takeIf { it.isNotEmpty() }?.let { " in ${quoted(it)}" } ?: ""
+    return "${element.text("ref") ?: ""} ${element.text("role") ?: ""} ${quoted(element.text("name") ?: "")}$group" +
         if (notes.isEmpty()) "" else " (${notes.joinToString(", ")})"
 }
 
