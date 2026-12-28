@@ -81,20 +81,34 @@ export function collect(id) {
     }
   }
 
-  const nodes = new Map(), names = new Map();
+  // Where a person would press to use a control, or nothing if they could not. A link that
+  // wraps is pressed on its first piece. A tick box that the site hides and draws itself is
+  // pressed on its visible label.
+  const tickable = el => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+  function place(el) {
+    for (const shown of [el, ...(tickable(el) ? el.labels : [])]) {
+      if (!visible(shown)) continue;
+      const box = [...shown.getClientRects()].find(piece => piece.width >= 1 && piece.height >= 1);
+      if (!box) continue;
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
+        // Something lies over it, such as an open dialog.
+        const hit = document.elementFromPoint(x, y);
+        if (hit && shown !== hit && !shown.contains(hit) && el !== hit &&
+            ![...(el.labels ?? [])].some(label => label.contains(hit))) continue;
+      }
+      return {shown, box};
+    }
+  }
+
+  const nodes = new Map(), names = new Map(), pressed = new Map();
   const elements = [], text = [], boxes = {}, search = [];
   const complete = {text: true, elements: true, frames: true};
   for (const el of document.querySelectorAll(CONTROLS)) {
-    if (!visible(el) || el.closest("[aria-hidden=true],[inert]")) continue;
-    const box = el.getBoundingClientRect();
-    if (box.width < 1 || box.height < 1) continue;
-    // Something lies over its middle, such as an open dialog: a person could not use it either.
-    const x = box.left + box.width / 2, y = box.top + box.height / 2;
-    if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
-      const hit = document.elementFromPoint(x, y);
-      if (hit && el !== hit && !el.contains(hit) && ![...(el.labels ?? [])].some(label => label.contains(hit)))
-        continue;
-    }
+    if (el.closest("[aria-hidden=true],[inert]")) continue;
+    const where = place(el);
+    if (!where) continue;
+    const box = where.box;
     if (elements.length === 200) {
       complete.elements = false;
       break;
@@ -110,6 +124,7 @@ export function collect(id) {
     if (item.submits === "yes" && searches(el.form)) search.push(ref);
     elements.push(item);
     nodes.set(ref, el);
+    pressed.set(ref, where.shown);
     names.set(ref, item.name);
     const left = Math.max(0, box.left), top = Math.max(0, box.top);
     const right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
@@ -184,7 +199,7 @@ export function collect(id) {
       captcha = true;
   }
 
-  globalThis.peachPage = {id, nodes, names, name};
+  globalThis.peachPage = {id, nodes, names, pressed, name};
   return {
     url: location.href, title: document.title.slice(0, 500), ready: document.readyState,
     status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0,
@@ -199,14 +214,18 @@ export function locate(id, ref) {
   const el = page.nodes.get(ref);
   if (!el) return {gone: "unavailable"};
   // Removed, replaced, hidden or renamed since the look: the look is out of date.
-  if (!el.isConnected || !el.checkVisibility({visibilityProperty: true, opacityProperty: true}) ||
+  // The thing a person would press: the control, or the label of a tick box the site hides.
+  const shown = page.pressed.get(ref) ?? el;
+  if (!el.isConnected || !shown.isConnected ||
+      !shown.checkVisibility({visibilityProperty: true, opacityProperty: true}) ||
       (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
-  el.scrollIntoView({block: "center", inline: "center", behavior: "instant"});
-  const box = el.getBoundingClientRect();
+  shown.scrollIntoView({block: "center", inline: "center", behavior: "instant"});
+  const box = [...shown.getClientRects()].find(piece => piece.width >= 1 && piece.height >= 1);
+  if (!box) return {gone: "stale"};
   const x = Math.min(innerWidth - 1, Math.max(0, box.left + box.width / 2));
   const y = Math.min(innerHeight - 1, Math.max(0, box.top + box.height / 2));
   const hit = document.elementFromPoint(x, y);
-  const reaches = hit && (el === hit || el.contains(hit) ||
+  const reaches = hit && (shown === hit || shown.contains(hit) || el === hit ||
     [...(el.labels ?? [])].some(label => label.contains(hit)));
   return reaches ? {x, y} : {gone: "covered"};
 }

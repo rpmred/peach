@@ -41,6 +41,13 @@ PAGES = {
     # A link that lies under something else, as a control behind an open dialog does.
     "<div style='position:relative'><a href='/blue'>Hidden offer</a>"
     "<div style='position:absolute;inset:0;background:white'>Sold out</div></div>",
+    # A tick box the site hides and draws itself, and a link that wraps over two lines.
+    "/wrap": "<title>Options</title><h1>Options</h1>"
+    "<input type='checkbox' id='gift' style='position:absolute;opacity:0' "
+    "onchange=\"said.textContent = this.checked ? 'Gift wrap is on.' : ''\">"
+    "<label for='gift'>Gift wrap</label><p id='said'></p>"
+    "<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa <a href='/red'>Red<br>kettle page</a> "
+    "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz</p>",
     "/red": "<title>Red kettle</title><h1>Red kettle</h1><p>The red kettle costs 30.</p>",
     "/blue": "<title>Blue kettle</title><h1>Blue kettle</h1><p>The blue kettle costs 20.</p>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
@@ -413,6 +420,25 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 await until(outcome("It costs 30."), "the red kettle")
                 assert await js("outcome.querySelector('a').href") == site.address + "/red"
                 assert "GET /blue" not in site.seen
+
+                # A hidden tick box is used through its label, and a wrapped link is still found.
+                def ticks_then_follows(prompt):
+                    if "Page: Red kettle" in prompt:
+                        return finish("Wrapped, and it costs 30.")
+                    if 'checkbox "Gift wrap" (ticked)' in prompt:
+                        assert "Gift wrap is on." in prompt, prompt
+                        return click(prompt, "link", "Red kettle page")
+                    assert 'checkbox "Gift wrap" (not ticked)' in prompt, prompt
+                    return click(prompt, "checkbox", "Gift wrap")
+
+                model.script = ticks_then_follows
+                await ask(
+                    f"Start at {site.address}/wrap, ask for gift wrap and say what the red kettle costs."
+                )
+                await until(
+                    outcome("Wrapped, and it costs 30."), "the hidden tick box and the wrapped link"
+                )
+                assert await js(steps) == ['click "Gift wrap"', 'click "Red kettle page"']
 
                 # Sending a form is not part of step 2. The host refuses, and nothing reaches the site.
                 site.seen.clear()

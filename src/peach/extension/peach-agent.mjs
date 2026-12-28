@@ -51,6 +51,7 @@ import {
   THROW_CCE2g6jy02ryeudk as THROW_CCE,
   KtMap140uvy3s5zad8 as KtMap,
   isInterface3d6p8outrmvmk as isInterface,
+  isBlank1dvkhjjvox3p0 as isBlank,
   plus2lr02ok6jhhxu as plus_0,
   minus1f3bieyodk5vw as minus,
   substringAfter35b3qhto7hchb as substringAfter,
@@ -2075,7 +2076,47 @@ function settle(answer, page) {
   }
   var role = tmp_0;
   var action = text(answer, 'action');
-  return action === 'select' && role === 'option' ? new JsonObject(plus_0(minus(answer, 'option'), to('action', JsonPrimitive_1('click')))) : !(action === 'click') ? answer : !(text(answer, 'option') == null) && !get_CLICKED().l(role) && !get_FIELDS().l(role) ? new JsonObject(plus_0(answer, to('action', JsonPrimitive_1('select')))) : !(text(answer, 'text') == null) && get_FIELDS().l(role) ? new JsonObject(plus_0(answer, to('action', JsonPrimitive_1('type')))) : answer;
+  var tmp_1;
+  if (action === 'select' && role === 'option') {
+    tmp_1 = new JsonObject(plus_0(minus(answer, 'option'), to('action', JsonPrimitive_1('click'))));
+  } else {
+    if (!(action === 'click')) {
+      tmp_1 = answer;
+    } else {
+      var tmp_2;
+      var tmp_3;
+      // Inline function 'kotlin.text.isNullOrBlank' call
+      var this_0 = text(answer, 'option');
+      if (!(this_0 == null || isBlank(this_0))) {
+        tmp_3 = !get_CLICKED().l(role);
+      } else {
+        tmp_3 = false;
+      }
+      if (tmp_3) {
+        tmp_2 = !get_FIELDS().l(role);
+      } else {
+        tmp_2 = false;
+      }
+      if (tmp_2) {
+        tmp_1 = new JsonObject(plus_0(answer, to('action', JsonPrimitive_1('select'))));
+      } else {
+        var tmp_4;
+        // Inline function 'kotlin.text.isNullOrBlank' call
+        var this_1 = text(answer, 'text');
+        if (!(this_1 == null || isBlank(this_1))) {
+          tmp_4 = get_FIELDS().l(role);
+        } else {
+          tmp_4 = false;
+        }
+        if (tmp_4) {
+          tmp_1 = new JsonObject(plus_0(answer, to('action', JsonPrimitive_1('type'))));
+        } else {
+          tmp_1 = answer;
+        }
+      }
+    }
+  }
+  return tmp_1;
 }
 function closing(text, start) {
   _init_properties_Format_kt__2ssrop();
