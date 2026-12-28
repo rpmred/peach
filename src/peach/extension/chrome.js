@@ -41,10 +41,19 @@ export class ChromePage {
     return chrome.debugger.sendCommand({tabId: this.tabId}, method, params);
   }
 
-  /** Open the address in a private window, so the page starts signed out. Returns an error text, or nothing. */
-  async open(url) {
-    const made = await chrome.windows.create({incognito: true, focused: false, url: "about:blank"});
-    this.tabId = made.tabs[0].id;
+  /**
+   * Open the address in a private window, so the page starts signed out. Returns an error text, or nothing.
+   * With `beside`, the page opens as a tab behind that page, in its private window.
+   */
+  async open(url, beside) {
+    if (beside) {
+      this.windowId = beside.windowId;
+      this.tabId = (await chrome.tabs.create({windowId: beside.windowId, url: "about:blank", active: false})).id;
+    } else {
+      const made = await chrome.windows.create({incognito: true, focused: false, url: "about:blank"});
+      this.windowId = made.id;
+      this.tabId = made.tabs[0].id;
+    }
     chrome.debugger.onEvent.addListener(this.onEvent);
     chrome.debugger.onDetach.addListener(this.onDetach);
     await chrome.debugger.attach({tabId: this.tabId}, "1.3");
@@ -134,6 +143,12 @@ export class ChromePage {
 
   back(entry) {
     return this.command("Page.navigateToHistoryEntry", {entryId: entry});
+  }
+
+  /** Let go of a page that was only read, and close it. */
+  async shut() {
+    this.close();
+    if (this.tabId !== undefined) await chrome.tabs.remove(this.tabId).catch(() => {});
   }
 
   /** Let go of the page. It stays open for the person. */

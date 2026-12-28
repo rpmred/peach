@@ -2,7 +2,7 @@
 // Nothing here is tied to one browser: the page it drives comes from an adapter such as chrome.js,
 // and every proposal is checked by the shared PeachGuard from peach-agent.
 import {PeachAgent, PeachGuard} from "./peach-agent.mjs";
-import {choose, collect, focus, holds, locate, watch, watched} from "./page.js";
+import {choose, collect, focus, holds, leads, locate, watch, watched} from "./page.js";
 import {ChromePage} from "./chrome.js";
 
 const ACTIONS = ["click", "type", "select", "press", "hover", "scroll", "back", "wait", "batch"];
@@ -27,7 +27,7 @@ export class Session {
     this.timer = setTimeout(() => this.feed({type: "stop", task: this.id, reason: "limit"}), this.minutes * 60000);
     this.feed({
       type: "hello", spec: 2, host: "peach-desktop, " + this.Page.label,
-      actions: ACTIONS, background: true, handoff: "none", get: false, scan: "none", picture: false,
+      actions: ACTIONS, background: true, handoff: "none", get: true, parallel_get: 4, scan: "none", picture: false,
       adaptation: false, presence: "none", passkeys: false, helper: !!this.helper
     });
     this.feed({type: "task", id: this.id, text, limits: {steps: this.steps, minutes: this.minutes}});
@@ -47,7 +47,7 @@ export class Session {
     if (this.over) return;
     for (const raw of this.agent.on(JSON.stringify(event))) {
       const message = JSON.parse(raw);
-      const work = {observe: this.observe, askModel: this.askModel, open: this.open, proposal: this.propose}[message.type];
+      const work = {observe: this.observe, askModel: this.askModel, open: this.open, proposal: this.propose, get: this.get}[message.type];
       if (work) work.call(this, message).catch(error => this.fail(error));
       else if (message.type === "finished") this.finish(message);
       else this.show(message.type, message);
@@ -111,6 +111,53 @@ export class Session {
     this.surface = surface;
     this.feed({type: "surface", surface: surface.id, owner: "agent", visible: true});
     this.feed({type: "receipt", proposal: message.id, result: "applied", effect: "navigated"});
+  }
+
+  /**
+   * Read a page without going there: it opens behind the agent's page, in the same private
+   * window, is read once and closed. Several are read at the same time.
+   */
+  async get(message) {
+    const main = this.page_, page = this.page;
+    const here = this.addresses.get(page?.id) ?? this.surface?.asked ?? "http://unknown.invalid/";
+    const result = more => this.feed({type: "get_result", id: message.id, url: here, adjustments: [], ...more});
+    let url = message.url, name = message.url;
+    if (!url) {
+      // The address is the link's own, looked up in the page. The agent never writes one.
+      if (!main || !page || message.observation !== page.id) return result({outcome: "failed"});
+      const link = await main.run(page.world, leads, page.id, message.ref).catch(() => ({gone: "stale"}));
+      if (link.gone) return result({outcome: "failed"});
+      url = link.url.slice(0, 4096);
+      name = `"${page.elements.find(element => element.ref === message.ref)?.name ?? ""}"`;
+    }
+    const allowed = at => JSON.parse(this.guard.address(at, this.written.includes(new URL(at).host))).decision === "ready";
+    if (!main || !allowed(url)) {
+      this.show("step", {text: `get ${name}: not allowed`});
+      return result({url, outcome: "denied"});
+    }
+    const reader = new this.Page(() => {});
+    try {
+      if (await reader.open(url, main)) return result({url, outcome: "failed"});
+      await this.loaded({page: reader});
+      if (this.over) return;
+      const seen = await reader.run(await reader.world(), collect, "g-" + message.id);
+      const status = reader.response.status || seen.status;
+      const transport = status >= 100 && status <= 599 ? {transport: {status}} : {};
+      // The page may have sent the reader on to another address. That one is judged too.
+      if (!/^https?:\/\//.test(seen.url) || !allowed(seen.url)) return result({url, outcome: "denied", ...transport});
+      const outcome = reader.response.challenge ? "challenge" : seen.captcha ? "captcha" : status >= 400 ? "denied" : "usable";
+      this.show("step", {text: `get ${name}`});
+      result({
+        url: seen.url.slice(0, 4096), outcome, ...transport, title: seen.title.slice(0, 500),
+        ...(outcome === "usable" ? {text: seen.text.map(block => (block.level ? "#".repeat(block.level) + " " : "") + block.text).join("\n").slice(0, 8000)} : {})
+      });
+    } catch (error) {
+      if (this.over) return;
+      this.show("step", {text: `get ${name}: ${error?.message ?? error}`});
+      result({url, outcome: "failed"});
+    } finally {
+      await reader.shut();
+    }
   }
 
   async observe(message) {

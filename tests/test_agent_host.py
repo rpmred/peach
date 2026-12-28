@@ -657,6 +657,34 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                     in together.shown[1]
                 )
 
+                # Two pages read at the same time, without pressing through to either.
+                site.seen.clear()
+                model.asked.clear()
+
+                def both(prompt):
+                    refs = re.findall(r'^(e\d+) link "Details"', prompt, re.M)
+                    assert len(refs) == 2, prompt
+                    return json.dumps({"action": "get", "refs": refs})
+
+                private_tabs = (
+                    "chrome.tabs.query({}).then(all => all.filter(tab => tab.incognito).length)"
+                )
+                tabs_before = await js(private_tabs)
+                compared = in_turn(both, lambda p: finish("The blue kettle is cheaper, at 20."))
+                model.script = compared
+                await ask(f"Start at {site.address}/shop and say which kettle is cheaper.")
+                await until(outcome("The blue kettle is cheaper, at 20."), "two pages were read")
+                assert sorted(await js(steps)) == ['get "Details"', 'get "Details"']
+                assert len(model.asked) == 2, len(model.asked)
+                assert "The red kettle costs 30." in compared.shown[1], compared.shown[1]
+                assert "The blue kettle costs 20." in compared.shown[1], compared.shown[1]
+                assert "Page: Shop" in compared.shown[1], compared.shown[1]
+                pages = sorted(line for line in site.seen if line.split()[1] in PAGES)
+                assert pages == ["GET /blue", "GET /red", "GET /shop"], pages
+                assert not [line for line in site.seen if "clicked" in line], site.seen
+                # The two pages that were only read are closed again. The agent's own page stays.
+                assert await js(private_tabs) == tabs_before + 1
+
                 # A step that is hard to take back, hidden among others. The agent would stop it
                 # first, so this goes straight to the host, as a faulty or hostile agent's would.
                 # The guard refuses all of it: nothing is typed and nothing is pressed.

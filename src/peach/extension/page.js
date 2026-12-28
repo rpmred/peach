@@ -270,6 +270,16 @@ export function locate(id, ref) {
 
 // The three below are sent to the page one at a time, as locate is, so each finds its control itself.
 
+/** Where a link leads, for a page that is read without pressing the link. */
+export function leads(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  return el instanceof HTMLAnchorElement && /^https?:$/.test(el.protocol) ? {url: el.href} : {gone: "unavailable"};
+}
+
 /** Put the keyboard on a control, for a key that is meant for it. */
 export function focus(id, ref) {
   const page = globalThis.peachPage;
