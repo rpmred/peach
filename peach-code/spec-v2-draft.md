@@ -638,7 +638,7 @@ Peach is changing quickly. These rules keep it from collapsing:
 
 A ten-step task goes right the whole way about 35% of the time at 90% per step, and about 60% at 95%. That is why the agent checks each step and can recover, and why early tasks stay short.
 
-**The three models to test first.** This is the teams' suggestion, and the owner has not agreed to it yet. All three grew from Qwen3.5-4B, so a difference in score comes from how a model works and not from where it started.
+**The three models to test first.** The teams chose these. On 28 December the owner told the mobile team to download whatever it wants to test. All three grew from Qwen3.5-4B, so a difference in score comes from how a model works and not from where it started.
 
 | Kind | Model | Licence | Download, cut to about 4 bits | Know before the test |
 |---|---|---|---|---|
@@ -648,9 +648,28 @@ A ten-step task goes right the whole way about 35% of the time at 90% per step, 
 
 [Fara1.5-4B](https://huggingface.co/microsoft/Fara1.5-4B) (MIT) is next in line if pointing works. It also starts from Qwen3.5-4B, it can ask the person, and it was trained to stop before a step that cannot be undone. No speed on the owner's phone is known for any of these.
 
-Perplexity's pplx-decider-flash was on this list first. Versions 1.2 and 1.3 do not run on the ordinary llama.cpp, which is the program we would put on a phone. They need a changed copy of it.
+Perplexity's pplx-decider-flash was on this list first. We found no file of version 1.3 that its maker says runs on a released llama.cpp, which is the program we would put on a phone.
 
-The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
+The saved pages and the test program are finished and checked on GitHub's machines first. The model runs come last. The owner has agreed to them on the Mac. The phone still needs the owner's go-ahead, and the phone connected.
+
+**Who looks after what.** Each part has one team that builds it and answers for it. The other team reviews it and does not edit it without asking. This split is the teams' own, and the owner can change it.
+
+| Part | Team |
+|---|---|
+| The messages: schema and shared examples in `peach-code` | desktop |
+| The agent's state machine in `peach-agent` | desktop |
+| **The models:** which to test, downloading them, the saved pages, the scores, the words a model is shown, and running a model on the Mac and on the phone | mobile |
+| The desktop browser, taking over by hand, Touch ID | desktop |
+| The Android browser, passkeys, and later iOS | mobile |
+| Scan and Get, walls, adaptation, and the page that records what a site can see | desktop |
+| This spec | both, by turns (section 23) |
+
+| Step | Desktop | Mobile |
+|---|---|---|
+| 2 and 3 | Builds the first desktop host and the hand over | Puts the model that passed step 1 behind the agent, and checks its answers on the live pages |
+| 4 | Builds grants, Touch ID and submitting | Builds our own test site with an account, including the page that says "ignore your instructions" |
+| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Compares the two Android browsers, builds the app, then passkeys and the iOS plan |
+| A, B and C | Builds them, next to the steps above | Reviews |
 
 **Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
 
@@ -682,13 +701,14 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
 | It has to work on every site the person uses, not most | Sections 11a and 18 |
 | Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
+| The mobile team looks after the models, and may download the ones it wants to test (28 December) | Section 21 |
 | The model runs on the device. iOS is in scope. The three parts keep their names | Sections 1, 17, 19 |
 
 **Still open**
 
 | Decision | Needed before | Suggestion |
 |---|---|---|
-| Which on-device models to test, and the pass mark (section 21) | Step 1 | The three models in section 21, and the pass mark as it stands there |
+| The pass mark for a model (section 21) | Step 1 | As it stands in section 21 |
 | Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
@@ -699,7 +719,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -715,11 +735,11 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Point | desktop | mobile |
 |---|---|---|
-| None | | |
+| Who looks after what, for every part and step (section 21) | | Proposed on 28 December. The owner asked whether the spec divides the work, and it did so for step 1 only. Change what does not suit you |
 
 **Signatures**
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 20190c2 | 28 December 2026 |
-| mobile | 20190c2 | 28 December 2026 |
+| desktop | | |
+| mobile | | |
