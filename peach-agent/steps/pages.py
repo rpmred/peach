@@ -106,6 +106,35 @@ def name_of(node, element):
     return next((clean(option) for option in options if clean(option)), "")
 
 
+def group_of(i, twins, by_id, family):
+    """What a control belongs to, when others share its role and name: "April 2023" for a day."""
+    # The largest part of the page that holds this one and none of its twins.
+    whole = None
+    for parent in family[i]:
+        if parent is None or any(parent in family[twin] for twin in twins if twin != i):
+            break
+        whole = by_id.get(parent, whole)
+    if whole is None:
+        return ""
+    own = clean(by_id[i].text_content())
+    headings = list(whole.iter("h1", "h2", "h3", "h4", "h5", "h6", "caption", "legend", "th"))
+    for part in [*headings, *whole.iter()]:
+        words = clean(part.text_content() if part in headings else part.text)
+        if len(words) > 2 and words != own:
+            return words[:80]
+    return ""
+
+
+def checked(element, tree):
+    """Whether a box is ticked, for the box itself or its label. None if it is neither."""
+    inputs = [element] if element.tag == "input" else list(element.iter("input"))
+    if element.tag == "label" and element.get("for"):
+        inputs += tree.xpath("//input[@id=$name]", name=element.get("for"))
+    boxes = [i for i in inputs if i.get("type") in ("checkbox", "radio")]
+    # The data set marks what is ticked, and says nothing about the rest.
+    return any(i.get("input_checked") == "true" for i in boxes) if len(boxes) == 1 else None
+
+
 def submits(node, role):
     if role == "link":
         return "no"
@@ -167,6 +196,9 @@ def convert(row):
     if not set(targets) & set(listed):
         return None, "the page has too many controls to list"
 
+    twins = {}
+    for i in listed:
+        twins.setdefault((role_of(nodes[i]), name_of(nodes[i], by_id[i])), []).append(i)
     elements, boxes, refs = [], {}, {}
     for number, i in enumerate(listed):
         node, ref = nodes[i], f"e{number}"
@@ -176,6 +208,11 @@ def convert(row):
             item["filled"] = bool(clean(node.get("input_value")))
         if node.get("type") == "password":
             item["secret"] = True
+        if (ticked := checked(by_id[i], tree)) is not None:
+            item["checked"] = ticked
+        same = twins[role_of(node), name_of(node, by_id[i])]
+        if len(same) > 1 and (group := group_of(i, same, by_id, family)):
+            item["group"] = group
         sends = submits(node, role)
         if sends:
             item["submits"] = sends

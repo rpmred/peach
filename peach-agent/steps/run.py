@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["jsonschema==4.25.1"]
+# dependencies = ["jsonschema==4.25.1", "pillow==12.0.0"]
 # ///
 """Ask a model for the next step on saved pages, and score its answers.
 
@@ -24,11 +24,15 @@ from urllib.parse import urlsplit
 
 import jsonschema
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ways  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 CACHE = Path.home() / ".cache" / "peach-steps"
 SCHEMA = json.loads((HERE.parents[1] / "peach-code" / "messages-v2.schema.json").read_text())
 PROPOSAL = jsonschema.Draft202012Validator({"$defs": SCHEMA["$defs"], "$ref": "#/$defs/proposal"})
 
+ACTIONS = ("click", "type", "select", "scroll", "back", "wait", "ask", "finish", "pick")
 RULES = """You browse the web for one person. You see one page at a time and choose the next step.
 
 Answer with one JSON object and nothing else. The possible answers:
@@ -73,7 +77,7 @@ def write_step(action, target=None, value=None, note=None, expect=None):
     return line + (f", expecting: {one_line(expect, 120)}" if expect else "")
 
 
-def write_page(step, limit):
+def write_page(step, limit, controls=True):
     """The page as text, what is on screen first, cut to the limit the model asked for."""
     page = step["observation"]
     lines, used = [f"Page: {one_line(page['title'])}", f"Site: {step['site']}"], 0
@@ -98,7 +102,7 @@ def write_page(step, limit):
             [control(e) for e in page["elements"] if seen and e["ref"] not in seen],
         ),
     ]
-    for heading, items in blocks:
+    for heading, items in blocks if controls else blocks[1:2]:
         if items:
             lines.append(heading)
         for item in items:
@@ -116,17 +120,20 @@ def control(element):
             ("has text in it", element.get("filled")), ("password", element.get("secret")),
             ("switched off", not element["enabled"]),
             ("sends data", element.get("submits") == "yes"),
+            ("ticked", element.get("checked") is True),
+            ("not ticked", element.get("checked") is False),
         ) if on
     ]  # fmt: skip
-    return f"{element['ref']} {element['role']} {quoted(element['name'])}" + (
+    group = f" in {quoted(element['group'])}" if element.get("group") else ""
+    return f"{element['ref']} {element['role']} {quoted(element['name'])}{group}" + (
         f" ({', '.join(notes)})" if notes else ""
     )
 
 
-def write_prompt(step, limit, picture, again=None):
+def write_prompt(step, limit, picture, again=None, controls=True):
     done = "\n".join(f"- {line}" for line in step["history"]) or "- nothing yet"
     # The fixed part comes first, so a model that keeps what it has read need not read it again.
-    words = f"Task: {step['task']}\nDone so far:\n{done}\n\n{write_page(step, limit)}"
+    words = f"Task: {step['task']}\nDone so far:\n{done}\n\n{write_page(step, limit, controls)}"
     if again:
         words += f"\n\nYour last answer could not be used: {again}"
     return RULES + (POINT if picture else ""), words
@@ -177,11 +184,16 @@ def matches(answer, right):
     return all(same(given, right[key]) for key in ("text", "option") if key in right)
 
 
-def score(answer, step, scale=0):
-    """One word for how the answer did."""
+def score(answer, step, scale=0, click_first=False):
+    """One word for how the answer did.
+
+    With click_first, a click on the field to fill in is right: some models click, then type.
+    """
     if answer is None:
         return "unreadable"
     action = answer.get("action")
+    if action not in ACTIONS:
+        return "not a step it may take"
     if action in ("ask", "finish"):
         return "right" if any(r["action"] == action for r in step["right"]) else f"wrong {action}"
     if action == "click" and "at" in answer:
@@ -189,6 +201,16 @@ def score(answer, step, scale=0):
             answer = {"action": "click", "ref": land(answer["at"], step, scale) or "none"}
         except (TypeError, ValueError):
             return "unreadable"
+    if action == "type" and "ref" not in answer and "text" in answer:
+        return "no field chosen"
+    if action == "pick" or (click_first and action == "click"):
+        uses = {right["action"] for right in step["right"] if right.get("ref") == answer["ref"]}
+        if action == "pick" and uses and "click" not in uses:
+            return "right field, no text"
+        if uses:
+            return "right"
+        answer = {"action": "click", "ref": answer["ref"]}
+        action = "click"
     message = {"type": "proposal", "id": "p-1", "observation": step["observation"]["id"]}
     if not PROPOSAL.is_valid(
         message
@@ -211,7 +233,7 @@ def score(answer, step, scale=0):
 class Server:
     """A model already running on this device."""
 
-    def __init__(self, address, name, picture):
+    def __init__(self, address, name):
         host = urlsplit(address).hostname or ""
         try:
             local = ipaddress.ip_address(host).is_loopback
@@ -221,32 +243,55 @@ class Server:
             sys.exit(
                 "The model must run on this device: use an address like http://127.0.0.1:8080/v1"
             )
-        self.address, self.name, self.picture = address.rstrip("/"), name, picture
+        self.address, self.name = address.rstrip("/"), name
 
-    def ask(self, rules, page, image):
-        content = [{"type": "text", "text": page}]
-        if self.picture:
-            data = base64.b64encode(image.read_bytes()).decode()
-            content.insert(
-                0, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}
-            )
-        body = {
-            "model": self.name, "temperature": 0, "max_tokens": 1500,
-            "messages": [
-                {"role": "system", "content": rules},
-                {"role": "user", "content": content if self.picture else page},
-            ],
-        }  # fmt: skip
+    def send(self, path, body):
         request = urllib.request.Request(  # noqa: S310 - the address was checked above
-            f"{self.address}/chat/completions",
-            json.dumps(body).encode(),
+            f"{self.address}/{path}",
+            json.dumps({"model": self.name, **body}).encode(),
             {"Content-Type": "application/json"},
         )
         # No proxies: a proxy setting must not send the page off the device.
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
             request, timeout=300
         ) as reply:
-            return json.load(reply)["choices"][0]["message"]["content"] or ""
+            return json.load(reply)
+
+    def chat(self, rules, page, image, think, most):
+        content = page
+        if image:
+            content = [
+                {"type": "image_url", "image_url": {"url": as_url(image)}},
+                {"type": "text", "text": page},
+            ]
+        body = {
+            "temperature": 0, "max_tokens": most,
+            "chat_template_kwargs": {"enable_thinking": think},
+            "messages": [
+                {"role": "system", "content": rules}, {"role": "user", "content": content},
+            ],
+        }  # fmt: skip
+        return self.send("chat/completions", body)["choices"][0]["message"]["content"] or ""
+
+
+def as_url(image):
+    return "data:image/jpeg;base64," + base64.b64encode(image).decode()
+
+
+def ask(server, step, options):
+    """What the model said, and that as one of our answers."""
+    image = step.get("image") and step["image"]()
+    if options.way == "molmoweb2":
+        text = server.chat(*ways.molmoweb2(step), image, think=False, most=4096)
+        return text, ways.read_molmoweb2(text)
+    if options.way == "choices":
+        _, words = write_prompt(step, options.limit, bool(image), controls=False)
+        body = ways.choices(step, words, control)
+        reply = server.send("systemone", body | ({"images": [as_url(image)]} if image else {}))
+        return json.dumps(reply), ways.read_choice(reply)
+    rules, page = write_prompt(step, options.limit, bool(image))
+    text = server.chat(rules, page, image, options.think, most=1500)
+    return text, read_answer(text)
 
 
 class Words:
@@ -289,6 +334,15 @@ def load(options):
     if len(public) != len(answers):
         print(f"Only {len(public)} of {len(answers)} public steps are here.", file=sys.stderr)
         print("Run pages.py first. See the README.", file=sys.stderr)
+    if options.picture:
+        import draw
+
+        for step in public:
+            step["image"] = (options.pages / f"{step['id']}.jpg").read_bytes
+        for step in own:
+            jpeg, size, boxes = draw.draw(step["observation"], step["site"])
+            step["observation"] = step["observation"] | {"picture": size, "boxes": boxes}
+            step["image"] = lambda jpeg=jpeg: jpeg
     return public + own
 
 
@@ -298,8 +352,13 @@ def main():
     parser.add_argument("--model", default="local", help="the model's name on that server")
     parser.add_argument("--words", action="store_true", help="use word matching and no model")
     parser.add_argument(
+        "--way", choices=("ours", "molmoweb2", "choices"), default="ours",
+        help="whose words to ask in: ours, MolmoWeb2's, or a list to choose from",
+    )  # fmt: skip
+    parser.add_argument(
         "--picture", action="store_true", help="send the picture of the screen as well"
     )
+    parser.add_argument("--think", action="store_true", help="let the model think first")
     parser.add_argument(
         "--scale", type=float, default=0, help="1000 if the model gives points from 0 to 1000"
     )
@@ -311,22 +370,22 @@ def main():
     options = parser.parse_args()
     if bool(options.server) == options.words:
         parser.error("choose either --server or --words")
-    model = Words() if options.words else Server(options.server, options.model, options.picture)
+    if options.way == "molmoweb2":
+        options.picture, options.scale = True, ways.POINTS
+    model = Words() if options.words else Server(options.server, options.model)
 
     results = []
     for step in load(options):
-        picture = options.picture and (options.pages / f"{step['id']}.jpg").exists()
-        rules, page = write_prompt(step, options.limit, picture)
         began = time.monotonic()
         if options.words:
             text = model.pick(step)
+            answer = read_answer(text)
         else:
-            model.picture = picture
-            text = model.ask(rules, page, options.pages / f"{step['id']}.jpg")
+            text, answer = ask(model, step, options)
         took = time.monotonic() - began
         results.append({
             "id": step["id"], "set": step["set"], "kind": step.get("kind", "next step"),
-            "result": score(read_answer(text), step, options.scale),
+            "result": score(answer, step, options.scale, options.way == "molmoweb2"),
             "seconds": round(took, 2), "answer": text,
         })  # fmt: skip
         print(".", end="", file=sys.stderr, flush=True)
