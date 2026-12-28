@@ -1,3 +1,9 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    // GeckoView is built with Kotlin 2.4, which the compiler inside the Android plugin cannot read.
+    dependencies { classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") }
+}
+
 plugins {
     id("com.android.application") version "9.5.3"
 }
