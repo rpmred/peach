@@ -2,7 +2,7 @@
 
 ## Browser Use
 
-`JUDGE_RULES` in `peach-agent/src/commonMain/kotlin/peach/agent/Format.kt`, and the built copy in `src/peach/extension/peach-agent.mjs`, are adapted from `browser_use/agent/judge.py` in https://github.com/browser-use/browser-use.
+`JUDGE_RULES` in `peach-agent/src/commonMain/kotlin/peach/agent/Format.kt`, and the copy built from it into `src/peach/extension/peach-agent.mjs`, are adapted from `browser_use/agent/judge.py` in https://github.com/browser-use/browser-use.
 
 MIT License
 

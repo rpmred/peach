@@ -32,8 +32,8 @@ tasks.named<Test>("jvmTest") {
     inputs.files("steps/own.json", "steps/format.examples.json")
 }
 
-// The desktop extension ships the agent as JavaScript. The files are committed, and CI builds
-// them again and fails if they differ from what this task writes.
+// The desktop extension runs the agent as JavaScript. The files are built by this task wherever the
+// extension is tested or packaged. They are not kept in the repository.
 tasks.register<Copy>("extensionAgent") {
     from(tasks.named("jsBrowserProductionLibraryDistribution"))
     include("*.mjs")
