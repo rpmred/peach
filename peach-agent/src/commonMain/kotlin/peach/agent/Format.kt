@@ -159,9 +159,10 @@ fun settle(answer: JsonObject, page: JsonObject): JsonObject {
     return when {
         action == "select" && role == "option" -> JsonObject(answer - "option" + ("action" to JsonPrimitive("click")))
         action != "click" -> answer
-        answer.text("option") != null && role !in CLICKED && role !in FIELDS ->
+        // An empty text is not something to type, nor an empty option one to choose.
+        !answer.text("option").isNullOrBlank() && role !in CLICKED && role !in FIELDS ->
             JsonObject(answer + ("action" to JsonPrimitive("select")))
-        answer.text("text") != null && role in FIELDS -> JsonObject(answer + ("action" to JsonPrimitive("type")))
+        !answer.text("text").isNullOrBlank() && role in FIELDS -> JsonObject(answer + ("action" to JsonPrimitive("type")))
         else -> answer
     }
 }

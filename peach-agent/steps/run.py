@@ -157,6 +157,11 @@ CLICKED = ("button", "link", "option", "tab", "menuitem", "checkbox", "radio", "
 FIELDS = ("textbox", "searchbox", "spinbutton")
 
 
+def said(answer, key):
+    """Whether the answer holds real words there. An empty text is not something to type."""
+    return isinstance(answer.get(key), str) and bool(answer[key].strip())
+
+
 def settle(answer, page):
     """The step an answer plainly means, when its action does not fit the control it names.
 
@@ -170,9 +175,9 @@ def settle(answer, page):
     if action == "select" and role == "option":
         return {k: v for k, v in answer.items() if k != "option"} | {"action": "click"}
     if action == "click" and role is not None:
-        if isinstance(answer.get("option"), str) and role not in (*CLICKED, *FIELDS):
+        if said(answer, "option") and role not in (*CLICKED, *FIELDS):
             return answer | {"action": "select"}
-        if isinstance(answer.get("text"), str) and role in FIELDS:
+        if said(answer, "text") and role in FIELDS:
             return answer | {"action": "type"}
     return answer
 

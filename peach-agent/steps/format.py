@@ -41,6 +41,8 @@ MEANT = [
     ("a click that names an option", "combobox",
      {"action": "click", "ref": "e2", "option": "Playoffs", "expect": "the table changes"}),
     ("a click that brings text", "searchbox", {"action": "click", "ref": "e2", "text": "kettle"}),
+    ("a click that brings no words", "searchbox", {"action": "click", "ref": "e2", "text": " "}),
+    ("a click that names no option", "combobox", {"action": "click", "ref": "e2", "option": ""}),
     ("a button is only ever clicked", "button",
      {"action": "click", "ref": "e2", "option": "Save", "text": "Save"}),
     ("a plain click on a list", "combobox", {"action": "click", "ref": "e2"}),

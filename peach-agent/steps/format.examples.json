@@ -284,6 +284,34 @@
    }
   },
   {
+   "name": "a click that brings no words",
+   "role": "searchbox",
+   "answer": {
+    "action": "click",
+    "ref": "e2",
+    "text": " "
+   },
+   "step": {
+    "action": "click",
+    "ref": "e2",
+    "text": " "
+   }
+  },
+  {
+   "name": "a click that names no option",
+   "role": "combobox",
+   "answer": {
+    "action": "click",
+    "ref": "e2",
+    "option": ""
+   },
+   "step": {
+    "action": "click",
+    "ref": "e2",
+    "option": ""
+   }
+  },
+  {
    "name": "a button is only ever clicked",
    "role": "button",
    "answer": {
