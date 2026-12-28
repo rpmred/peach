@@ -732,4 +732,15 @@ class AgentTest {
         assertTrue("parcel 88 is in Leeds" in shown.str("prompt"))
         assertTrue("not repeated" in second.on(answer("o-2", """{"action":"click","ref":"e1"}""")).single().str("again"))
     }
+
+    @Test
+    fun aModelThatInsistsOnAStepOutsideTheJobEndsWithThatReason() {
+        val agent = started()
+        val proposal = agent.on(answer("o-1", """{"action":"click","ref":"e1"}""")).single()
+        agent.on(decision(proposal.str("id"), "denied"))
+        agent.on(page("o-2"))
+        val end = agent.on(answer("o-2", """{"action":"click","ref":"e1"}""")).single()
+        assertEquals("needs_person", end.str("outcome"))
+        assertTrue("outside what the job allows" in end.str("text"))
+    }
 }

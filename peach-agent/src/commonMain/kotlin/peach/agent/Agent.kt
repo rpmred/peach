@@ -56,6 +56,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var stepSubmits = "no"
     private var personWasAsked = false
     private var wrongTurns = 0
+    private val notAllowed = mutableSetOf<String>()
 
     private var question: String? = null
     private var questionText = ""
@@ -131,7 +132,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); done.clear(); tried.clear(); notes.clear()
+        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -225,6 +226,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             questionIsAbout = "model"
             return listOf(ask("I see no way on except to repeat a step that may already have gone through: ${writeStep(action, name, value)}. I will not repeat it. What should I do?"))
         }
+        // Told once that the job does not allow it. A model that insists needs a person, not another try.
+        if (key in notAllowed) return finish("needs_person", "This step is outside what the job allows: ${writeStep(action, name, value)}")
         val move = fingerprint(shown) + key + "|" + oneLine(group ?: "", 120)
         // Waiting again for a page that is still loading is not going in a circle.
         val stillLoading = action == "wait" && shown.text("load") == "loading"
@@ -312,6 +315,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 val refused = if (personWasAsked) "This step was not confirmed: " else "This step is outside what the job allows: "
                 // A no from the person ends the job. A wrong button on a public page is forgiven once.
                 if (personWasAsked || surface == null || ++wrongTurns > 1) return finish("needs_person", refused + sent.line())
+                notAllowed += stepKey
                 sent.note = "not done: this job does not allow it"
                 done += sent
                 used()
