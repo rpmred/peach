@@ -91,6 +91,9 @@ class Model:
     def __init__(self):
         self.script = lambda prompt: '{"action": "finish", "text": "No script"}'
         self.asked = []
+        # Every answer is judged in a call of its own. This judge says yes unless a test says otherwise.
+        self.judge = lambda prompt: '{"key_points": [], "success": true, "failure_reason": null}'
+        self.judged = []
         self.key = "a-key-for-this-test"
         self.hold = threading.Event()
         self.hold.set()
@@ -122,9 +125,14 @@ class Model:
                 if self.refused():
                     return
                 asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                model.asked.append(asked)
-                model.hold.wait(60)
-                text = model.script(asked["messages"][1]["content"])
+                rules, prompt = (each["content"] for each in asked["messages"][:2])
+                if rules.startswith("You judge one run of a browser agent."):
+                    model.judged.append(prompt)
+                    text = model.judge(prompt)
+                else:
+                    model.asked.append(asked)
+                    model.hold.wait(60)
+                    text = model.script(prompt)
                 self.send({"choices": [{"message": {"role": "assistant", "content": text}}]})
 
             def log_message(self, *args):
@@ -143,8 +151,8 @@ def click(prompt, kind, name, group=None):
     return json.dumps({"action": "click", "ref": found[1], "expect": "the next page"})
 
 
-def finish(text, *quotes):
-    return json.dumps({"action": "finish", "text": text, "quotes": list(quotes)})
+def finish(text):
+    return json.dumps({"action": "finish", "text": text})
 
 
 def to_the_answer(prompt):
@@ -153,7 +161,7 @@ def to_the_answer(prompt):
     if "Page: Opening hours" in prompt:
         return click(prompt, "link", "Holiday hours")
     assert "Closed on 1 January." in prompt, prompt
-    return finish("It is closed on 1 January.", "Closed on 1 January.")
+    return finish("It is closed on 1 January.")
 
 
 async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
@@ -314,19 +322,17 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 model.script = to_the_answer
                 await ask(f"Start at {site.address}/ and say when the parcel office is closed.")
                 await until(outcome("It is closed on 1 January."), "the answer")
-                # The words the answer rests on are shown under it, with the page they stand on.
-                assert await js("outcome.querySelector('blockquote').firstChild.textContent") == (
-                    "Closed on 1 January."
-                )
-                assert await js("outcome.querySelector('blockquote a').href") == (
-                    site.address + "/holiday"
-                )
-                assert (
-                    await js("outcome.querySelector('blockquote a').textContent") == "Holiday hours"
-                )
                 assert await js("outcome.querySelector('a').href") == site.address + "/holiday"
                 assert await js(steps) == ['click "Opening hours"', 'click "Holiday hours"']
                 assert [m["model"] for m in model.asked] == ["second"] * 3
+                # The answer was judged once, on the task, the pages that were read and the result.
+                (judged,) = model.judged
+                assert judged.startswith("<task>\nStart at "), judged
+                assert "<page_read>\nPage: Opening hours" in judged, judged
+                assert "Closed on 1 January." in judged, judged
+                assert judged.endswith(
+                    "<final_result>\nIt is closed on 1 January.\n</final_result>"
+                )
                 pages = [line for line in site.seen if line.split()[1] in PAGES]
                 assert pages == ["GET /", "GET /hours", "GET /holiday"]
                 # The clicks were real input, and the page was in a private window.
@@ -375,6 +381,23 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 await until(f"{attached}.then(n => n === 0)", "debugger detached after stop")
                 assert await js("!begin.disabled && halt.disabled")
 
+                # A judge that says no twice: the person is told Peach is not sure, and is not given an answer.
+                model.judged.clear()
+                model.judge = lambda prompt: json.dumps(
+                    {"success": False, "failure_reason": "The holiday page does not say so."}
+                )
+                await ask(f"Start at {site.address}/ and say when the parcel office is closed.")
+                await until(
+                    outcome(
+                        "Peach needs you: I am not sure. What I had was: It is closed on 1 January. "
+                        "The check said: The holiday page does not say so."
+                    ),
+                    "an unsure answer",
+                )
+                assert len(model.judged) == 2
+                assert await js("!begin.disabled && halt.disabled")
+                model.judge = lambda prompt: '{"success": true}'
+
                 # With no address in the task Peach asks for one, and the reply starts the job.
                 # The model may ask the person too, and Yes and No reach it.
                 site.seen.clear()
@@ -382,7 +405,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
 
                 def asks(prompt):
                     if 'ask "Shall I open the newsletter?": no' in prompt:
-                        return finish("Left it there.", "We keep your parcels safe.")
+                        return finish("Left it there.")
                     if 'ask "Shall I read the opening hours?": yes' in prompt:
                         return json.dumps({"action": "ask", "text": "Shall I open the newsletter?"})
                     return json.dumps({"action": "ask", "text": "Shall I read the opening hours?"})
@@ -423,7 +446,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                         assert 'link "Hidden offer"' not in prompt, prompt
                         return click(prompt, "link", "Details", "Red kettle")
                     assert "The red kettle costs 30." in prompt, prompt
-                    return finish("It costs 30.", "The red kettle costs 30.")
+                    return finish("It costs 30.")
 
                 model.script = picks_the_red_one
                 await ask(f"Start at {site.address}/shop and say what the red kettle costs.")
@@ -434,7 +457,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 # A hidden tick box is used through its label, and a wrapped link is still found.
                 def ticks_then_follows(prompt):
                     if "Page: Red kettle" in prompt:
-                        return finish("Wrapped, and it costs 30.", "The red kettle costs 30.")
+                        return finish("Wrapped, and it costs 30.")
                     if 'checkbox "Gift wrap" (ticked)' in prompt:
                         assert "Gift wrap is on." in prompt, prompt
                         return click(prompt, "link", "Red kettle page")

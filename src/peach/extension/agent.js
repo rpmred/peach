@@ -87,14 +87,6 @@ function show(kind, data) {
     const said = {done: "", needs_person: "Peach needs you: ", blocked: "The site refused: ", stopped: "Stopped. ",
       failed: "Peach could not do it: "}[data.outcome] ?? "Peach broke off: ";
     line(ui.outcome, "p", said + data.text);
-    // The words the answer rests on, as they stand on the page, so the person can judge it.
-    for (const quote of data.quotes ?? []) {
-      const where = line(ui.outcome, "blockquote", quote.text);
-      const link = line(line(where, "footer", "On "), "a", quote.page || quote.url);
-      link.href = quote.url;
-      link.target = "_blank";
-      link.rel = "noreferrer";
-    }
     for (const address of data.addresses ?? []) {
       const link = line(line(ui.outcome, "p", "Read on "), "a", address);
       link.href = address;

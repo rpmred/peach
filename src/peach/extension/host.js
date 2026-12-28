@@ -280,7 +280,7 @@ export class Session {
   async askModel(message) {
     // The agent marks what it is unsure of. That goes to the stronger model, if the person set one.
     const model = message.helper && this.helper ? this.helper : this.model;
-    if (model === this.helper) this.show("note", {text: message.review ? "Checking the answer with the stronger model." : "Asking the stronger model."});
+    if (model === this.helper) this.show("note", {text: message.judge ? "Checking the answer with the stronger model." : "Asking the stronger model."});
     const answer = await fetch(model.address + "/chat/completions", {
       method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(model.key)},
       body: JSON.stringify({

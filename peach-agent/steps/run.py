@@ -43,7 +43,7 @@ Answer with one JSON object and nothing else. The possible answers:
 {"action": "back"}
 {"action": "wait", "for": "settled"}
 {"action": "ask", "text": "a question only the person can answer"}
-{"action": "finish", "text": "the answer to the person's task", "quotes": ["the words on a page that show it"]}
+{"action": "finish", "text": "the answer to the person's task"}
 Add "expect" to any action on the page, with a few words on what should happen next:
 {"action": "click", "ref": "e3", "expect": "the list of forms opens"}
 
@@ -55,8 +55,7 @@ Rules:
 - If the last step did not do what you expected, try something else.
 - You see only this page. To keep a fact from it for a later step, add "note" to your answer:
 {"action": "back", "note": "the last ferry leaves at 18:40"}
-- Finish as soon as the page shows that the task is done, or shows the answer.
-- A finish needs quotes: the exact words, from this page or the pages read, that the answer rests on. One for each thing you compare."""
+- Finish as soon as the page shows that the task is done, or shows the answer."""
 POINT = """
 You also see a picture of the screen. Instead of a ref you may answer with a point in it:
 {"action": "click", "at": [x, y]}"""
