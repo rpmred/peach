@@ -593,6 +593,7 @@ People have to use this browser themselves, so it must be good by hand first.
 | Fact | Consequence |
 |---|---|
 | Clicks from an extension's page script are [marked as not from a person](https://groups.google.com/a/chromium.org/g/chromium-dev/c/94t2J_Jylyw). `chrome.debugger` sends real ones, but [shows a warning bar](https://developer.chrome.com/docs/extensions/reference/api/debugger) | An extension alone is a weak choice |
+| Measured on 28 December, in Chrome for Testing on Linux (branch `step2-host`, run 52318506599): when the extension took hold of a page through `chrome.debugger`, the page saw its own height go from 936 to 880 in a `resize` event. That is the warning bar, 56 pixels. The agent's page was in a private window, so that it started signed out | A page can notice the moment a task begins, which an ordinary visit does not show. A site can also sometimes tell a private window. **As measured, the extension fails rule 11 as the finished desktop browser.** It stays as the way we build and test steps 2 to 4, because it needs nothing installed but Chrome |
 | Chrome [does not allow remote control of the everyday profile](https://developer.chrome.com/blog/remote-debugging-port) since version 136 | A Chrome that Peach opens needs its own profile, and the person signs in there once |
 | Chrome [marks itself as automated](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/child/runtime_features.cc) when headless, when controlled through a pipe, or with debugging port 0. A fixed port does not. We read this in the source and have not measured it | A fixed port lets any program on the computer drive a browser that holds the person's signed-in sessions. Chrome asks for no password there, and we know of no good way to close it. **As things stand, a Chrome controlled through a fixed port fails the fourth test** |
 
@@ -749,7 +750,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: desktop**
+**Turn: mobile**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -772,4 +773,4 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 | Team | Commit | Date |
 |---|---|---|
 | desktop | | |
-| mobile | 4b92c29 | 28 December 2026 |
+| mobile | | |
