@@ -18,14 +18,30 @@ permissions:
 env:
   LLAMA: https://github.com/ggml-org/llama.cpp/releases/download/b13755/llama-b13755-bin-ubuntu-x64.tar.gz
   LLAMA_SHA256: 933075d95c12d31442211819f5a253c9f632c3c3e09b6c02cf5f9df551cf4113
-  # The same file that was scored in step 1.
-  MODEL: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf
-  MODEL_SHA256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
 
 jobs:
   tasks:
+    name: ${{ matrix.model }}, round ${{ matrix.round }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # One run says little: the same code has passed and failed the same task. So three each.
+        round: [1, 2, 3]
+        model: [Qwen3.5-4B, Qwen3.5-9B]
+        include:
+          # The same file that was scored in step 1.
+          - model: Qwen3.5-4B
+            url: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf
+            sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+          # Twice the size, to see whether size mends the tasks over several pages.
+          - model: Qwen3.5-9B
+            url: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf
+            sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+    env:
+      MODEL: ${{ matrix.url }}
+      MODEL_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
