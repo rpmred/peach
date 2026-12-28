@@ -6,7 +6,9 @@
 
 # Peach
 
-Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks, solve CAPTCHAs or disguise automation.
+Peach is a browser runtime built to be as useful as possible to people. It is not for scammers or for scaling botnets. To do what people want, its agent has to be undetectable as an agent. That part is not built yet.
+
+Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks or solve CAPTCHAs.
 
 ## Co-browsing components
 

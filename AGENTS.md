@@ -1,5 +1,14 @@
 # Working in this repository
 
+## What Peach is for
+
+The owner's rule, stated on 27 December 2026: Peach is a browser runtime that is as useful
+as possible to humans. It is not something for scammers, or for scaling botnet activity. To
+do what humans want, it has to be undetectable as an agent.
+
+The README used to say that Peach does not disguise automation. Do not put that back. Until
+the undetectable part is built, say that it is not.
+
 ## Do not run tests on this Mac
 
 The owner works on this machine and has said, twice, to stop: test runs are extremely
