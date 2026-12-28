@@ -4,7 +4,7 @@ A browser for Android phones, on GeckoView, the engine inside Firefox for Androi
 
 Not there yet: searching from the address bar, several tabs, page dialogs, file uploads and downloads, camera and location requests, and passkeys.
 
-It needs Gradle 9.5, Android platform 37.2 and a real arm64 phone:
+It needs Gradle 9.6, Android platform 37.2 and a real arm64 phone:
 
 ```sh
 gradle -p peach-mobile testDebugUnitTest assembleDebug
