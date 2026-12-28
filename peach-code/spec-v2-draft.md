@@ -37,7 +37,11 @@ Peach learns from Scan and may adapt how Get behaves, but only when a person has
 8. **The person approves the job, not the steps.** One Touch ID (or the platform's equivalent) approves a job with clear limits. Inside those limits the agent works without asking. Section 8a lists the few things that always come back to the person.
 9. **Read with a script, act with real input.** A script may read the page from outside the page's own scripts. It never clicks or types, because a page can tell that a script did it (section 18).
 10. **Say what you cannot do.** A host that lacks a capability declares so. It never substitutes something weaker and reports success.
-11. **The browser says what it is.** Peach never claims to be a different browser, version, device or person from the one the human is using. The owner set this on 27 December: it "should always say what browser the HUMAN is using". The simplest way to keep this true is for the agent's pages and the person's pages to open in the same browser. That browser keeps the name its engine gives it, unchanged.
+11. **The browser never lies about what the human is using, and it never answers for the agent.** The owner set this on 28 December: "The browser never lies about what the human is using, but it never answers for itself because the agent needs to be undetectable." It replaces the teams' own wording, "The browser says what it is".
+    * Peach never claims to be a different browser, version, device or person from the one the human is using. The simplest way to keep this true is for the agent's pages and the person's pages to open in the same browser. That browser keeps the name its engine gives it, unchanged.
+    * Nothing tells a site that an agent is there: not a request, not anything a page's script can read, not an open port. An agent is probably around whenever a person browses with Peach, whether or not it is working at that moment. A site is not told either way.
+    * If a page asks outright whether a person or a program is there, neither the browser nor the agent answers. The question goes to the person, as a CAPTCHA does (section 8a). This last point is the teams' reading of the rule.
+12. **Always with the person's consent, and fair to both sides.** The owner, on 28 December: Peach always has the user's consent, and is for both parties, the merchant and the buyer, as an independent and unbiased supporter of agents. It is not a spam network, and access is not sold to people who run bots.
 
 ## 3. Starting up
 
@@ -575,7 +579,7 @@ What happens to today's 84 lines: the state machine's own check replaces `PageCo
 * One person, their own device, connection and accounts. No bulk runs, rotating proxies, invented identities or many identities at once.
 * Do not say "undetectable" anywhere until it has been measured, and then only for the browser and version measured.
 * **Every site, not most.** A site that still stops the agent is not an acceptable loss. It is a wall (section 11a): the person passes it in the live page, and it goes on the list of things to repair.
-* This is not disguise. A site asking "which browser is this?" gets the true answer (rule 11). What it cannot tell is whether the person's hand or the person's agent made the click.
+* A site that reads the browser's name gets the true one, and nothing tells it that an agent is there (rule 11). It cannot tell whether the person's hand or the person's agent made the click.
 
 ## 19. Which browser each host uses
 
@@ -697,7 +701,8 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 | Decision | Where it lives |
 |---|---|
-| The browser always says what the human is using. No claiming to be another browser, device or person | Rule 11, section 12 |
+| The browser never lies about what the human is using, and it never tells a site that an agent is there (28 December, replacing the teams' wording) | Rule 11, sections 12 and 18 |
+| Always with the person's consent. For the merchant and the buyer alike. Never sold to people who run bots (28 December) | Rule 12, section 12 |
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
 | It has to work on every site the person uses, not most | Sections 11a and 18 |
 | Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
@@ -713,14 +718,14 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
-| May the presence proof be sent to sites? | Step 4 | **Not by default.** Only to a site that has agreed, and with a key used for that site alone (section 8a) |
+| May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
 | GeckoView first on Android | Step 5 | **Yes,** unless the measurements say otherwise |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -742,5 +747,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | f817031 | 28 December 2026 |
+| desktop | | |
 | mobile | | |
