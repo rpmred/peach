@@ -11,12 +11,14 @@ dependencies {
     implementation("me.friwi:jcefmaven:152.0.6")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.1")
 }
 
 kotlin { jvmToolchain(17) }
 
 tasks.test {
     useJUnitPlatform()
+    timeout = java.time.Duration.ofMinutes(8)
     inputs.file("../../../src/peach/extension/page.js")
     jvmArgs("--add-exports=java.desktop/sun.awt=ALL-UNNAMED", "--add-exports=java.desktop/sun.lwawt=ALL-UNNAMED",
         "--add-exports=java.desktop/sun.lwawt.macosx=ALL-UNNAMED")
