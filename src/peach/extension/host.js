@@ -275,7 +275,7 @@ export class Session {
 
   async askModel(message) {
     const answer = await fetch(this.model.address + "/chat/completions", {
-      method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json"},
+      method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(this.model.key)},
       body: JSON.stringify({
         model: this.model.name, temperature: 0, max_tokens: 1024,
         messages: [{role: "system", content: message.rules}, {role: "user", content: message.prompt}]
@@ -290,9 +290,12 @@ export class Session {
   }
 }
 
+// The model's server should ask for a key, so that no web page can use it.
+const bearer = key => key ? {Authorization: "Bearer " + key} : {};
+
 /** The names of the models that the server at this address offers. */
-export async function models(address) {
-  const answer = await fetch(address + "/models");
+export async function models(address, key) {
+  const answer = await fetch(address + "/models", {headers: bearer(key)});
   if (!answer.ok) throw Error("HTTP " + answer.status);
   return ((await answer.json()).data ?? []).map(model => model.id).filter(id => typeof id === "string");
 }

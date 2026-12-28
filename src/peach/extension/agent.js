@@ -17,19 +17,19 @@ function update() {
   ui.answerForm.hidden = !asked;
 }
 
-async function connect(address, wanted) {
+async function connect(address, key, wanted) {
   model = null;
   ui.modelName.replaceChildren();
   ui.modelName.disabled = true;
   ui.modelState.textContent = "Connecting…";
   update();
   try {
-    const names = await models(address);
+    const names = await models(address, key);
     if (!names.length) throw Error("it offers no model");
     for (const name of names) line(ui.modelName, "option", name).value = name;
     ui.modelName.value = names.includes(wanted) ? wanted : names[0];
     ui.modelName.disabled = false;
-    model = {address, name: ui.modelName.value};
+    model = {address, key, name: ui.modelName.value};
     await chrome.storage.local.set({model});
     ui.modelState.textContent = "Connected.";
   } catch (error) {
@@ -40,7 +40,7 @@ async function connect(address, wanted) {
 
 ui.modelForm.onsubmit = event => {
   event.preventDefault();
-  connect(ui.modelAddress.value.trim().replace(/\/+$/, ""));
+  connect(ui.modelAddress.value.trim().replace(/\/+$/, ""), ui.modelKey.value);
 };
 ui.modelName.onchange = () => {
   model = {...model, name: ui.modelName.value};
@@ -115,6 +115,7 @@ addEventListener("pagehide", () => session?.stop());
 const saved = (await chrome.storage.local.get("model")).model;
 if (saved?.address) {
   ui.modelAddress.value = saved.address;
-  connect(saved.address, saved.name);
+  ui.modelKey.value = saved.key ?? "";
+  connect(saved.address, saved.key ?? "", saved.name);
 }
 update();
