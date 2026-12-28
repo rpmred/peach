@@ -709,6 +709,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Decision | Needed before | Suggestion |
 |---|---|---|
 | The pass mark for a model (section 21) | Step 1 | As it stands in section 21 |
+| Is `peach-agent` written in Kotlin Multiplatform? On 27 December the owner said "probably", and asked for a platform-independent agent. The code so far is Kotlin | Now, but work goes on meanwhile | **Yes.** One agent then runs on Android, Mac, iOS and inside a Chrome extension |
 | Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
@@ -719,7 +720,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
