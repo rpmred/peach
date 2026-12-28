@@ -901,7 +901,7 @@ function answered($this, event) {
       tmp_35 = false;
     }
     if (tmp_35) {
-      tmp_34 = 'yes';
+      tmp_34 = 'unsure';
     } else {
       tmp_34 = 'no';
     }
@@ -1053,49 +1053,55 @@ function handleBatch($this, answer, shown, noted) {
     var pressesIt = tmp_11;
     var tmp_15;
     var tmp_16;
-    if (subAction === 'press') {
-      tmp_16 = sendsForm(value == null ? '' : value);
-    } else {
-      tmp_16 = false;
-    }
-    if (tmp_16) {
-      tmp_15 = !pressesIt;
-    } else {
-      tmp_15 = false;
-    }
-    if (tmp_15)
-      combinedSubmits = 'yes';
     var tmp_17;
-    var tmp_18;
-    var tmp_19;
-    if (setOf(['click', 'select']).p(subAction) || pressesIt) {
-      // Inline function 'kotlin.text.isNotEmpty' call
-      tmp_19 = charSequenceLength(name) > 0;
-    } else {
-      tmp_19 = false;
-    }
-    if (tmp_19) {
-      tmp_18 = !$this.c15_1.p(subKey);
-    } else {
-      tmp_18 = false;
-    }
-    if (tmp_18) {
-      tmp_17 = needsThePerson(name, $this.j14_1);
+    if (subAction === 'press') {
+      tmp_17 = sendsForm(value == null ? '' : value);
     } else {
       tmp_17 = false;
     }
     if (tmp_17) {
+      tmp_16 = !pressesIt;
+    } else {
+      tmp_16 = false;
+    }
+    if (tmp_16) {
+      tmp_15 = combinedSubmits === 'no';
+    } else {
+      tmp_15 = false;
+    }
+    if (tmp_15)
+      combinedSubmits = 'unsure';
+    var tmp_18;
+    var tmp_19;
+    var tmp_20;
+    if (setOf(['click', 'select']).p(subAction) || pressesIt) {
+      // Inline function 'kotlin.text.isNotEmpty' call
+      tmp_20 = charSequenceLength(name) > 0;
+    } else {
+      tmp_20 = false;
+    }
+    if (tmp_20) {
+      tmp_19 = !$this.c15_1.p(subKey);
+    } else {
+      tmp_19 = false;
+    }
+    if (tmp_19) {
+      tmp_18 = needsThePerson(name, $this.j14_1);
+    } else {
+      tmp_18 = false;
+    }
+    if (tmp_18) {
       graveTarget = name;
     }
     // Inline function 'kotlin.text.ifEmpty' call
-    var tmp_20;
+    var tmp_21;
     // Inline function 'kotlin.text.isEmpty' call
     if (charSequenceLength(name) === 0) {
-      tmp_20 = null;
+      tmp_21 = null;
     } else {
-      tmp_20 = name;
+      tmp_21 = name;
     }
-    var tmp$ret$9 = tmp_20;
+    var tmp$ret$9 = tmp_21;
     // Inline function 'kotlin.collections.plusAssign' call
     var element_0 = writeStep(subAction, tmp$ret$9, value);
     summaryParts.d(element_0);

@@ -383,7 +383,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val pressesIt = action == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
         stepSubmits = when {
             action == "click" || pressesIt -> target?.text("submits") ?: "unsure"
-            action == "press" && sendsForm(value ?: "") -> "yes"
+            // The agent cannot see whether the field is in a form. The host can, and it decides.
+            action == "press" && sendsForm(value ?: "") -> "unsure"
             else -> "no"
         }
         val proposal = message("proposal") {
@@ -437,7 +438,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 else if (sub == "unsure" && combinedSubmits == "no") combinedSubmits = "unsure"
             }
             val pressesIt = subAction == "press" && target?.text("role") in CLICKED && (value == " " || value.equals("Space", true) || sendsForm(value ?: ""))
-            if (subAction == "press" && sendsForm(value ?: "") && !pressesIt) combinedSubmits = "yes"
+            if (subAction == "press" && sendsForm(value ?: "") && !pressesIt && combinedSubmits == "no") combinedSubmits = "unsure"
             if ((subAction in setOf("click", "select") || pressesIt) && name.isNotEmpty() && subKey !in agreed && needsThePerson(name, maySpend)) {
                 graveTarget = name
             }
