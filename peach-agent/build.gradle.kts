@@ -10,6 +10,12 @@ repositories { mavenCentral() }
 kotlin {
     // Plain JVM bytecode for Android hosts. No SDK, Activity or UI dependency.
     jvm()
+    // The same agent as JavaScript modules, for the desktop browser extension.
+    js(IR) {
+        browser()
+        useEsModules()
+        binaries.library()
+    }
     listOf(macosArm64(), macosX64()).forEach {
         it.binaries.framework { baseName = "PeachAgent" }
     }
@@ -23,4 +29,13 @@ kotlin {
 
 tasks.named<Test>("jvmTest") {
     inputs.file("../peach-code/examples.json")
+    inputs.files("steps/own.json", "steps/format.examples.json")
+}
+
+// The desktop extension ships the agent as JavaScript. The files are committed, and CI builds
+// them again and fails if they differ from what this task writes.
+tasks.register<Copy>("extensionAgent") {
+    from(tasks.named("jsBrowserProductionLibraryDistribution"))
+    include("*.mjs")
+    into("../src/peach/extension")
 }

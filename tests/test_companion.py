@@ -52,8 +52,12 @@ def test_native_registration_and_protocol(tmp_path, monkeypatch):
     assert manifest["allowed_origins"] == [origin]
     extension = Path(setup["load_unpacked"])
     config = json.loads((extension / "manifest.json").read_text())
-    assert "host_permissions" not in config
-    assert set(config["permissions"]) == {"activeTab", "scripting", "sidePanel", "nativeMessaging"}
+    # The only addresses the extension may call are on this computer: the on-device model.
+    assert config["host_permissions"] == ["http://127.0.0.1/*", "http://localhost/*"]
+    # "debugger" drives the agent's own page with real input, and "storage" keeps the model's address.
+    assert set(config["permissions"]) == {
+        "activeTab", "scripting", "sidePanel", "nativeMessaging", "debugger", "storage"
+    }  # fmt: skip
     assert (extension / config["side_panel"]["default_path"]).is_file()
     assert subprocess.run([manifest["path"], "untrusted"]).returncode == 2
     digest = "f" * 64

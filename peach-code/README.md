@@ -12,4 +12,4 @@ This directory is the shared data contract. A browser and an agent can consume t
 
 ## Extending the contract
 
-Add a capability only with a concrete browser operation and examples covering success, stale state and refusal. Use a new version for incompatible changes. Keep model-specific tools and prompts outside this directory.
+Add a capability only with a concrete browser operation and examples covering success, stale state and refusal. Use a new version for incompatible changes. Version 2 is a [draft](spec-v2-draft.md), and nothing implements it yet. Keep model-specific tools and prompts outside this directory.

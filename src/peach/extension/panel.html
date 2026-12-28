@@ -8,6 +8,7 @@
   <script defer src="observation.js"></script>
   <script defer src="browser.js"></script>
   <script defer src="panel.js"></script>
+  <script type="module" src="agent.js"></script>
 </head>
 <body>
   <header>
@@ -17,8 +18,48 @@
   </header>
   <main>
     <section>
+      <h1>Ask Peach</h1>
+      <p>Peach opens a private window, reads the pages there and clicks through them to answer. It does not sign in or send forms.</p>
+      <form id="taskForm">
+        <label for="task">What should Peach find out?</label>
+        <textarea id="task" rows="3" maxlength="2000" required></textarea>
+        <div class="actions">
+          <button id="begin" class="primary" disabled>Start</button>
+          <button id="halt" type="button" disabled>Stop</button>
+        </div>
+      </form>
+      <p id="agentState" role="status"></p>
+      <ol id="steps"></ol>
+      <form id="answerForm" hidden>
+        <label id="question" for="answer"></label>
+        <input id="answer" type="text" maxlength="2000" autocomplete="off">
+        <div class="actions">
+          <button id="answerText" class="primary">Reply</button>
+          <button id="answerYes" type="button">Yes</button>
+          <button id="answerNo" type="button">No</button>
+        </div>
+      </form>
+      <div id="outcome" role="status"></div>
+      <form id="modelForm">
+        <label for="modelAddress">Address of the model on this computer</label>
+        <input id="modelAddress" type="url" placeholder="http://127.0.0.1:8080/v1" maxlength="200" required autocomplete="off">
+        <label for="modelKey">Its key, if it asks for one</label>
+        <input id="modelKey" type="password" maxlength="200" autocomplete="off">
+        <label for="helperAddress">Address of a stronger model to ask when unsure, if you have one. The text of the pages Peach reads is sent there.</label>
+        <input id="helperAddress" type="url" maxlength="200" autocomplete="off">
+        <label for="helperKey">Its key, if it asks for one</label>
+        <input id="helperKey" type="password" maxlength="200" autocomplete="off">
+        <button id="modelConnect">Connect</button>
+        <label for="modelName">Model</label>
+        <select id="modelName" disabled></select>
+        <label for="helperName">Stronger model</label>
+        <select id="helperName" disabled></select>
+        <p id="modelState" role="status"></p>
+      </form>
+    </section>
+    <section>
       <span class="eyebrow">This tab</span>
-      <h1>Explore the page</h1>
+      <h2>Explore the page</h2>
       <p>Get a clickable outline and review script references. Page text stays in this panel.</p>
       <button id="inspect" class="primary" disabled>Review this tab</button>
       <p id="notice" role="status"></p>

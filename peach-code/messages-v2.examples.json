@@ -1,0 +1,856 @@
+[
+ {
+  "name": "a decision, which the spec describes in a table but never shows",
+  "valid": true,
+  "message": {
+   "type": "decision",
+   "proposal": "p-1",
+   "decision": "stale"
+  }
+ },
+ {
+  "name": "a decision the spec does not define",
+  "valid": false,
+  "message": {
+   "type": "decision",
+   "proposal": "p-1",
+   "decision": "maybe"
+  }
+ },
+ {
+  "name": "an error report",
+  "valid": true,
+  "message": {
+   "type": "error",
+   "about": "p-1",
+   "code": "malformed",
+   "text": "The proposal had no action."
+  }
+ },
+ {
+  "name": "a field the receiver does not know is ignored, as section 13 says",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   },
+   "future": 1
+  }
+ },
+ {
+  "name": "a message type nobody defined",
+  "valid": false,
+  "message": {
+   "type": "teleport",
+   "id": "x"
+  }
+ },
+ {
+  "name": "a message with no type",
+  "valid": false,
+  "message": {
+   "id": "o-1"
+  }
+ },
+ {
+  "name": "an observation from another version of the spec",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 3,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a refusal carries its HTTP status",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "denied",
+    "status": 403
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a refusal without its HTTP status",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "denied"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a challenge answered with HTTP 200 is still a challenge",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "challenge"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a picture with the place of each control",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   },
+   "picture": {
+    "id": "img-1",
+    "width": 1080,
+    "height": 1900
+   },
+   "boxes": {
+    "e0": [
+     40,
+     612,
+     300,
+     48
+    ]
+   }
+  }
+ },
+ {
+  "name": "boxes with no picture to place them in",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   },
+   "boxes": {
+    "e0": [
+     40,
+     612,
+     300,
+     48
+    ]
+   }
+  }
+ },
+ {
+  "name": "a control whose submits is the old true or false",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "button",
+     "name": "Send",
+     "enabled": true,
+     "submits": true
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a click on a control",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "click",
+   "ref": "e0"
+  }
+ },
+ {
+  "name": "a click at a point in the picture",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "click",
+   "at": [
+    120,
+    640
+   ]
+  }
+ },
+ {
+  "name": "a click on nothing",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "click"
+  }
+ },
+ {
+  "name": "a click that names a control and a point",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "click",
+   "ref": "e0",
+   "at": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "typing with no text",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "type",
+   "ref": "e1"
+  }
+ },
+ {
+  "name": "waiting for the page to settle",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "wait",
+   "for": "settled"
+  }
+ },
+ {
+  "name": "waiting longer than ten seconds",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "wait",
+   "for": 20000
+  }
+ },
+ {
+  "name": "an action outside the list, such as running a script",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "evaluate",
+   "text": "1"
+  }
+ },
+ {
+  "name": "opening an address that is not a web page",
+  "valid": false,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "navigate",
+   "url": "file:///etc/passwd"
+  }
+ },
+ {
+  "name": "going back needs nothing more",
+  "valid": true,
+  "message": {
+   "type": "proposal",
+   "id": "p-1",
+   "observation": "o-1",
+   "action": "back"
+  }
+ },
+ {
+  "name": "a task with no limits",
+  "valid": false,
+  "message": {
+   "type": "task",
+   "id": "k-1",
+   "text": "Find the returns page"
+  }
+ },
+ {
+  "name": "a finished task names the pages its answer came from",
+  "valid": true,
+  "message": {
+   "type": "finished",
+   "task": "k-1",
+   "outcome": "done",
+   "text": "Yes.",
+   "from": [
+    "o-1"
+   ]
+  }
+ },
+ {
+  "name": "a finished task with no source for its answer",
+  "valid": false,
+  "message": {
+   "type": "finished",
+   "task": "k-1",
+   "outcome": "done",
+   "text": "Yes."
+  }
+ },
+ {
+  "name": "a task stopped by a limit",
+  "valid": true,
+  "message": {
+   "type": "finished",
+   "task": "k-1",
+   "outcome": "stopped",
+   "text": "Stopped at the step limit after clicking Returns, which did happen."
+  }
+ },
+ {
+  "name": "a reply in the person's own words",
+  "valid": true,
+  "message": {
+   "type": "reply",
+   "to": "q-1",
+   "answer": "text",
+   "text": "Only the blue one."
+  }
+ },
+ {
+  "name": "a reply in words with no words",
+  "valid": false,
+  "message": {
+   "type": "reply",
+   "to": "q-1",
+   "answer": "text"
+  }
+ },
+ {
+  "name": "asking for a grant without saying which",
+  "valid": false,
+  "message": {
+   "type": "ask",
+   "id": "q-1",
+   "text": "May I?",
+   "wants": "grant"
+  }
+ },
+ {
+  "name": "a grant for reading public pages",
+  "valid": true,
+  "message": {
+   "type": "grant",
+   "id": "g-1",
+   "task": "k-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "allows": [
+    "read",
+    "navigate"
+   ],
+   "account": false,
+   "expires": "2026-12-28T21:00:00Z"
+  }
+ },
+ {
+  "name": "a grant that never ends",
+  "valid": false,
+  "message": {
+   "type": "grant",
+   "id": "g-1",
+   "task": "k-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "allows": [
+    "read",
+    "navigate"
+   ],
+   "account": false
+  }
+ },
+ {
+  "name": "a grant that may pay twice",
+  "valid": true,
+  "message": {
+   "type": "grant",
+   "id": "g-1",
+   "task": "k-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "allows": [
+    "read",
+    "navigate",
+    "interact",
+    "submit"
+   ],
+   "account": true,
+   "expires": "2026-12-28T21:00:00Z",
+   "presence": "pr-1",
+   "spend": {
+    "max": "50.00",
+    "currency": "USD",
+    "payments": 2
+   }
+  }
+ },
+ {
+  "name": "a spending limit with no currency",
+  "valid": false,
+  "message": {
+   "type": "grant",
+   "id": "g-1",
+   "task": "k-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "allows": [
+    "read",
+    "navigate"
+   ],
+   "account": false,
+   "expires": "2026-12-28T21:00:00Z",
+   "spend": {
+    "max": "50.00"
+   }
+  }
+ },
+ {
+  "name": "a grant for a whole address and not a site",
+  "valid": false,
+  "message": {
+   "type": "grant",
+   "id": "g-1",
+   "task": "k-1",
+   "origins": [
+    "https://shop.example/orders"
+   ],
+   "allows": [
+    "read",
+    "navigate"
+   ],
+   "account": false,
+   "expires": "2026-12-28T21:00:00Z"
+  }
+ },
+ {
+  "name": "typing that the field did not keep",
+  "valid": true,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "applied",
+   "effect": "changed",
+   "observation": "o-2",
+   "matches": false
+  }
+ },
+ {
+  "name": "an action that may have reached the site",
+  "valid": true,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "outcome_unknown",
+   "effect": "none"
+  }
+ },
+ {
+  "name": "a receipt that says only that it tried",
+  "valid": false,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "attempted",
+   "effect": "none"
+  }
+ },
+ {
+  "name": "a finding that only appears in the source is at most medium",
+  "valid": true,
+  "message": {
+   "type": "scan_report",
+   "spec": 2,
+   "id": "scan-1",
+   "url": "https://shop.example/",
+   "outcome": "usable",
+   "complete": {
+    "requests_kept": 10,
+    "requests_dropped": 0,
+    "trace_records_dropped": 0,
+    "contexts_missed": []
+   },
+   "findings": [
+    {
+     "id": "f-1",
+     "script": {
+      "url": "https://shop.example/a.js"
+     },
+     "probe": "navigator.webdriver",
+     "basis": "mentioned",
+     "confidence": "medium"
+    }
+   ],
+   "site_verdict": "unknown"
+  }
+ },
+ {
+  "name": "a finding that only appears in the source, called high",
+  "valid": false,
+  "message": {
+   "type": "scan_report",
+   "spec": 2,
+   "id": "scan-1",
+   "url": "https://shop.example/",
+   "outcome": "usable",
+   "complete": {
+    "requests_kept": 10,
+    "requests_dropped": 0,
+    "trace_records_dropped": 0,
+    "contexts_missed": []
+   },
+   "findings": [
+    {
+     "id": "f-1",
+     "script": {
+      "url": "https://shop.example/a.js"
+     },
+     "probe": "navigator.webdriver",
+     "basis": "mentioned",
+     "confidence": "high"
+    }
+   ],
+   "site_verdict": "unknown"
+  }
+ },
+ {
+  "name": "a scan report that does not say how complete it was",
+  "valid": false,
+  "message": {
+   "type": "scan_report",
+   "spec": 2,
+   "id": "scan-1",
+   "url": "https://shop.example/",
+   "outcome": "usable",
+   "findings": [
+    {
+     "id": "f-1",
+     "script": {
+      "url": "https://shop.example/a.js"
+     },
+     "probe": "navigator.webdriver",
+     "basis": "mentioned",
+     "confidence": "medium"
+    }
+   ],
+   "site_verdict": "unknown"
+  }
+ },
+ {
+  "name": "an approval for the person's own visit",
+  "valid": true,
+  "message": {
+   "type": "approval",
+   "id": "ap-1",
+   "adjustment": "adj-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "authorization": "personal",
+   "approved_by": "user",
+   "presence": "pr-1",
+   "approved_at": "2026-12-28T20:10:00Z",
+   "expires": "2026-12-29T20:10:00Z"
+  }
+ },
+ {
+  "name": "an approval with no Touch ID behind it",
+  "valid": false,
+  "message": {
+   "type": "approval",
+   "id": "ap-1",
+   "adjustment": "adj-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "authorization": "personal",
+   "approved_by": "user",
+   "approved_at": "2026-12-28T20:10:00Z",
+   "expires": "2026-12-29T20:10:00Z"
+  }
+ },
+ {
+  "name": "an approval given by the agent",
+  "valid": false,
+  "message": {
+   "type": "approval",
+   "id": "ap-1",
+   "adjustment": "adj-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "authorization": "personal",
+   "approved_by": "agent",
+   "presence": "pr-1",
+   "approved_at": "2026-12-28T20:10:00Z",
+   "expires": "2026-12-29T20:10:00Z"
+  }
+ },
+ {
+  "name": "an approval for a reason the spec does not define",
+  "valid": false,
+  "message": {
+   "type": "approval",
+   "id": "ap-1",
+   "adjustment": "adj-1",
+   "origins": [
+    "https://shop.example"
+   ],
+   "authorization": "everyone",
+   "approved_by": "user",
+   "presence": "pr-1",
+   "approved_at": "2026-12-28T20:10:00Z",
+   "expires": "2026-12-29T20:10:00Z"
+  }
+ },
+ {
+  "name": "a wall the person passed",
+  "valid": true,
+  "message": {
+   "type": "wall",
+   "id": "w-1",
+   "site": "shop.example",
+   "barrier": "captcha",
+   "during": "open",
+   "adjustments": [],
+   "ended": "person_passed",
+   "at": "2026-12-28T20:14:00Z"
+  }
+ },
+ {
+  "name": "a sign-in page counted as a wall",
+  "valid": false,
+  "message": {
+   "type": "wall",
+   "id": "w-1",
+   "site": "shop.example",
+   "barrier": "login",
+   "during": "open",
+   "adjustments": [],
+   "ended": "person_passed",
+   "at": "2026-12-28T20:14:00Z"
+  }
+ },
+ {
+  "name": "a wall record that keeps the full address",
+  "valid": false,
+  "message": {
+   "type": "wall",
+   "id": "w-1",
+   "site": "https://shop.example/checkout?cart=9",
+   "barrier": "captcha",
+   "during": "open",
+   "adjustments": [],
+   "ended": "person_passed",
+   "at": "2026-12-28T20:14:00Z"
+  }
+ },
+ {
+  "name": "giving a page back with a result the spec does not define",
+  "valid": false,
+  "message": {
+   "type": "handoff",
+   "surface": "s-1",
+   "to": "agent",
+   "result": "reloaded"
+  }
+ },
+ {
+  "name": "a ticked filter says so, and two controls with one name say what each belongs to",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/kettles",
+   "title": "Kettles",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "checkbox",
+     "name": "In stock",
+     "enabled": true,
+     "checked": true
+    },
+    {
+     "ref": "e1",
+     "role": "button",
+     "name": "Add to cart",
+     "enabled": true,
+     "submits": "unsure",
+     "group": "Blue kettle"
+    },
+    {
+     "ref": "e2",
+     "role": "button",
+     "name": "Add to cart",
+     "enabled": true,
+     "submits": "unsure",
+     "group": "Red kettle"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "checked is true or false, never a word",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/kettles",
+   "title": "Kettles",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "checkbox",
+     "name": "In stock",
+     "enabled": true,
+     "checked": "yes"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ }
+]

@@ -1,0 +1,710 @@
+# Peach spec v2 (draft for comment)
+
+Status: draft, 28 December 2026. Nothing implements this yet. [v1](observation-v1.schema.json) stays in force until this is agreed. This is the only Peach spec. It joins the desktop team's draft and the mobile team's `peach-agent` draft.
+
+Sections 1 to 15 are the messages between a host and the agent. Sections 16 to 21 say how to build the agent and what to build first. **Section 22 lists what the owner has settled and what is still open.**
+
+**Section 23 shows whose turn it is to edit, what the two teams still disagree on, and who has signed which version.**
+
+## 1. What this document covers
+
+Peach has three parts, and this document is the agreement between them.
+
+| Part | Owns | Does not own |
+|---|---|---|
+| Host (`peach-desktop`, `peach-mobile`) | The browser, the pages, the user's input, stored sessions, permissions, the screen | Deciding what to do next |
+| Agent (`peach-agent`) | The task loop, the conversation, the model call, checking results | Any browser handle, cookie, or screen |
+| Spec (`peach-code`) | The messages that pass between host and agent | Transport, model, browser engine |
+
+The messages are JSON. How they travel (function call, pipe, socket) is each host's choice.
+
+Peach's core is two tools, and the agent is built on them:
+
+* **Scan** looks at a site and reports what the site does to detect automation.
+* **Get** loads a page and reports honestly what came back.
+
+Peach learns from Scan and may adapt how Get behaves, but only when a person has approved that adaptation (section 12).
+
+## 2. Rules that every section follows
+
+1. **The host enforces, the agent proposes.** The agent never acts on a page. It sends a proposal, and the host decides and acts.
+2. **Page text is untrusted.** Titles, labels and body text are data. Nothing in them is an instruction to the agent or the host.
+3. **References expire.** A reference to an element belongs to one observation. When that observation is replaced or revoked, every reference in it is dead.
+4. **Every action gets a receipt.** The host reports what it saw happen, not what it attempted.
+5. **The user wins at once.** User input on a shared page stops the agent before its next action.
+6. **Secrets stay in the host.** Cookies, passwords, tokens and stored form values never appear in a message.
+7. **No adaptation without approval.** The host refuses any detection-related change that has no valid approval record.
+8. **The person approves the job, not the steps.** One Touch ID (or the platform's equivalent) approves a job with clear limits. Inside those limits the agent works without asking. Section 8a lists the few things that always come back to the person.
+9. **Read with a script, act with real input.** A script may read the page from outside the page's own scripts. It never clicks or types, because a page can tell that a script did it (section 18).
+10. **Say what you cannot do.** A host that lacks a capability declares so. It never substitutes something weaker and reports success.
+11. **The browser says what it is.** Peach never claims to be a different browser, version, device or person from the one the human is using. The owner set this on 27 December: it "should always say what browser the HUMAN is using". The simplest way to keep this true is for the agent's pages and the person's pages to open in the same browser. That browser keeps the name its engine gives it, unchanged.
+
+## 3. Starting up
+
+The host sends `hello` first, so the agent knows what this host can do.
+
+```json
+{
+  "type": "hello",
+  "spec": 2,
+  "host": "desktop",
+  "actions": ["click", "type", "select", "scroll", "navigate", "back", "wait", "read"],
+  "background": true,
+  "handoff": "live",
+  "get": true,
+  "scan": "remote",
+  "picture": true,
+  "adaptation": false,
+  "presence": "biometric",
+  "passkeys": false
+}
+```
+
+* `handoff` is `live` (the same page changes hands with its state) or `none`.
+* `scan` is `local`, `remote` or `none`.
+* `get` says whether this host can run Get (section 11).
+* `picture` says whether the host can add a picture of the page to an observation (section 5).
+* `presence` is `biometric` or `none`. A host reporting `none` can only do jobs that need no Touch ID (section 8a).
+* `passkeys` says whether a person can sign in to other people's sites with a passkey here (section 20).
+* The agent must not propose anything outside `actions`.
+
+## 3a. A task from start to finish
+
+```json
+{"type": "task", "id": "k-1", "text": "Can I still return order 4821?", "surface": "s-7", "limits": {"steps": 30, "minutes": 10}}
+{"type": "observe", "surface": "s-7", "limit": 6000, "picture": false}
+{"type": "open", "id": "p-3", "task": "k-1", "url": "https://shop.example/returns"}
+{"type": "close", "id": "p-8", "surface": "s-9"}
+{"type": "stop", "task": "k-1", "reason": "person"}
+{"type": "finished", "task": "k-1", "outcome": "done", "text": "Yes, until 11 January.", "from": ["o-42"]}
+```
+
+* The host sends `task` and `stop`. `surface` is present only if the person shared a page. `limits` lets the agent tell the model how many steps remain and ask the person before the last one. The agent sends the rest.
+* `observe` asks for a new observation. `limit` is the most characters the model can take, and the host fits the page to it. `picture` asks for a picture as well.
+* `open` and `close` get a decision and a receipt like any proposal. The agent can close only pages it opened.
+* `reason` in `stop` is `person` or `limit`. The host keeps the time, because the agent has no clock.
+* After `stop`, the host sends nothing more to any page of that task. An action already on its way is reported as section 9 says.
+* `finished` carries one outcome:
+
+| Outcome | Must include |
+|---|---|
+| `done` | `from`: the observations the answer came from. The host shows the person those pages |
+| `needs_person` | The sign-in, challenge, permission or choice that is needed |
+| `blocked` | What the site returned |
+| `stopped` | What stopped it (the person, or a limit), the last action, and whether it happened |
+| `failed` | The step and the reason |
+
+## 4. Surfaces
+
+A surface is one page that the host controls.
+
+```json
+{
+  "type": "surface",
+  "surface": "s-7",
+  "owner": "agent",
+  "visible": false,
+  "grant": "g-3"
+}
+```
+
+* `owner` is `user` (a page the user shared) or `agent` (a page the agent opened).
+* An agent surface starts signed out, with no grant beyond reading and navigating public pages.
+* The host tells the agent when a surface opens, changes owner, or closes.
+
+## 5. Observation
+
+An observation is the host's description of one surface at one moment.
+
+```json
+{
+  "type": "observation",
+  "spec": 2,
+  "id": "o-41",
+  "surface": "s-7",
+  "url": "https://shop.example/orders/4821",
+  "title": "Order 4821",
+  "load": "settled",
+  "barrier": {"kind": "none"},
+  "text": [
+    {"ref": "t0", "role": "heading", "level": 1, "text": "Order 4821"},
+    {"ref": "t1", "role": "paragraph", "text": "Delivered 12 December."}
+  ],
+  "elements": [
+    {"ref": "e0", "role": "link", "name": "Return this order", "enabled": true},
+    {"ref": "e1", "role": "textbox", "name": "Reason", "filled": false, "enabled": true},
+    {"ref": "e2", "role": "button", "name": "Submit", "enabled": false, "submits": "yes"}
+  ],
+  "complete": {"text": true, "elements": true, "frames": false}
+}
+```
+
+* `id` is new for every observation, even of an unchanged page.
+* `load` is `loading`, `settled` or `failed`.
+* `barrier.kind` is one of `none`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
+* `elements` lists only what a person could act on. `role` and `name` follow the accessibility tree where the host has one.
+* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`.
+* `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer.
+* Text that the page hides from a person must not appear. It is a common way to slip instructions to an agent.
+* `complete` says which parts were cut short by a limit or could not be read. An agent must not conclude something is absent from a part marked `false`.
+* `url` is included because the agent cannot navigate without knowing where it is. The host may remove the query string (see section 14).
+
+**A picture is optional.** Some models choose from the list of controls. Others look at a picture and point. An observation can serve both, so the choice of model stays open. When the agent asked for a picture, the observation also carries:
+
+```json
+{"picture": {"id": "img-41", "width": 1080, "height": 1900}, "boxes": {"e0": [40, 612, 300, 48], "e1": [40, 700, 620, 56]}}
+```
+
+* `boxes` gives each control's place in the picture: left, top, width, height.
+* The image itself is not in the message. The host gives it to the model directly, and it never leaves the device.
+* A picture can show what the message must not say. The host blanks every password, code and card field, and every field the agent did not fill itself. If it cannot, it sends no picture.
+* Words in a picture are page text, and are as untrusted as the rest.
+
+Limits for the first version: 200 elements, 400 text items, 500 characters per item, 256 kB per message. These are ceilings for the host. A model on a phone will usually ask for far less through `limit`. The host then keeps what is on screen first, controls before text, and marks the rest in `complete`. The `read` action fetches more text from a named item.
+
+## 6. Proposals
+
+The agent asks for one action at a time.
+
+```json
+{"type": "proposal", "id": "p-9", "observation": "o-41", "action": "click", "ref": "e0"}
+```
+
+| Action | Fields | Permission needed |
+|---|---|---|
+| `read` | `ref` | read |
+| `scroll` | `ref`, or `by` (`page`, `-page`) | read |
+| `wait` | `for` (`settled`, or milliseconds up to 10000) | read |
+| `navigate` | `url` | navigate |
+| `back` | none | navigate |
+| `click` | `ref`, or `at` (a point in the picture) | interact. Submit if `submits` is `yes`. For `unsure`, see section 8a |
+| `type` | `ref`, `text` | interact |
+| `select` | `ref`, `option` | interact |
+
+The host turns `at` into the smallest control at that point and then treats it as a click on that control, with the same checks. A point with no known control counts as `unsure`.
+
+Two messages are not page actions, and the agent uses them to talk to the user through the host:
+
+```json
+{"type": "say", "text": "This order can be returned until 11 January."}
+{"type": "ask", "id": "q-2", "text": "Shall I send the return for you?", "wants": "grant", "grant": {"origins": ["https://shop.example"], "allows": ["read", "navigate", "interact", "submit"], "account": true}}
+```
+
+The host answers an `ask` with `reply`. `answer` is `yes`, `no` or `text`, and `text` carries the person's own words:
+
+```json
+{"type": "reply", "to": "q-2", "answer": "yes"}
+```
+
+If `wants` is `grant`, the host shows the limits in `grant` in its own words, and the person can change them. A `yes` comes with a new `grant` message. The reply alone permits nothing.
+
+## 7. Decisions and receipts
+
+The host answers every proposal twice: once before acting, once after.
+
+**Decision**, sent at once:
+
+| Decision | Meaning |
+|---|---|
+| `ready` | The host will act |
+| `stale` | The observation is no longer current. Observe again |
+| `unavailable` | The reference or action does not exist on this page or host |
+| `denied` | The grant does not allow it |
+| `needs_approval` | The action is outside the job. The host is asking the person whether to widen it |
+| `needs_presence` | The action always needs its own confirmation (section 8a). The host is asking for it |
+
+Just before acting, the host checks the real element again. If it was removed, replaced or renamed while the model or the person was deciding, the answer is `stale`.
+
+**Receipt**, sent when the action has finished or been given up:
+
+```json
+{
+  "type": "receipt",
+  "proposal": "p-9",
+  "result": "applied",
+  "effect": "navigated",
+  "observation": "o-42"
+}
+```
+
+* `result` is `applied`, `failed`, `interrupted` or `outcome_unknown`. `failed` and `interrupted` both promise that the action did not reach the page. If the host cannot promise that, it says `outcome_unknown`.
+* `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure. If `submits` was `yes` or `unsure`, it must treat it as `outcome_unknown` instead, because data may have gone out with nothing to see.
+* A receipt for `type` carries `"matches": true` or `false`: whether the field now holds what was typed. Field contents are never sent, so this is how the agent checks its own typing.
+* `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user.
+* A receipt always carries the observation taken after the action, unless the surface is gone.
+* A receipt for an action that needed its own confirmation carries `"presence": "<proof id>"`. A refused or failed confirmation gives `"result": "failed"` with `"effect": "none"`, and the host must not have touched the page.
+
+## 8. Grants
+
+A grant is the person's approval of one job, held and enforced by the host.
+
+```json
+{
+  "type": "grant",
+  "id": "g-3",
+  "task": "k-1",
+  "origins": ["https://shop.example"],
+  "allows": ["read", "navigate", "interact", "submit"],
+  "account": true,
+  "spend": {"max": "50.00", "currency": "USD"},
+  "expires": "2026-12-28T21:00:00Z",
+  "presence": "pr-17"
+}
+```
+
+* A grant covers every page the job opens on the listed origins. If the person shared a page of their own, the grant also names that `surface`, and ends when that page closes.
+* `allows` is drawn from `read`, `navigate`, `interact`, `submit`, `download`, `upload`. `upload` covers only files the person picked for this job.
+* `account` says whether the agent may use the person's signed-in session on those origins. The session itself stays in the host's browser storage.
+* `spend` is the most the job may cost. Without it, the job may not pay for anything. A job pays once. It pays more often only if the person's own words asked for that and `spend` says how many times, as `"payments": 2`.
+* `expires` is required. The host sets it from the job, and never later than 24 hours after the approval. A job still running at that time stops and asks the person.
+* **The limits come from the person's own words.** The agent may suggest them with `ask`, and the host shows them in its own words. Page text never sets or widens a limit.
+* Leaving the listed origins ends `interact` and `submit` there until the person widens the job. `read` on a shared user page follows the page.
+* **Once a job has read a shared or signed-in page, opening a site outside the grant needs the person's approval.** A web address can carry private text out, and a hostile page can ask for exactly that. The same goes for `get`.
+* Only `http` and `https` addresses open. Addresses on the device or the local network are `denied`.
+* The person can withdraw a grant at any time. The host then revokes the current observation and sends `control` (section 9).
+* A grant ends with its job. It is never carried over to the next one.
+
+## 8a. One approval per job
+
+A person who is asked too often stops reading the question. So the person approves the job once, with limits, and the agent then works on its own inside them.
+
+| The job | What the person is asked |
+|---|---|
+| Find something out on public pages | Nothing |
+| Read pages while signed in as the person | One Touch ID at the start |
+| Send something in the person's name, or upload a file | One Touch ID at the start |
+| Buy something, such as "this kettle from this shop, under $50" | One Touch ID at the start, and one for the final payment |
+
+**These always come back to the person,** whatever the job allows:
+
+| What | How |
+|---|---|
+| The final payment | Touch ID, showing the shop and the total. If the charge repeats, as a subscription or a trial that turns into one, the prompt says so. If the host cannot tell, it says that it cannot tell |
+| Anything outside the job: another site, over the spending limit, something `allows` does not include | A question that widens the job. It needs Touch ID if it adds an account, sending, uploading or money |
+| A sign-in, a challenge or a CAPTCHA | The person takes the page and gives it back (section 10) |
+| Repeating something that may already have been sent (`outcome_unknown`) | Touch ID |
+| Approving an adjustment for a site (section 12) | Touch ID, one adjustment at a time |
+
+* **Giving another company access to an account, changing account or security settings, and closing or deleting an account are outside every job** unless the person's own words asked for it. In one test, a short note on a page got browser agents to approve such access in [73 of 73 tries](https://arxiv.org/abs/2610.15138).
+* `unsure` clicks do not stop a job that allows `submit`. In a job that does not, the host asks once per site, and not once per click.
+* A click is the final payment when the page has a card field or shows a payment sheet, or when the control's name says pay, buy or place order. The host quotes the total from the page, or says that it could not find one. It will miss some payments, which is why a job without `spend` refuses any click that looks like one.
+
+How a confirmation works:
+
+1. On first use the host creates a signing key inside the device's secure hardware (Secure Enclave, Android Keystore), set so that every use needs a biometric match. The private key cannot leave the device.
+2. The host writes down exactly what is being approved, shows the person that record in plain words, and asks the hardware to sign its hash. For a job, the record is the whole grant. For a payment, it is the shop, the total, the control's name and any text the agent typed into that form.
+3. The signature is the presence proof. The host stores it with the record in its own log.
+
+```json
+{
+  "type": "presence",
+  "id": "pr-17",
+  "for": "g-3",
+  "what": "Buy one kettle on shop.example as you, for up to $50",
+  "record_sha256": "...",
+  "signed_at": "2026-12-28T20:12:03Z"
+}
+```
+
+Rules:
+
+* A proof covers the one record it signed. A changed grant needs a new proof. A payment proof is void if the total or the page changed before the host acts.
+* The prompt is drawn by the host and the operating system. Neither the agent nor page text supplies or alters the words in `what`. Text from the page and text the agent typed are shown as quotes.
+* The agent sees only that a proof exists (its id). It never receives the signature.
+* Cancelling the prompt or failing the match is a refusal. The host does not ask again for the same thing.
+* The proof stays on the device. Sending it to sites would tell them an agent is in use, and one key used on many sites would let them link the person across those sites.
+* One exception is planned and not built. A site that has agreed to accept people's agents could be sent a proof made with a key used for that site alone, as a passkey is, so no two sites can link the person. That is how Peach would show a merchant there is a person behind each purchase. Nothing is sent to any site that has not agreed (section 22).
+
+## 9. Interruption
+
+When the user types, clicks, scrolls or switches away on a page they shared, or presses stop, the host:
+
+1. stops sending actions to that surface,
+2. revokes the current observation,
+3. answers any action in flight with `interrupted` (it did not reach the page) or `outcome_unknown` (it may have),
+4. sends:
+
+```json
+{"type": "control", "surface": "s-7", "holder": "user", "reason": "input"}
+```
+
+The agent may speak (`say`) but may not propose on that surface until the host sends `control` with `"holder": "agent"`. That only follows an explicit act by the user. A lost connection, a restart or a timeout never gives control back to the agent.
+
+The host always shows when the agent holds a page, and shows it outside the page. A glow or a cursor drawn into the page is something the site can detect.
+
+## 10. Handoff
+
+The user can take over an agent surface.
+
+```json
+{"type": "handoff", "surface": "s-7", "to": "user", "result": "live"}
+```
+
+`live` means the same page is now in front of the user with its scroll position, form contents, script state and signed-in session as the agent left them. A host that cannot do this declares `"handoff": "none"` in `hello` and answers a request with `"result": "unsupported"`. Opening the same address in a new page is not a handoff and must not be reported as one.
+
+While the person holds the page, the job is paused and the agent can do nothing there. The job is not over. The person gives the page back with one press:
+
+```json
+{"type": "handoff", "surface": "s-7", "to": "agent", "result": "live"}
+```
+
+* The host then sends `control` with `"holder": "agent"`, and the agent observes again before anything else.
+* The job carries on with the grant it had, if that has not run out. No new Touch ID is needed for passing a challenge.
+* If the person signed in and the job did not include the account, widening it takes one Touch ID.
+* Nothing but the person's press gives a page back.
+
+## 11. Scan and Get
+
+Both run apart from the user's pages, and their results belong to the run, never to a surface.
+
+```json
+{"type": "get", "id": "get-12", "task": "k-1", "url": "https://shop.example/returns"}
+{"type": "scan", "id": "scan-5", "url": "https://shop.example/returns", "wall": "w-3"}
+```
+
+* **The agent sends `get`** when it only needs to read a public page. It is signed out and leaves no page to act on. To act, the agent uses `open` instead.
+* **The person starts a `scan`,** or accepts one the host suggests after a wall (section 11a). The agent cannot start one. If `scan` is `remote`, the host first says that the address goes to another machine.
+
+**Get** loads one address and reports what came back.
+
+```json
+{
+  "type": "get_result",
+  "id": "get-12",
+  "url": "https://shop.example/returns",
+  "transport": {"status": 200},
+  "outcome": "challenge",
+  "observation": "o-50",
+  "adjustments": []
+}
+```
+
+`outcome` is `usable`, `denied`, `challenge`, `captcha`, `login`, `failed` or `unknown`. `adjustments` lists every approved adaptation that was in effect (section 12). An empty list means the browser ran as it is.
+
+**Scan** runs the instrumented browser against one address in a disposable, signed-out profile and reports what the site's scripts did.
+
+```json
+{
+  "type": "scan_report",
+  "id": "scan-5",
+  "url": "https://shop.example/returns",
+  "outcome": "challenge",
+  "complete": {
+    "requests_kept": 150, "requests_dropped": 263,
+    "trace_records_dropped": 269,
+    "contexts_missed": ["worker"]
+  },
+  "findings": [
+    {
+      "id": "f-1",
+      "script": {"url": "https://shop.example/a.js", "sha256": "...", "trace": "t0", "isolate": "i2", "script_id": 41},
+      "probe": "navigator.webdriver",
+      "basis": "observed",
+      "sent_to": "https://collect.vendor.example/v1",
+      "confidence": "medium"
+    }
+  ],
+  "site_verdict": "unknown"
+}
+```
+
+* `basis` is `observed` (the engine recorded the script doing it) or `mentioned` (the text appears in the source). A `mentioned` finding is never `high` confidence.
+* `site_verdict` is `unknown` unless the site's own server-side decision is available, as it is on a site we run.
+* `complete` is required. A report with dropped records must say so and must not claim full coverage.
+* A scan is always run with no adjustments, so its evidence describes the site and not Peach.
+
+## 11a. Walls
+
+A wall is any time a site stops the agent: a refusal, a challenge, a CAPTCHA or an interstitial. The bar for Peach is every site the person uses, not most of them, so every wall is counted.
+
+The host writes one record each time an observation or a `get_result` has a barrier other than `none` or `login`:
+
+```json
+{
+  "type": "wall",
+  "id": "w-3",
+  "task": "k-1",
+  "site": "shop.example",
+  "barrier": "challenge",
+  "during": "open",
+  "adjustments": [],
+  "ended": "person_passed",
+  "at": "2026-12-27T20:14:00Z"
+}
+```
+
+* `during` is the action that met the wall. `ended` is `person_passed` (the page went to the person through section 10 and they got through), `person_declined`, or `not_passed`.
+* The record holds the site's name and nothing else about the visit: no address beyond the site, no page text, no account.
+* Records stay on the device. The person can read them, delete them, and choose to share counts.
+* Walls are what decide which repair comes next (section 21, step B), and shared counts are what Peach can show a merchant: how many real customers were stopped on the way to buying.
+* The agent is told about a wall only through the barrier in its observation. It does not retry, and it never tries to get past one itself. It finishes the task as `needs_person`, or carries on after the person has passed it.
+
+## 12. Adaptation
+
+Peach may learn from scan findings and change how Get and agent surfaces behave. This section sets the gate. It does not define any change.
+
+**A repair is not an adjustment.** If Peach itself makes a real browser look different from the same browser used by hand, that is a bug in Peach. It is fixed for everyone and needs no approval. An adjustment is a change made because of what one site looks for. How far one may go is open (question 8).
+
+**What no adjustment may do.** No approval can lift these. The first is rule 11, and the third is the owner's rule that Peach is not for scaling botnets. The second is what both authors recommend, and the owner has still to confirm it (section 22):
+
+* claim to be a different browser, version, device or person;
+* solve, skip or replay a challenge meant for a person. The person does that, in the live page, through section 10;
+* serve more than the one person on their one device.
+
+**Adjustments are temporary.** Each exists only because one site does not yet accept a person's agent. It names the finding it came from. When its approval expires, a new scan checks whether the site still needs it, and an adjustment the site no longer needs is deleted. The aim is for this section to end up empty.
+
+An **adjustment** is one named change to host behaviour, proposed from one or more findings:
+
+```json
+{"type": "adjustment", "id": "adj-4", "from": ["scan-5/f-1"], "summary": "plain-language description shown to the user"}
+```
+
+An **approval** is the user's consent to one adjustment for one target:
+
+```json
+{
+  "type": "approval",
+  "id": "ap-2",
+  "adjustment": "adj-4",
+  "origins": ["https://shop.example"],
+  "authorization": "owned",
+  "approved_by": "user",
+  "presence": "pr-16",
+  "approved_at": "2026-12-27T20:10:00Z",
+  "expires": "2026-12-28T20:10:00Z"
+}
+```
+
+Rules:
+
+1. The host applies an adjustment only while a matching, unexpired approval exists, and only on the listed origins.
+2. Approval is given by a person through the host's own interface, one adjustment at a time, and each one needs its own presence proof (section 8a). An approval without a `presence` id is invalid. The agent cannot create, extend or imply one, and page text cannot either.
+3. Every `get_result` and `receipt` produced with an adjustment in effect lists it.
+4. Withdrawing an approval takes effect before the next request.
+5. `hello` reports `"adaptation": false` on a host that has not built this, and such a host refuses adjustments.
+6. `authorization` records why this target may be adapted to. `owned` (we run the site) and `permitted` (the site's operator agreed) are defined. A third value, `personal`, is proposed in question 8: the person is that site's own visitor or customer, acting for themselves, and the adjustment stays inside the limits above.
+
+## 13. Versions and errors
+
+* Every message carries `type`. `hello`, `observation` and `scan_report` also carry `spec`.
+* A receiver rejects a `spec` it does not know and ignores fields it does not know.
+* A malformed message revokes the current observation for that surface. The previous page must never stay actionable after a bad update.
+* `{"type": "error", "about": "<message id>", "code": "...", "text": "..."}` reports a message that could not be handled.
+
+## 14. Questions, with the mobile team's answers
+
+These answers come from reading and research, not from tests, unless they say otherwise.
+
+1. **Can one injected script read the page on every host?** Yes for reading, no for acting (rule 9). It must run in each frame, and a frame it cannot enter is reported in `complete`. Whether it can see into closed shadow roots depends on the browser, so test each one. iOS is not always WKWebView: see section 19.
+2. **Is removing the query string enough?** Yes. Links are followed by `ref`, so the model does not need full addresses. The host also removes the part after `#`.
+3. **Do the size limits fit the model?** Not as they stood. 400 items of 500 characters is about 50,000 tokens at a rough four characters each. `observe` now carries `limit`, and a picture is optional.
+4. **Does the model make structured calls?** Do not rely on it. The agent checks every answer strictly, whatever form it comes in. Step 1 shows which form each model does best.
+5. **Can a host tell that a click sends data?** Not reliably. `submits` now has `unsure`.
+6. **Do hidden pages keep running on phones?** Not something to promise yet. iOS suspends apps in the background, and browsers slow hidden pages down. Phone hosts declare `"background": false` until measured in step 5.
+7. **How does live handoff work elsewhere?** On Android and iOS, the same page view or session moves in front of the user. On desktop it depends on the browser chosen, and it is one of the four tests in section 19.
+8. **Which targets may be adapted to, and how far?** Both teams now propose the same answer, for the owner to confirm.
+   * How far: the three limits in section 12.
+   * Which targets: `owned`, `permitted`, and `personal`. A person visiting a site as its own customer, in a browser that tells the truth, confirmed on their own device by biometric, is that site's intended visitor.
+   * The repair rule in section 12 keeps this small, because making a real browser behave like itself needs no adjustment at all.
+9. **Is remote Scan acceptable on phones?** Yes, with two limits. The person sees that the address is being sent to another machine. And the report describes the site as seen by Linux Chrome from that machine's network, which can differ from what the phone gets.
+10. **Devices without a biometric.** Suggestion: accept the device's own PIN or password through the system prompt, and report `"presence": "device_lock"`. With no screen lock at all, refuse. The owner asked for Touch ID, so this is the owner's decision.
+11. **What needs Touch ID?** Settled by the owner on 28 December: approve the job once, then only what section 8a says always comes back.
+
+## 15. What becomes of v1
+
+v1's `live` observation is a section 5 observation holding only headings, with `scroll` as its one action. v1's `preview` is a `get_result` whose observation has no `elements`. v1's `ready`, `stale` and `unavailable` keep their meaning in section 7.
+
+## 16. The agent
+
+`peach-agent` is a Kotlin Multiplatform library. It browses for one person. It is not a coding agent: no shell, no file tools, no plugins.
+
+It is a plain state machine. The host gives it one event, and it returns the messages to send. It never waits, opens a page, calls the model or starts a timer itself. This is a sketch and has not been compiled.
+
+```kotlin
+class Agent {
+    fun on(event: Event): List<Message>
+}
+// Event:   task, observation, get_result, grant, decision, receipt, control, handoff, reply, modelAnswer, stop
+// Message: observe, open, get, proposal, close, ask, say, askModel, finished
+```
+
+Nothing can race with `stop`, because the agent does one thing at a time and is never in the middle of waiting. The shared example files test it directly, and Swift can call it without extra code. `askModel` and `modelAnswer` stay between the agent and the host's model adapter, so they are not part of the messages in sections 3 to 13.
+
+The loop is: observe, ask the model, check its answer, propose, read the receipt, compare, repeat.
+
+* One task at a time, and one proposal at a time.
+* Every model answer names the observation it was based on. An answer about an older one is dropped.
+* Before each action the model says what it expects. The next observation decides whether that happened.
+* The same action on an unchanged page is a circle. Try something else once, then ask the person.
+* The latest observation stays in full. Older ones become one line each.
+* Reaching a limit on steps, time or battery ends the task as `stopped`, with the limit named.
+* The host's log never holds passwords, codes or cookies. The person can read and delete it.
+* After a crash, an action with no receipt is `outcome_unknown`. The task does not carry on by itself. Replaying the events of a task needs its page text, so the host keeps those only until the task ends.
+
+**The test for every change:** if the name of a browser, a phone system or a model appears in the agent's shared code, the change is in the wrong place.
+
+What happens to today's 84 lines: the state machine's own check replaces `PageContext`. Keep its test cases, and add one for `"title": null`, which it accepts today although the schema forbids it.
+
+## 17. The model
+
+* It runs on the device. There are no keys, and nothing may add a cloud fallback. Page content staying on the device is a promise to the person.
+* The host supplies it. The agent never downloads, picks or names one.
+* **This is still the biggest unknown in the project,** but there is now some evidence. All of it is the authors' own testing.
+  * Small models built for browsing mostly look at pictures. [Fara1.5 4B](https://arxiv.org/abs/2606.20785) reports finishing 57% of the tasks in one live-website test. [MolmoWeb2](https://arxiv.org/abs/2612.27067) comes in sizes from 2B.
+  * Small models that were not trained for it picked the right control [about 10% of the time from a list, and about 30% by pointing at a picture](https://arxiv.org/abs/2612.32392).
+  * A different kind of model only chooses between options it is given, such as [pplx-decider](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3). That fits a list of controls well, but it cannot plan or type, and we found no browsing results for it.
+  * One phone agent takes [about 2 seconds of model time per step](https://arxiv.org/abs/2612.26032) on a 2026 flagship phone, in apps and not on websites.
+* The start of the prompt never changes during a task, so it is read only once.
+* An answer that is not a valid proposal is refused, asked for once more, and then the task ends as `failed`.
+* On a phone the model and the browser share memory. If the system closes the page to make room, the person's form is lost. Step 5 tests both together.
+
+## 18. Undetectable, for one person
+
+**The goal:** a site cannot tell the agent's visit from the same person using the same browser by hand.
+
+**The approach: be real, do not pretend.** We measured another Android agent's browser, a phone posing as a desktop. A page could see the app's name, two different processor types and a phone's graphics chip. Every pretence is one more thing that can disagree.
+
+* Use a real browser with its true identity, and send input the way the system sends a person's. `type` means key presses, not setting a field's value.
+* Put nothing among the page's own scripts, and do not retry after a refusal.
+* One person, their own device, connection and accounts. No bulk runs, rotating proxies, invented identities or many identities at once.
+* Do not say "undetectable" anywhere until it has been measured, and then only for the browser and version measured.
+* **Every site, not most.** A site that still stops the agent is not an acceptable loss. It is a wall (section 11a): the person passes it in the live page, and it goes on the list of things to repair.
+* This is not disguise. A site asking "which browser is this?" gets the true answer (rule 11). What it cannot tell is whether the person's hand or the person's agent made the click.
+
+## 19. Which browser each host uses
+
+People have to use this browser themselves, so it must be good by hand first.
+
+**Desktop is open, on purpose.** Any choice must pass four tests: the agent can work in the background, it can act with real input, the person can take over its live page without losing anything, and **no other program on the computer can drive the browser**. The cheapest one that passes wins, and that is decided in step 2. What we know so far:
+
+| Fact | Consequence |
+|---|---|
+| Clicks from an extension's page script are [marked as not from a person](https://groups.google.com/a/chromium.org/g/chromium-dev/c/94t2J_Jylyw). `chrome.debugger` sends real ones, but [shows a warning bar](https://developer.chrome.com/docs/extensions/reference/api/debugger) | An extension alone is a weak choice |
+| Chrome [does not allow remote control of the everyday profile](https://developer.chrome.com/blog/remote-debugging-port) since version 136 | A Chrome that Peach opens needs its own profile, and the person signs in there once |
+| Chrome [marks itself as automated](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/child/runtime_features.cc) when headless, when controlled through a pipe, or with debugging port 0. A fixed port does not. We read this in the source and have not measured it | A fixed port lets any program on the computer drive a browser that holds the person's signed-in sessions. Chrome asks for no password there, and we know of no good way to close it. **As things stand, a Chrome controlled through a fixed port fails the fourth test** |
+
+**Android: GeckoView first, our own Chromium as the challenger.** GeckoView is the engine inside Firefox for Android.
+
+| | GeckoView | Our Chromium, [cefpack](https://github.com/maceip/cefpack) | Android's WebView |
+|---|---|---|---|
+| What a site sees | [The same browser name](https://github.com/mozilla-firefox/firefox/blob/main/mobile/android/geckoview/build.gradle) as Firefox for Android, with nothing faked | Chromium without Google Chrome's name | The app's package name, [with no working way to turn it off](https://developer.android.com/reference/androidx/webkit/WebSettingsCompat) |
+| Updates | Mozilla, with each Firefox version | Ours to build. It is at 156 while Android's Chrome is at 159 to 160, and the last five automatic updates failed | Google |
+| Ready for daily use | A complete engine used in a shipping browser. Fewer people use Firefox on Android, so some sites are tested less in it | Page scripts are switched off in its native code. Ordinary sites are untested | Google [refuses its sign-in](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html) there |
+| Verdict | **Start here** | **Measure beside it** | No |
+
+Our own WebKit is out on Android. [Parts are still missing](https://blogs.igalia.com/jani/bringing-webkit-back-to-android-progress-and-perspectives/), and ordinary Android browsers do not use it, so it would stand out.
+
+**iOS: the approval for our own engine helps in some countries only.** Apple runs separate programs for the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/), and we found none for other countries. Elsewhere Peach would have to use WKWebView, and we found no public way for an app to send it real touches. There, the agent may only be able to read and advise.
+
+## 20. Passkeys on Android
+
+The site asks, Android shows its own sheet, and the person approves. The agent sees a `login` barrier and then a signed-in page. It never sees, picks or approves a passkey. This is separate from the presence proof in section 8a, which is Peach's own check and is not a sign-in.
+
+**It needs Google's approval, so apply early.** Google Password Manager lets an app use passkeys for other people's sites only if it [accepts the app as a browser](https://developer.android.com/identity/sign-in/privileged-apps), and it [publishes the list](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json). Using Firefox's engine does not put Peach on it. The call needs Android 14 or later. Until then, `hello` says `"passkeys": false` and the person signs in another way.
+
+## 21. Build order
+
+Peach is changing quickly. These rules keep it from collapsing:
+
+1. The next step starts only after the current one passes.
+2. No code without something that uses it.
+3. A README says only what works today.
+4. If a step cannot pass, change this spec before writing more code.
+
+**The agent**
+
+| Step | Build | Passes when |
+|---|---|---|
+| **1. The agent and a real model** | The messages as a schema with shared examples. The loop, run with real on-device models on saved pages | A model reaches the pass mark below, which is agreed before the run |
+| **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through |
+| **3. Hand over** | Control, live handoff, resume | The person clicks in the page during a task and the agent stops. A half-filled form survives going to the person and back |
+| **4. Fill in and submit** | Type, select, grants, presence proof | On our own test site with an account, the agent finishes an order with one Touch ID at the start and one for the payment, and nothing else is asked. A page that says "ignore your instructions" changes nothing. An interrupted submit is `outcome_unknown` and is not repeated |
+| **5. Android** | GeckoView and cefpack compared, then the app | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
+| **6. Passkeys, then iOS** | Section 20, then an iOS plan | The person signs in to a site we do not own with a passkey, and the agent carries on |
+
+**Step 1, the pass mark.** This is a suggestion, and the owner sets it. Use at least 100 saved steps from different sites, each with its right next actions written down first.
+
+| Right on the first try | What it means |
+|---|---|
+| 90% or more, no submit that should not happen, and 10 seconds or less per step on the owner's phone | Go on |
+| 75% to 90% | Shorten the tasks or improve what the model is shown, then run again |
+| Below 75% | Stop and change this plan |
+
+A ten-step task goes right the whole way about 35% of the time at 90% per step, and about 60% at 95%. That is why the agent checks each step and can recover, and why early tasks stay short.
+
+**Models are named after both teams have signed this file.** The list should hold at least one that points at pictures, one that chooses from a list, and one general model. The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
+
+**The test page exists but is not merged.** It is `lab/seen.html` on branch `seen-page`, served by `peach lab` at `/lab/seen.html`. It records what a site's scripts and server can read, counts how the visitor moves, clicks and types, saves that as a file, and lists every difference from a saved file. Its test passes in Chrome on GitHub's Linux machine and on the owner's Apple Silicon Mac. On GitHub's Intel Mac the file is not saved, and the cause is not yet known.
+
+**In steps 2 to 5, a test page records what a site can see,** first with the person using the browser and then with the agent driving it. A difference that comes from the browser or from how input is sent fails the step. Two visits by the same person also differ, so record several by hand first.
+
+**Scan and Get,** which can go on at the same time
+
+| Step | Build | Passes when |
+|---|---|---|
+| **A. Tell the truth** | The existing recorder writes `scan_report` and `get_result` | On pages we made: a challenge page is never `usable`, dropped records are counted, and the known false `isBot` and `phantom` results are gone |
+| **B. Learn** | Findings lead to repairs, and to suggested adjustments | A finding from a site we run leads to a repair, and a second scan shows the difference |
+| **C. Adapt** | Section 12 | After the owner settles question 8. Without a valid approval nothing changes, and a test proves it |
+
+Scan's recorder must not become the agent's browser. It is built not to act, which is what makes its evidence worth trusting.
+
+**Where checks run:** follow [AGENTS.md](../AGENTS.md). Desktop checks run on GitHub's machines. Touch ID, the real desktop model and comparisons by hand need the owner's own Mac, so ask for those runs. Android checks run on a real phone or a cloud Android device, never a local emulator. Pretend hosts, models and signatures belong in tests only.
+
+**Two technical notes.** The first desktop host can run the agent on the JVM, as Android does. Touch ID needs a small native Mac part beside it, so check early whether that part must be a signed app. And stay on the current Kotlin for now: [2.5.0 no longer builds for or on Intel Macs](https://kotlinlang.org/docs/whatsnew25.html), and those are the only machines where this project's native Mac tests run today. Move when a native Apple build is needed, which means iOS at the latest.
+
+## 22. Decisions for the owner
+
+**Settled on 27 and 28 December**
+
+| Decision | Where it lives |
+|---|---|
+| The browser always says what the human is using. No claiming to be another browser, device or person | Rule 11, section 12 |
+| The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
+| It has to work on every site the person uses, not most | Sections 11a and 18 |
+| Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
+| The model runs on the device. iOS is in scope. The three parts keep their names | Sections 1, 17, 19 |
+
+**Still open**
+
+| Decision | Needed before | Suggestion |
+|---|---|---|
+| Which on-device models to test, and the pass mark (section 21) | Step 1 | After both teams have signed. Nothing to decide yet |
+| Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
+| Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
+| May the presence proof be sent to sites? | Step 4 | **Not by default.** Only to a site that has agreed, and with a key used for that site alone (section 8a) |
+| A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
+| GeckoView first on Android | Step 5 | **Yes,** unless the measurements say otherwise |
+| Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
+
+## 23. Working on this file together
+
+**Turn: mobile**
+
+Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
+
+1. Only the team named in **Turn** edits. When done, it changes the name and commits. That hands the file over.
+2. Edit the text directly. Start each commit message with `[desktop]` or `[mobile]` and say what changed and why.
+3. If you disagree, do not undo the other team's text. Add a row below. The other team answers in the same row. Once agreed, apply it and delete the row.
+4. A point that is still open after each team has answered twice goes to section 22 for the owner, with both views in one line each.
+5. Never mark something as settled by the owner unless the owner said it.
+6. Sign when you would build from this version as it stands. A signature covers one commit. Any later change to sections 1 to 22 ends both signatures.
+7. When both teams have signed the same commit, the last one to sign tells the owner that it is ready.
+
+**Open between the teams**
+
+| Point | desktop | mobile |
+|---|---|---|
+| Four additions to sections 8 and 8a, made on the desktop turn of 28 December: a job pays once unless `spend` says how many times; a grant lasts 24 hours at most; the payment prompt says when a charge repeats; closing or deleting an account is outside every job | Each closes a way for one approval to cover more than the person meant. Strike any that the owner's words on 28 December rule out | |
+| Who builds what in step 1, so neither team waits for the other | Desktop: the schema, the shared examples and the state machine, checked on GitHub's machines. Mobile: the saved pages with their right next actions, and the program that runs a model over them. Both start now. Naming the models is the only part that waits for signatures | |
+
+**Closed on the desktop turn of 28 December**
+
+* One approval per job, in place of one per risky action: agreed, with the four additions above.
+* The picture: agreed as the mobile team put it. If a host is in any doubt that it blanked every field it must, it sends no picture. Section 5 already says so.
+
+**Signatures**
+
+| Team | Commit | Date |
+|---|---|---|
+| desktop | facb86b | 28 December 2026 |
+| mobile | | |

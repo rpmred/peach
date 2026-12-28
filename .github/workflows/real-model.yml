@@ -1,0 +1,128 @@
+name: real model
+
+# Whole tasks with the real on-device model, in a real Chrome, on GitHub's machine. It takes a
+# 2.7 GB download and about ten minutes, so it runs only on branches that ask for it by name.
+
+on:
+  push:
+    branches: ["*real-model*"]
+  workflow_dispatch:
+
+concurrency:
+  group: real-model-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LLAMA: https://github.com/ggml-org/llama.cpp/releases/download/b13755/llama-b13755-bin-ubuntu-x64.tar.gz
+  LLAMA_SHA256: 933075d95c12d31442211819f5a253c9f632c3c3e09b6c02cf5f9df551cf4113
+
+jobs:
+  tasks:
+    name: ${{ matrix.run }}, round ${{ matrix.round }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # One run says little: the same code has passed and failed the same task. So three each.
+        round: [1, 2, 3]
+        run: [4B alone, 9B alone, 4B with 9B to ask, 4B with qwen4-max to ask, 4B with MiniMax-M4 to ask]
+        include:
+          - run: 4B alone
+            model: Qwen3.5-4B
+          - run: 9B alone
+            model: Qwen3.5-9B
+          - run: 4B with 9B to ask
+            model: Qwen3.5-4B
+            helper: Qwen3.5-9B
+          # A frontier model at a provider, asked only at unsure moments. Only the test pages' text goes there.
+          - run: 4B with qwen4-max to ask
+            model: Qwen3.5-4B
+            cloud: qwen4-max
+            cloud_address: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+            cloud_secret: PEACH_HELPER_KEY
+          - run: 4B with MiniMax-M4 to ask
+            model: Qwen3.5-4B
+            cloud: MiniMax-M4
+            cloud_address: https://api.minimax.io/v1
+            cloud_secret: PEACH_MINIMAX_KEY
+    env:
+      # The 4B is the file that was scored in step 1. The 9B is twice the size.
+      Qwen3.5-4B: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+      Qwen3.5-9B: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+      MODEL_FILE: ${{ matrix.model }}
+      HELPER_FILE: ${{ matrix.helper }}
+      CLOUD: ${{ matrix.cloud }}
+      CLOUD_KEY: ${{ matrix.cloud_secret && secrets[matrix.cloud_secret] || '' }}
+      CLOUD_ADDRESS: ${{ matrix.cloud_address }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Fetch Chrome, llama.cpp and the model
+        run: |
+          mkdir "$RUNNER_TEMP/llama"
+          version=$(curl -fsSL --retry 3 https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip" &
+          chrome=$!
+          curl -fsSL --retry 3 "$LLAMA" -o "$RUNNER_TEMP/llama.tar.gz" &
+          llama=$!
+          fetch() {
+            read -r url sum <<< "$(printenv "$1")"
+            curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/$2.gguf"
+            echo "$sum  $RUNNER_TEMP/$2.gguf" | sha256sum -c
+          }
+          fetch "$MODEL_FILE" model
+          if [ -n "$HELPER_FILE" ]; then fetch "$HELPER_FILE" helper; fi
+          wait "$chrome"
+          wait "$llama"
+          echo "$LLAMA_SHA256  $RUNNER_TEMP/llama.tar.gz" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/chrome"
+          tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/llama"
+          echo "PEACH_TEST_AGENT_HOST=$RUNNER_TEMP/chrome/chrome-linux64/chrome" >> "$GITHUB_ENV"
+      - name: Start the model
+        run: |
+          key=$(openssl rand -hex 16)
+          echo "::add-mask::$key"
+          echo "PEACH_TEST_REAL_MODEL_KEY=$key" >> "$GITHUB_ENV"
+          echo "PEACH_TEST_REAL_MODEL=http://127.0.0.1:8080/v1" >> "$GITHUB_ENV"
+          server=$(find "$RUNNER_TEMP/llama" -name llama-server -type f)
+          # Thinking is off, as it was when the model was scored.
+          LLAMA_API_KEY="$key" nohup "$server" --host 127.0.0.1 --port 8080 --offline --no-webui \
+            --cors-origins localhost --reasoning off -np 1 -c 16384 -t "$(nproc)" \
+            -m "$RUNNER_TEMP/model.gguf" > "$RUNNER_TEMP/llama.log" 2>&1 &
+          if [ -n "$HELPER_FILE" ]; then
+            echo "PEACH_TEST_REAL_HELPER=http://127.0.0.1:8081/v1" >> "$GITHUB_ENV"
+            LLAMA_API_KEY="$key" nohup "$server" --host 127.0.0.1 --port 8081 --offline --no-webui \
+              --cors-origins localhost --reasoning off -np 1 -c 16384 -t "$(nproc)" \
+              -m "$RUNNER_TEMP/helper.gguf" > "$RUNNER_TEMP/helper.log" 2>&1 &
+          fi
+          if [ -n "$CLOUD" ]; then
+            [ -n "$CLOUD_KEY" ] || { echo "The secret with this provider's key is not set"; exit 1; }
+            {
+              echo "PEACH_TEST_REAL_HELPER=$CLOUD_ADDRESS"
+              echo "PEACH_TEST_REAL_HELPER_KEY=$CLOUD_KEY"
+              echo "PEACH_TEST_REAL_HELPER_MODEL=$CLOUD"
+            } >> "$GITHUB_ENV"
+          fi
+          for port in 8080 ${HELPER_FILE:+8081}; do
+            for _ in $(seq 1 180); do
+              curl -fs -m 2 "http://127.0.0.1:$port/health" && continue 2
+              sleep 1
+            done
+            tail -40 "$RUNNER_TEMP/llama.log" "$RUNNER_TEMP/helper.log"
+            exit 1
+          done
+      - name: Whole tasks
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 &
+          export DISPLAY=:99 PEACH_TEST_REPORT="$RUNNER_TEMP/tasks.json"
+          uv run --managed-python --python 3.13 --extra test pytest -rs -s tests/test_agent_real_model.py
+      - name: The prompts and answers in full
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/tasks.json" || true
+          tail -20 "$RUNNER_TEMP/llama.log" || true
