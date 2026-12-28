@@ -92,12 +92,12 @@ jobs:
           server=$(find "$RUNNER_TEMP/llama" -name llama-server -type f)
           # Thinking is off, as it was when the model was scored.
           LLAMA_API_KEY="$key" nohup "$server" --host 127.0.0.1 --port 8080 --offline --no-webui \
-            --cors-origins localhost --reasoning off -np 1 -c 8192 -t "$(nproc)" \
+            --cors-origins localhost --reasoning off -np 1 -c 16384 -t "$(nproc)" \
             -m "$RUNNER_TEMP/model.gguf" > "$RUNNER_TEMP/llama.log" 2>&1 &
           if [ -n "$HELPER_FILE" ]; then
             echo "PEACH_TEST_REAL_HELPER=http://127.0.0.1:8081/v1" >> "$GITHUB_ENV"
             LLAMA_API_KEY="$key" nohup "$server" --host 127.0.0.1 --port 8081 --offline --no-webui \
-              --cors-origins localhost --reasoning off -np 1 -c 8192 -t "$(nproc)" \
+              --cors-origins localhost --reasoning off -np 1 -c 16384 -t "$(nproc)" \
               -m "$RUNNER_TEMP/helper.gguf" > "$RUNNER_TEMP/helper.log" 2>&1 &
           fi
           if [ -n "$CLOUD" ]; then
