@@ -621,8 +621,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (unknown || (result == "applied" && sends)) sentSomething = true
         event.text("new_surface")?.takeIf { it.isNotEmpty() }?.let { surface = it }
         event.text("output")?.takeIf { it.isNotBlank() }?.let { output ->
-            val src = page?.text("url") ?: ""
-            read += PageRead(src, sent.target ?: sent.action, output.take(4000))
+            val label = sent.target ?: sent.action
+            val src = "tool:$label#${page?.text("url") ?: ""}"
+            read.removeAll { it.url == src }
+            read += PageRead(src, label, output.take(4000))
             if (read.size > 8) read.removeAt(0)
         }
         proposal = null

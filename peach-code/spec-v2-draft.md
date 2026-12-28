@@ -980,7 +980,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 |---|---|
 | **GitHub Issues + Milestones + ADRs** is the project management system (no Linear for now), with `main` as single trunk and CI contract checks (28 December) | `docs/PM.md`, `docs/decisions/ADR-0002`, `AGENTS.md` |
 | **We manage and actively develop our own fast, controlled agent loop** (`peach-agent`) plus standalone host-side `HostGuard`, decoupled from the browser engine decision (28 December) | Sections 6, 16, `docs/decisions/ADR-0003` |
-| **Chromium everywhere is the simpler direction** ("reverse Electron": shared Chromium core with platform-specific UI chrome, leveraging our iOS alternative-browser-engine entitlement), while keeping the adapter seam intact while mobile Chromium mechanics are proven (28 December) | Section 19, `docs/decisions/ADR-0001` |
+| **Browser base remains open** (DuckDuckGo Apache 2.0 vs Plain Chromium vs Brave — none built or verified yet); keep the `peach-code` adapter seam decoupled while finishing and reviewing the agent stack (28 December) | Section 19, `docs/decisions/ADR-0001` |
 | The browser never lies about what the human is using, and it never tells a site that an agent is there (28 December, replacing the teams' wording) | Rule 11, sections 12 and 18 |
 | Always with the person's consent. For the merchant and the buyer alike. Never sold to people who run bots (28 December) | Rule 12, section 12 |
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |

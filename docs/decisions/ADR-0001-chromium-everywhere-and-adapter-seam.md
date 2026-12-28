@@ -1,25 +1,17 @@
-# ADR-0001: Chromium Everywhere ("Reverse Electron") Behind the Adapter Seam
+# ADR-0001: Browser Base Remains Open Behind the `peach-code` Adapter Seam
 
 - **Date:** 2026-12-28
-- **Status:** Accepted (working direction; mobile build mechanics to be validated by spike)
-- **Owner decision:** Ryan (28 December 2026)
+- **Status:** Proposed / Open (no browser base selected yet; none built or verified)
 
 ## Context
 
-Desktop and mobile started as separate tracks under the assumption that mobile required building a full browser while desktop could stay a thin extension. Empirically:
-- Desktop Chrome extension (`chrome.debugger`) shrinks page height by 56 px and requires incognito (detectable; fails Rule 11).
-- Mobile GeckoView lacks 3,523 MDN web features (Payment Request, Digital Credentials, FedCM, WebGPU), and Android Play policies ban Accessibility-driven autonomous agents.
-- Both desktop and mobile independently converged on Chromium (whose `chrome/` layer already includes in-process Actor hands, `ai_page_content.mojom`, and Android `OffscreenRenderingManager`).
-- We hold Apple's alternative-browser-engine entitlement on iOS, enabling Chromium on iOS as well.
+Desktop and mobile need a clean path to a daily-driver browser without blocking `peach-code` and `peach-agent` development. Three concrete options are on the table, and **none has been built or benchmarked end-to-end yet**:
+
+1. **DuckDuckGo (`duckduckgo/Android`, `duckduckgo/apple-browsers`, Apache 2.0):** Clean daily-driver browser on Android/iOS/macOS with the freest license and zero 100 GB Chromium builds (uses system WebView/WKWebView, auto-patched by Google/Apple). Tradeoffs: no open Windows source; Android WebView blocks Google OAuth sign-in and lacks Chromium's `chrome/` Actor/offscreen layer.
+2. **Plain Chromium (BSD):** Full `chrome/` Actor hands, `ai_page_content.mojom`, Android `OffscreenRenderingManager`, and zero third-party browser bloat or 1,674-patch rebase tax. Tradeoffs: requires building/maintaining our own UI chrome and Linux 100 GB+ Android/iOS builds.
+3. **Brave (`brave-core`, MPL-2.0):** Single upstream repo across Windows/macOS/Linux/Android/iOS with Android extensions already wired. Tradeoffs: heavy bloat to switch off, 1,674 patches (~1,057 commits/month), and unverified Origin switches + `chrome/` Actor support on Android/iOS.
 
 ## Decision
 
-1. **Direction:** Prefer **one shared Chromium core everywhere** (desktop, Android, and iOS via our entitlement) with platform-specific UI chrome ("reverse Electron": shared browser engine/core, thin native OS chrome and lifecycle hooks).
-2. **Decoupling preserved:** Keep the `peach-code` JSON protocol and thin host-adapter seam intact (`hello` capability negotiation, `ChromePage`-style engine interface) so `peach-code` and `peach-agent` have **zero dependency** on how the Chromium mobile/desktop shell shakes out.
-3. **Existing baselines:** Preserve `peach-desktop/engines/` (engine test bed) and `peach-mobile/` (GeckoView baseline) on `main` until the unified Chromium/Brave build spike (`M3`) proves daily-driver viability and CI buildability.
-
-## Consequences
-
-- `peach-code` and `peach-agent` progress immediately at full speed (`M2`) without waiting on Chromium build infrastructure.
-- Desktop and Mobile agents share one target browser-core architecture instead of maintaining incompatible forks.
-- Build infrastructure (Linux 100 GB+ disk / CI builder for Android Chromium + macOS Xcode build for iOS) must be scoped explicitly in `M3`.
+1. **Do NOT lock in Brave, Plain Chromium, or DuckDuckGo before measuring.** All three remain open candidates in Spike #4 (`M3`).
+2. **Keep the `peach-code` adapter seam strictly decoupled** so the agent stack (`peach-code`, `peach-agent`, `HostGuard`, real-browser & real-model E2E verification) can be finished, reviewed, and tested independently of the final browser base.

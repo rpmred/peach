@@ -1672,13 +1672,15 @@ function received($this, event) {
     null;
   else {
     // Inline function 'kotlin.let' call
-    var tmp0_safe_receiver = $this.o14_1;
-    var tmp1_elvis_lhs = tmp0_safe_receiver == null ? null : text(tmp0_safe_receiver, 'url');
-    var src = tmp1_elvis_lhs == null ? '' : tmp1_elvis_lhs;
+    var tmp0_elvis_lhs_0 = sent.m13_1;
+    var label = tmp0_elvis_lhs_0 == null ? sent.l13_1 : tmp0_elvis_lhs_0;
+    var tmp1_safe_receiver_0 = $this.o14_1;
+    var tmp2_elvis_lhs = tmp1_safe_receiver_0 == null ? null : text(tmp1_safe_receiver_0, 'url');
+    var src = 'tool:' + label + '#' + (tmp2_elvis_lhs == null ? '' : tmp2_elvis_lhs);
+    removeAll($this.k15_1, Agent$received$lambda(src));
     var tmp0 = $this.k15_1;
-    var tmp2_elvis_lhs = sent.m13_1;
     // Inline function 'kotlin.collections.plusAssign' call
-    var element_0 = new PageRead(src, tmp2_elvis_lhs == null ? sent.l13_1 : tmp2_elvis_lhs, take(tmp6_safe_receiver, 4000));
+    var element_0 = new PageRead(src, label, take(tmp6_safe_receiver, 4000));
     tmp0.d(element_0);
     if ($this.k15_1.i() > 8) {
       $this.k15_1.u3(0);
@@ -2267,6 +2269,11 @@ function Agent$fields$lambda($mods) {
       add($this$putJsonArray, element);
     }
     return Unit_instance;
+  };
+}
+function Agent$received$lambda($src) {
+  return function (it) {
+    return it.p15_1 === $src;
   };
 }
 function Agent$observe$lambda($on, this$0) {
