@@ -772,4 +772,4 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 | Team | Commit | Date |
 |---|---|---|
 | desktop | | |
-| mobile | | |
+| mobile | 4b92c29 | 28 December 2026 |
