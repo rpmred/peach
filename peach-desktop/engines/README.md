@@ -26,6 +26,7 @@ about itself. That line is a record, not a pass or fail.
 | WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`, on `macos-26` | Compiles. First run pending |
 | Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | Linux: the engine starts and then hangs before the first page (run 52329376346). Windows: first run pending |
 | Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there, on Linux, Mac and Windows | **Passes all six on Windows** (run 52329376346). Linux: the press does not reach the page yet. Mac: no runner yet |
+| WebKit on Linux (GTK) | `peach-desktop/engines/webkitgtk` | `apt install python3-gi gir1.2-webkit2-4.1 xdotool`, then `python3 test.py` under `xvfb-run` with a window manager | Written. First run pending. The press comes from the display server, not from inside the program |
 
 To add an engine: write one class with `open`, `world`, `run`, `press`, and the test above,
 add a job to `.github/workflows/desktop.yml`, and add a row here. Nothing is installed by
@@ -54,7 +55,7 @@ Only things we ran ourselves go here, with the run. Things read from source are 
 
 From reading on 28 December 2026, nothing run. Each can be revisited.
 
-- **WebKitGTK** (Linux), **WebView2** (Windows, Edge) and **Qt WebEngine**: next to add, in that order.
+- **WebView2** (Windows, Edge) and **Qt WebEngine**: next to add, in that order.
 - **Servo**: has input, script and back. No separate script world and no way to read how
   the site answered were found in its embedding API, and it builds from source.
 - **Ladybird**: ships builds several times a week, but is driven only through WebDriver, from outside.
