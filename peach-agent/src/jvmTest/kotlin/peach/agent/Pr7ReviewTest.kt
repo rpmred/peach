@@ -296,4 +296,53 @@ class Pr7ReviewTest {
         assertEquals("ready", guard.address("http://192.168.1.1/", allowLocalNetwork = true).decision)
         assertEquals("denied", guard.address("file:///etc/hosts", allowLocalNetwork = true).decision)
     }
+
+    // --- Found by the desktop side's review of the same pull request ---
+
+    private val drawn = page("o-1", button("e1", "Send", "yes"), ""","boxes":{"e1":[0,0,100,40]}""")
+
+    @Test
+    fun aPointWithNoKnownControlIsThePersonsToConfirmInTheirAccountOrWithMoney() {
+        val nowhere = """"action":"click","at":[300,300]"""
+        // Nobody can say what is there, so it could be the button that closes the account or pays.
+        assertEquals("needs_presence", decide(nowhere, drawn, grant(account = true)))
+        assertEquals("needs_presence", decide(nowhere, drawn, grant(extra = ""","spend":{"max":"50.00","currency":"USD"}""")))
+        assertEquals("needs_presence", decide(""""action":"batch","steps":[{"action":"click","at":[300,300]}]""", drawn, grant(account = true)))
+        // Signed out and without money there is nothing to take back.
+        assertEquals("ready", decide(nowhere, drawn))
+        // A point on a known control is a click on that control.
+        assertEquals("ready", decide(""""action":"click","at":[10,10]""", drawn, grant(account = true)))
+    }
+
+    @Test
+    fun aClickThatNamesNothingIsNotAClick() {
+        assertEquals("unavailable", decide(""""action":"click"""", shop))
+        assertEquals("unavailable", decide(""""action":"click","at":[5]""", shop))
+    }
+
+    private fun holder(who: String) = obj("""{"type":"control","surface":"s-1","holder":"$who"}""")
+
+    private fun readPage(asked: JsonObject) =
+        obj("""{"type":"get_result","id":"${asked.text("id")}","url":"https://shop.example/small","outcome":"usable","adjustments":[],"text":"The small plan is 12 a month."}""")
+
+    @Test
+    fun aPersonWhoTakesThePageWhileALinkIsReadKeepsIt() {
+        val agent = agent(page("o-1", link("e1", "Small plan")))
+        val asked = agent.on(answer("o-1", """{"action":"get","refs":["e1"]}""")).single { it.kind == "get" }
+        agent.on(holder("user"))
+        assertEquals(emptyList(), agent.on(readPage(asked)).filter { it.kind in setOf("askModel", "observe", "proposal") })
+        assertEquals(listOf("observe"), agent.on(holder("agent")).map { it.kind }.filter { it != "status" })
+        // What was read in the meantime is not lost.
+        val next = agent.on(page("o-2", link("e1", "Small plan"))).single { it.kind == "askModel" }
+        assertTrue("12 a month" in (next.text("prompt") ?: ""), next.text("prompt"))
+    }
+
+    @Test
+    fun aPageThatWasTakenAndGivenBackWhileALinkIsReadIsLookedAtAgain() {
+        val agent = agent(page("o-1", link("e1", "Small plan")))
+        val asked = agent.on(answer("o-1", """{"action":"get","refs":["e1"]}""")).single { it.kind == "get" }
+        agent.on(holder("user"))
+        agent.on(holder("agent"))
+        assertEquals(listOf("observe"), agent.on(readPage(asked)).map { it.kind }.filter { it != "status" })
+    }
 }
