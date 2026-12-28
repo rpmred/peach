@@ -174,6 +174,8 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 "t.type === 'page' && t.url.startsWith('http')).length)"
             )
 
+            notes = []
+
             def helpers(js):
                 async def until(expression, what):
                     for _ in range(400):
@@ -181,7 +183,9 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                             return
                         await asyncio.sleep(0.1)
                     pytest.fail(
-                        f"{what}: " + str(await js("document.querySelector('section').innerText"))
+                        f"{what}: "
+                        + str(await js("[location.href, document.title, document.body?.innerText]"))
+                        + " ".join(notes)
                     )
 
                 async def ask(task):
@@ -237,6 +241,17 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                         break
                     await asyncio.sleep(0.2)
                 await page.dwell(2)
+                notes.append(
+                    " The extension after the change: "
+                    + str(
+                        await script(page)(
+                            "chrome.developerPrivate.getExtensionsInfo().then(all => JSON.stringify("
+                            "all.map(e => [e.id, e.name, e.state, e.incognitoAccess, e.disableReasons,"
+                            " e.runtimeErrors?.map(r => r.message), e.manifestErrors?.map(r => r.message)])))"
+                        )
+                    )
+                    + f" Expected id {extension}."
+                )
                 panel = await page.call(
                     "Target.createTarget", {"url": f"chrome-extension://{extension}/panel.html"}
                 )
@@ -245,9 +260,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
             async with JSONSocket(base + panel["targetId"], {"Runtime.evaluate"}, 30) as channel:
                 js = script(channel)
                 until, ask = helpers(js)
-                await until(
-                    "!!globalThis.chrome?.extension || (location.reload(), false)", "panel loaded"
-                )
+                await until("!!globalThis.chrome?.extension", "panel loaded")
                 await until(
                     "chrome.extension.isAllowedIncognitoAccess()"
                     ".then(yes => yes && !begin.disabled && modelName.value === 'second')",
