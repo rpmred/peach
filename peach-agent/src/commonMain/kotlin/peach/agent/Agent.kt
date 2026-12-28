@@ -699,8 +699,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             // Said as it is, or the model takes the first steps a second time.
             result != "applied" && halfway.lines.isNotEmpty() ->
                 "stopped partway, only this was done: " + halfway.lines.joinToString("; ")
-            nothingSeen -> "nothing on the page changed"
             result == "applied" && event["matches"] == JsonPrimitive(false) -> "the field does not hold it"
+            nothingSeen -> "nothing on the page changed"
             result == "applied" -> null
             result == "interrupted" -> "not done: interrupted"
             else -> "not done: it did not reach the page"
