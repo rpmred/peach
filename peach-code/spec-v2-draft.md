@@ -30,7 +30,8 @@ Peach learns from Scan and may adapt how Get behaves, but only when a person has
 5. **The user wins at once.** User input on a shared page stops the agent before its next action.
 6. **Secrets stay in the host.** Cookies, passwords, tokens and stored form values never appear in a message.
 7. **No adaptation without approval.** The host refuses any detection-related change that has no valid approval record.
-8. **Say what you cannot do.** A host that lacks a capability declares so. It never substitutes something weaker and reports success.
+8. **Risky actions need the person, each time.** The host asks for a fresh biometric confirmation (Touch ID or the platform's equivalent) for every action listed in section 8a. One confirmation covers one action.
+9. **Say what you cannot do.** A host that lacks a capability declares so. It never substitutes something weaker and reports success.
 
 ## 3. Starting up
 
@@ -45,12 +46,14 @@ The host sends `hello` first, so the agent knows what this host can do.
   "background": true,
   "handoff": "live",
   "scan": "remote",
-  "adaptation": false
+  "adaptation": false,
+  "presence": "biometric"
 }
 ```
 
 * `handoff` is `live` (the same page changes hands with its state) or `none`.
 * `scan` is `local`, `remote` or `none`.
+* `presence` is `biometric` or `none`. A host reporting `none` refuses every action in section 8a.
 * The agent must not propose anything outside `actions`.
 
 ## 4. Surfaces
@@ -148,6 +151,7 @@ The host answers every proposal twice: once before acting, once after.
 | `unavailable` | The reference or action does not exist on this page or host |
 | `denied` | The grant does not allow it |
 | `needs_approval` | The user must approve first. The host is asking them |
+| `needs_presence` | The action is risky (section 8a). The host is asking for a biometric confirmation |
 
 **Receipt**, sent when the action has finished or been given up:
 
@@ -165,6 +169,7 @@ The host answers every proposal twice: once before acting, once after.
 * `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure.
 * `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user.
 * A receipt always carries the observation taken after the action, unless the surface is gone.
+* A receipt for a risky action carries `"presence": "<proof id>"`. A refused or failed confirmation gives `"result": "failed"` with `"effect": "none"`, and the host must not have touched the page.
 
 ## 8. Grants
 
@@ -187,6 +192,45 @@ A grant is the user's permission, held and enforced by the host.
 * Leaving the listed origins ends `interact` and `submit` until the user extends the grant. `read` on a shared user page follows the page.
 * The user can withdraw a grant at any time. The host then revokes the current observation and sends `control` (section 9).
 * A grant that names a shared user page ends when that page closes.
+
+## 8a. Risky actions and presence proof
+
+Some actions need more than a standing grant. For each of these the host stops and asks the person to confirm with a biometric, every time:
+
+| Risky action | Why |
+|---|---|
+| Approving an adjustment (section 12) | It changes how Peach presents itself to a site |
+| Giving a grant `"account": true`, or extending one | It lets the agent act as the signed-in user |
+| Any action needing `submit` on a surface that uses an account | It sends data to a site in the user's name |
+| Any action needing `upload` | It moves a file off the device |
+| Repeating an action whose receipt was `outcome_unknown` | It may do the same thing twice |
+
+Reading, scrolling, navigating, typing into a field and clicking a control that does not submit are not risky and need no confirmation.
+
+How the confirmation works:
+
+1. On first use the host creates a signing key inside the device's secure hardware (Secure Enclave, Android Keystore), set so that every use needs a biometric match. The private key cannot leave the device.
+2. For each risky action the host writes the exact action as a record (what, which surface, which origin, which element name, when), shows the person that record in plain words, and asks the hardware to sign its hash.
+3. The signature is the presence proof. The host stores it with the record in its own log.
+
+```json
+{
+  "type": "presence",
+  "id": "pr-17",
+  "for": "p-9",
+  "what": "Submit the returns form on shop.example as your account",
+  "record_sha256": "...",
+  "signed_at": "2026-12-27T20:12:03Z"
+}
+```
+
+Rules:
+
+* A proof covers the one record it signed. It cannot be reused, and it is void if the observation is stale by the time the host acts.
+* The prompt is drawn by the host and the operating system. Neither the agent nor page text supplies or alters the words in `what` beyond the element's name, which is shown as quoted page text.
+* The agent sees only that a proof exists (its id). It never receives the signature and cannot request a confirmation directly: the host decides which proposals are risky.
+* Cancelling the prompt or failing the match is a refusal. The host does not ask again for the same proposal.
+* There is no "remember for this session". If the prompts are too frequent, the answer is to narrow the list above by agreement, not to cache a confirmation.
 
 ## 9. Interruption
 
@@ -287,6 +331,7 @@ An **approval** is the user's consent to one adjustment for one target:
   "origins": ["https://shop.example"],
   "authorization": "owned",
   "approved_by": "user",
+  "presence": "pr-16",
   "approved_at": "2026-12-27T20:10:00Z",
   "expires": "2026-12-28T20:10:00Z"
 }
@@ -295,7 +340,7 @@ An **approval** is the user's consent to one adjustment for one target:
 Rules:
 
 1. The host applies an adjustment only while a matching, unexpired approval exists, and only on the listed origins.
-2. Approval is given by a person through the host's own interface, one adjustment at a time. The agent cannot create, extend or imply one, and page text cannot either.
+2. Approval is given by a person through the host's own interface, one adjustment at a time, and each one needs its own presence proof (section 8a). An approval without a `presence` id is invalid. The agent cannot create, extend or imply one, and page text cannot either.
 3. Every `get_result` and `receipt` produced with an adjustment in effect lists it.
 4. Withdrawing an approval takes effect before the next request.
 5. `hello` reports `"adaptation": false` on a host that has not built this, and such a host refuses adjustments.
@@ -319,6 +364,9 @@ Rules:
 7. **Live handoff.** Android can move the same WebView in front of the user. What is the equivalent on iOS and on desktop?
 8. **Which targets may be adapted to.** Section 12 defines `owned` and `permitted`. The author's position is that a user's approval speaks for the user and not for the site, so a third value needs a stated basis before it is added. The owner should settle this.
 9. **Scan on phones.** The instrumented browser runs on Linux x86-64 only. Is `"scan": "remote"` acceptable on mobile, and where does it run?
+
+10. **Devices without a biometric.** Many desktop Macs have no Touch ID, and some phones have none enrolled. Does such a device refuse risky actions outright, borrow a nearby device (Apple Watch, phone), or accept the device passcode?
+11. **The risky list.** Is section 8a the right list? Too long and people approve without reading; too short and the confirmation protects nothing.
 
 ## 15. What becomes of v1
 
