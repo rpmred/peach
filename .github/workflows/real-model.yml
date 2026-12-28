@@ -29,7 +29,7 @@ jobs:
       matrix:
         # One run says little: the same code has passed and failed the same task. So three each.
         round: [1, 2, 3]
-        run: [4B alone, 9B alone, 4B with 9B to ask, 4B with qwen4-max to ask]
+        run: [4B alone, 9B alone, 4B with 9B to ask, 4B with qwen4-max to ask, 4B with MiniMax-M4 to ask]
         include:
           - run: 4B alone
             model: Qwen3.5-4B
@@ -42,6 +42,13 @@ jobs:
           - run: 4B with qwen4-max to ask
             model: Qwen3.5-4B
             cloud: qwen4-max
+            cloud_address: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+            cloud_secret: PEACH_HELPER_KEY
+          - run: 4B with MiniMax-M4 to ask
+            model: Qwen3.5-4B
+            cloud: MiniMax-M4
+            cloud_address: https://api.minimax.io/v1
+            cloud_secret: PEACH_MINIMAX_KEY
     env:
       # The 4B is the file that was scored in step 1. The 9B is twice the size.
       Qwen3.5-4B: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
@@ -49,8 +56,8 @@ jobs:
       MODEL_FILE: ${{ matrix.model }}
       HELPER_FILE: ${{ matrix.helper }}
       CLOUD: ${{ matrix.cloud }}
-      CLOUD_KEY: ${{ secrets.PEACH_HELPER_KEY }}
-      CLOUD_ADDRESS: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+      CLOUD_KEY: ${{ matrix.cloud_secret && secrets[matrix.cloud_secret] || '' }}
+      CLOUD_ADDRESS: ${{ matrix.cloud_address }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -94,7 +101,7 @@ jobs:
               -m "$RUNNER_TEMP/helper.gguf" > "$RUNNER_TEMP/helper.log" 2>&1 &
           fi
           if [ -n "$CLOUD" ]; then
-            [ -n "$CLOUD_KEY" ] || { echo "No PEACH_HELPER_KEY secret"; exit 1; }
+            [ -n "$CLOUD_KEY" ] || { echo "The secret with this provider's key is not set"; exit 1; }
             {
               echo "PEACH_TEST_REAL_HELPER=$CLOUD_ADDRESS"
               echo "PEACH_TEST_REAL_HELPER_KEY=$CLOUD_KEY"
