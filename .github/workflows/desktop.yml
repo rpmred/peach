@@ -1,0 +1,23 @@
+name: desktop
+
+# The desktop browser's WebKit adapter, on Apple's own engine. It opens a window, so it runs
+# on GitHub's Mac and never on the owner's: see AGENTS.md.
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['peach-desktop/**', 'src/peach/extension/page.js', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: sw_vers && swift --version
+      - run: swift test
+        working-directory: peach-desktop
