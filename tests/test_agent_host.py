@@ -37,7 +37,10 @@ PAGES = {
     "/holiday": "<title>Holiday hours</title><h1>Holiday hours</h1><p>Closed on 1 January.</p>",
     "/shop": "<title>Shop</title><h1>Kettles</h1><label><input type='checkbox' checked> In stock</label>"
     "<article><h2>Blue kettle</h2><a href='/blue'>Details</a></article>"
-    "<article><h2>Red kettle</h2><a href='/red'>Details</a></article>",
+    "<article><h2>Red kettle</h2><a href='/red'>Details</a></article>"
+    # A link that lies under something else, as a control behind an open dialog does.
+    "<div style='position:relative'><a href='/blue'>Hidden offer</a>"
+    "<div style='position:absolute;inset:0;background:white'>Sold out</div></div>",
     "/red": "<title>Red kettle</title><h1>Red kettle</h1><p>The red kettle costs 30.</p>",
     "/blue": "<title>Blue kettle</title><h1>Blue kettle</h1><p>The blue kettle costs 20.</p>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
@@ -400,6 +403,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                         assert re.search(r'^e\d+ link "Details" in "Blue kettle"$', prompt, re.M), (
                             prompt
                         )
+                        assert 'link "Hidden offer"' not in prompt, prompt
                         return click(prompt, "link", "Details", "Red kettle")
                     assert "The red kettle costs 30." in prompt, prompt
                     return finish("It costs 30.")
