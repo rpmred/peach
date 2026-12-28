@@ -42,6 +42,7 @@ class HostTest {
         }
         phone.uiAutomation.executeShellCommand("pm grant org.peach.host android.permission.POST_NOTIFICATIONS").close()
         app = phone.startActivitySync(Intent(phone.targetContext, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+        onMain { app.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     @After
