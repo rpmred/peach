@@ -74,3 +74,27 @@ jobs:
           echo "PEACH_VV8_IMAGE=$image" >> "$GITHUB_ENV"
       - run: uv run --managed-python --python 3.13 --extra test pytest tests/test_scan_native.py -x
 
+
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: peach-agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - if: runner.os == 'Linux'
+        run: gradle jvmTest jvmJar
+      - if: runner.os == 'macOS'
+        run: gradle macosX64Test linkDebugFrameworkMacosArm64 linkDebugFrameworkMacosX64

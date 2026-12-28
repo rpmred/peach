@@ -1,0 +1,29 @@
+[
+  {
+    "observation": {
+      "version": 1, "id": "page-A", "kind": "live",
+      "headings": [{"text": "Delivery", "ref": "0"}, {"text": "Delivery", "ref": "1"}],
+      "capabilities": ["scrollToHeading"]
+    },
+    "requests": [
+      {"id": "page-A", "ref": "1", "decision": "ready"},
+      {"id": "page-A", "ref": "missing", "decision": "unavailable"},
+      {"id": "page-B", "ref": "1", "decision": "stale"}
+    ]
+  },
+  {
+    "observation": {
+      "version": 1, "id": "page-B", "kind": "live",
+      "headings": [{"text": "Delivery", "ref": "1"}], "capabilities": []
+    },
+    "requests": [{"id": "page-B", "ref": "1", "decision": "unavailable"}]
+  },
+  {
+    "observation": {
+      "version": 1, "id": "copy", "kind": "preview",
+      "title": "Product", "excerpt": "Ships next week.",
+      "headings": [{"text": "Delivery"}], "capabilities": []
+    },
+    "requests": [{"id": "copy", "ref": "0", "decision": "unavailable"}]
+  }
+]

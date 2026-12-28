@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Peach page observation v1",
+  "type": "object",
+  "required": ["version", "id", "kind", "headings", "capabilities"],
+  "properties": {
+    "version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {"const": "live"},
+        "headings": {
+          "type": "array", "maxItems": 24,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["text", "ref"],
+            "properties": {
+              "text": {"$ref": "#/$defs/label"},
+              "ref": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+            }
+          }
+        },
+        "capabilities": {"enum": [[], ["scrollToHeading"]]}
+      },
+      "if": {"properties": {"headings": {"maxItems": 0}}},
+      "then": {"properties": {"capabilities": {"const": []}}}
+    },
+    {
+      "required": ["title", "excerpt"],
+      "properties": {
+        "kind": {"const": "preview"},
+        "title": {"type": "string", "maxLength": 160},
+        "excerpt": {"type": "string", "maxLength": 600},
+        "headings": {
+          "type": "array", "maxItems": 12,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["text"],
+            "properties": {"text": {"$ref": "#/$defs/label"}}
+          }
+        },
+        "capabilities": {"const": []}
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {"label": {"type": "string", "minLength": 1, "maxLength": 120}}
+}
