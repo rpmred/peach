@@ -1,11 +1,11 @@
-// The desktop host of spec v2: observe, open, click, hover, press, scroll, back, wait and stop.
+// The desktop host of spec v2: observe, open, click, type, select, press, hover, scroll, back, wait and stop.
 // Nothing here is tied to one browser: the page it drives comes from an adapter such as chrome.js,
 // and every proposal is checked by the shared PeachGuard from peach-agent.
 import {PeachAgent, PeachGuard} from "./peach-agent.mjs";
-import {collect, locate, watch, watched} from "./page.js";
+import {choose, collect, focus, holds, locate, watch, watched} from "./page.js";
 import {ChromePage} from "./chrome.js";
 
-const ACTIONS = ["click", "scroll", "back", "wait"];
+const ACTIONS = ["click", "type", "select", "press", "hover", "scroll", "back", "wait"];
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 export class Session {
@@ -159,17 +159,22 @@ export class Session {
   async propose(message) {
     const surface = this.surface, page = this.page;
     const answer = await this.decide(message, surface, page).catch(() => ({decision: "stale"}));
-    const name = answer.control ? ` "${answer.control.name}"` : message.by ? ` ${message.by}` : "";
+    const name = (answer.control ? ` "${answer.control.name}"` : message.by ? ` ${message.by}` : "") +
+      (message.action === "press" ? ` ${message.key === " " ? "Space" : message.key}` : message.action === "select" ? `: ${message.option}`
+        : message.action === "type" ? `: ${message.text}` : "");
     const say = extra => this.show("step", {text: message.action + name + extra});
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     if (answer.decision !== "ready") {
-      say(answer.decision === "denied" ? ": not allowed, because it sends a form" : ": not possible on this page");
+      say(answer.decision !== "denied" ? ": not possible on this page"
+        : answer.control?.secret ? ": not allowed, because only you fill that in" : ": not allowed, because it sends a form");
       return decide(answer.decision);
     }
     let spot;
     try {
       if (message.action === "scroll") await surface.page.run(page.world, watch);
-      if (message.ref) spot = await surface.page.run(page.world, locate, page.id, message.ref);
+      // A list the browser draws and a key for a control need no point: the control is found again by its ref.
+      if (message.ref && message.action === "press") spot = await surface.page.run(page.world, focus, page.id, message.ref);
+      else if (message.ref && message.action !== "select") spot = await surface.page.run(page.world, locate, page.id, message.ref);
       if (message.action !== "scroll") await surface.page.run(page.world, watch);
     } catch {
       spot = {gone: "stale"};
@@ -180,8 +185,8 @@ export class Session {
     }
     decide("ready");
     this.page = null;
-    const receipt = (result, effect) => {
-      const payload = {type: "receipt", proposal: message.id, result, effect};
+    const receipt = (result, effect, more = {}) => {
+      const payload = {type: "receipt", proposal: message.id, result, effect, ...more};
       if (page?.observationJson) {
         this.guard.recordReceipt(JSON.stringify(message), page.observationJson, JSON.stringify(payload), null);
       }
@@ -192,6 +197,23 @@ export class Session {
       if (message.action === "click") {
         sent = true;
         await surface.page.press(spot.x, spot.y);
+      } else if (message.action === "type") {
+        // A real press puts the keyboard in the field, then real keys.
+        sent = true;
+        await surface.page.press(spot.x, spot.y);
+        if (message.clear) await surface.page.empty();
+        await surface.page.text(message.text);
+      } else if (message.action === "select") {
+        const chosen = await surface.page.run(page.world, choose, page.id, message.ref, message.option);
+        if (chosen.gone) throw Error("the list has no such option");
+        sent = true;
+        if (!chosen.chosen) throw Error("the option did not stay chosen");
+      } else if (message.action === "press") {
+        sent = true;
+        await surface.page.key(message.key, message.modifiers ?? []);
+      } else if (message.action === "hover") {
+        sent = true;
+        await surface.page.hover(spot.x, spot.y);
       } else if (message.action === "scroll" && message.by) {
         sent = true;
         await surface.page.wheel(page.width / 2, page.height / 2, (message.by === "page" ? 0.8 : -0.8) * page.height);
@@ -207,10 +229,21 @@ export class Session {
       // Once input has gone out, the host cannot promise that it did not reach the page.
       return receipt(sent ? "outcome_unknown" : "failed", "none");
     }
-    const effect = await this.effect(surface, page.world, message.action);
+    let effect = await this.effect(surface, page.world, message.action);
     if (this.over) return;
+    let more = {};
+    if (message.action === "type" && effect !== "navigated") {
+      // Whether the field now holds what was meant. A page may rewrite what is typed, and then it does not.
+      const held = await surface.page.run(page.world, holds, page.id, message.ref).catch(() => ({gone: "stale"}));
+      if (!held.gone) {
+        more = {matches: message.clear ? held.value === message.text : held.value.endsWith(message.text)};
+        // A field's value is not something the watcher sees, so a field that took the text did change.
+        if (more.matches && effect === "none") effect = "changed";
+      }
+    }
+    if (message.action === "select" && effect === "none") effect = "changed";
     say("");
-    receipt("applied", effect);
+    receipt("applied", effect, more);
   }
 
   /** What the host saw happen after acting: navigated, changed, scrolled or none. */

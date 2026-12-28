@@ -50,6 +50,22 @@ PAGES = {
     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz</p>",
     "/red": "<title>Red kettle</title><h1>Red kettle</h1><p>The red kettle costs 30.</p>",
     "/blue": "<title>Blue kettle</title><h1>Blue kettle</h1><p>The blue kettle costs 20.</p>",
+    # Fields in no form, so nothing here sends anything. Each tells the site what real input reached it.
+    "/desk": "<title>Order desk</title><h1>Order desk</h1>"
+    "<label>Your name <input id='who'></label> <label>City <input id='city' value='Leeds'></label> "
+    # A field that rewrites what is typed: it keeps no digits.
+    "<label>Code <input id='code' oninput=\"this.value = this.value.replace(/[0-9]/g, '')\"></label> "
+    "<label>Size <select id='size'><option>Small<option>Medium<option>Large</select></label> "
+    "<label>Card number <input id='card' autocomplete='cc-number'></label> "
+    "<label>Find <input id='find'></label> <button type='button' id='tip'>Delivery</button>"
+    "<p id='said'></p><script>"
+    "const tell = (what, e, is) => navigator.sendBeacon('/' + what + '?in=' + e.target.id + "
+    "'&is=' + encodeURIComponent(is) + '&trusted=' + e.isTrusted);"
+    "addEventListener('input', e => tell('typed', e, e.target.value), true);"
+    "addEventListener('keydown', e => e.key.length > 1 && tell('key', e, e.key), true);"
+    "tip.addEventListener('mouseenter', e => { said.textContent = 'Free delivery over 20.'; tell('hover', e, '') });"
+    "find.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + find.value });"
+    "</script>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
     "<label>Email <input name='email' type='email'></label><button>Subscribe</button></form>",
 }
@@ -149,6 +165,25 @@ def click(prompt, kind, name, group=None):
     found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"{belongs}', prompt, re.M)
     assert found, prompt
     return json.dumps({"action": "click", "ref": found[1], "expect": "the next page"})
+
+
+def step(prompt, kind, name, **fields):
+    """An answer that acts on the control with this name, read from the prompt as a model would."""
+    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
+    assert found, prompt
+    return json.dumps({"ref": found[1], **fields})
+
+
+def in_turn(*answers):
+    """A model that gives these answers one after another, and keeps the prompts it was shown."""
+    left, shown = list(answers), []
+
+    def script(prompt):
+        shown.append(prompt)
+        return left.pop(0)(prompt)
+
+    script.shown = shown
+    return script
 
 
 def finish(text):
@@ -486,6 +521,79 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
                 await until(outcome("Peach needs you:"), "refused to send the form")
                 assert 'click "Subscribe": not allowed, because it sends a form' in await js(steps)
+                assert not [line for line in site.seen if line.startswith("POST /subscribe")]
+
+                # Issue 2: typing, emptying a field, choosing from a list, hovering and a key, all in
+                # a real page. The page reports each input it received and whether it was real.
+                site.seen.clear()
+                desk = in_turn(
+                    lambda p: step(p, "textbox", "Your name", action="type", text="Sam Lee"),
+                    lambda p: step(p, "textbox", "City", action="type", text="York", clear=True),
+                    lambda p: step(p, "textbox", "Code", action="type", text="A1B2"),
+                    lambda p: step(p, "combobox", "Size", action="select", option="Medium"),
+                    lambda p: step(p, "button", "Delivery", action="hover"),
+                    lambda p: step(p, "textbox", "Find", action="type", text="kettle"),
+                    lambda p: step(p, "textbox", "Find", action="press", key="Enter"),
+                    # A card's number is the person's to fill in: the agent does not propose it.
+                    lambda p: step(p, "textbox", "Card number", action="type", text="4111"),
+                    lambda p: finish("The desk is filled in."),
+                )
+                model.script = desk
+                await ask(f"Start at {site.address}/desk and fill in the order desk.")
+                await until(outcome("The desk is filled in."), "the desk was filled in")
+                assert await js(steps) == [
+                    'type "Your name": Sam Lee',
+                    'type "City": York',
+                    'type "Code": A1B2',
+                    'select "Size": Medium',
+                    'hover "Delivery"',
+                    'type "Find": kettle',
+                    'press "Find" Enter',
+                ], await js(steps)
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                # Every key was a real one, one character at a time.
+                assert "typed?in=who&is=Sam%20Lee&trusted=true" in seen, seen
+                assert [s for s in seen if s.startswith("typed?in=who")][
+                    0
+                ] == "typed?in=who&is=S&trusted=true"
+                # "Leeds" was emptied with a real Backspace before York went in.
+                assert "key?in=city&is=Backspace&trusted=true" in seen, seen
+                assert [s for s in seen if s.startswith("typed?in=city")][
+                    -1
+                ] == "typed?in=city&is=York&trusted=true"
+                # The page kept "AB" of "A1B2", and the receipt said so: the model was told.
+                assert [s for s in seen if s.startswith("typed?in=code")][
+                    -1
+                ] == "typed?in=code&is=AB&trusted=true"
+                assert 'type "Code": A1B2 (the field does not hold it)' in desk.shown[3], (
+                    desk.shown[3]
+                )
+                assert 'type "Your name": Sam Lee (' not in desk.shown[3], desk.shown[3]
+                # The list shows what is chosen, the hover and the key did what a person's would.
+                assert 'selected: "Medium"' in desk.shown[4], desk.shown[4]
+                assert "Free delivery over 20." in desk.shown[5], desk.shown[5]
+                assert "hover?in=tip&is=&trusted=true" in seen, seen
+                assert "key?in=find&is=Enter&trusted=true" in seen, seen
+                assert "Looking for kettle" in desk.shown[7], desk.shown[7]
+                # Nothing was typed into the card field, and the model was told why.
+                assert not [s for s in seen if s.startswith("typed?in=card")], seen
+                assert "Only the person fills those in" in desk.shown[8], desk.shown[8]
+
+                # Enter in a form's field sends the form. That is not part of this job either.
+                site.seen.clear()
+                news = in_turn(
+                    lambda p: click(p, "link", "Newsletter"),
+                    lambda p: step(p, "textbox", "Email", action="type", text="sam@example.org"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="Enter"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="Enter"),
+                    lambda p: step(p, "textbox", "Email", action="press", key="NumpadEnter"),
+                )
+                model.script = news
+                await ask(f"Start at {site.address}/ and subscribe me to the newsletter.")
+                await until(outcome("Peach needs you:"), "refused to send the form with Enter")
+                assert 'press "Email" Enter: not allowed, because it sends a form' in await js(
+                    steps
+                )
                 assert not [line for line in site.seen if line.startswith("POST /subscribe")]
         finally:
             await process.close()

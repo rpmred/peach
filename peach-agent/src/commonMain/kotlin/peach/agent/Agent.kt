@@ -644,8 +644,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         }
         sent.note = when {
             unknown -> "may or may not have been sent"
-            nothingSeen -> "nothing on the page changed"
             result == "applied" && event["matches"] == JsonPrimitive(false) -> "the field does not hold it"
+            nothingSeen -> "nothing on the page changed"
             result == "applied" -> null
             result == "interrupted" -> "not done: interrupted"
             else -> "not done: it did not reach the page"

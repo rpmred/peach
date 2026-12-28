@@ -125,7 +125,10 @@ export function collect(id) {
       enabled: !el.disabled && el.getAttribute("aria-disabled") !== "true"};
     if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && item.submits === "no"))
       item.filled = el.value !== "";
-    if (el instanceof HTMLInputElement && el.type === "password") item.secret = true;
+    // What only the person fills in: a password, a card's numbers, a code sent to them.
+    const purpose = (el.getAttribute?.("autocomplete") ?? "").toLowerCase();
+    if (el instanceof HTMLInputElement && (el.type === "password" ||
+        /\b(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp(-month|-year)?)\b/.test(purpose))) item.secret = true;
     if (el instanceof HTMLSelectElement) {
       const opts = [...el.options].map(o => clean(o.textContent || o.label || o.value, 200)).filter(Boolean).slice(0, 50);
       if (opts.length) item.options = opts;
@@ -136,6 +139,11 @@ export function collect(id) {
     const ticked = checked(el, item.role);
     if (ticked !== undefined) item.checked = ticked;
     if (item.submits === "yes" && searches(el.form)) search.push(ref);
+    // Enter in a search box is as free as its button. So is Enter in a field that is in no form:
+    // it sends nothing by itself, like a button that is not a form's.
+    // In a box of several lines Enter is a new line.
+    else if (el instanceof HTMLTextAreaElement ||
+        (el instanceof HTMLInputElement && item.submits === "no" && !item.secret && (!el.form || searches(el.form)))) search.push(ref);
     elements.push(item);
     nodes.set(ref, el);
     pressed.set(ref, where.shown);
@@ -244,6 +252,52 @@ export function locate(id, ref) {
   const reaches = hit && (shown === hit || shown.contains(hit) || el === hit ||
     [...(el.labels ?? [])].some(label => label.contains(hit)));
   return reaches ? {x, y} : {gone: "covered"};
+}
+
+/** The control a look gave this ref to, if it is still that control. */
+function still(id, ref) {
+  const page = globalThis.peachPage;
+  if (page?.id !== id) return {gone: "stale"};
+  const el = page.nodes.get(ref);
+  if (!el) return {gone: "unavailable"};
+  if (!el.isConnected || (page.names.has(ref) && page.name(el) !== page.names.get(ref))) return {gone: "stale"};
+  return {el};
+}
+
+/** Put the keyboard on a control, for a key that is meant for it. */
+export function focus(id, ref) {
+  const found = still(id, ref);
+  if (found.gone) return found;
+  found.el.focus({preventScroll: false});
+  return document.activeElement === found.el ? {} : {gone: "unavailable"};
+}
+
+/** What a field holds now, so the host can say whether the typing arrived as it was meant. */
+export function holds(id, ref) {
+  const found = still(id, ref);
+  return found.gone ? found : {value: String(found.el.value ?? found.el.textContent ?? "")};
+}
+
+/**
+ * Choose an option of a list the browser draws itself. Its menu is not part of the page, so no
+ * press can reach it: the option is set and the page is told, the way Playwright's selectOption
+ * does it. These two events are the only input Peach makes that is not real.
+ */
+export function choose(id, ref, option) {
+  const found = still(id, ref);
+  if (found.gone) return found;
+  const el = found.el;
+  if (!(el instanceof HTMLSelectElement) || el.disabled) return {gone: "unavailable"};
+  const plain = text => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const wanted = plain(option);
+  const pick = [...el.options].find(each => !each.disabled && [each.textContent, each.label, each.value].some(text => plain(text) === wanted));
+  if (!pick) return {gone: "unavailable"};
+  if (!pick.selected) {
+    pick.selected = true;
+    el.dispatchEvent(new Event("input", {bubbles: true}));
+    el.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+  return {chosen: plain(el.selectedOptions[0]?.textContent) === plain(pick.textContent)};
 }
 
 /** Start noting what changes, just before the host acts. */

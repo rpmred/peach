@@ -2,6 +2,14 @@
 // only this extension can use. A host for another engine supplies a class with these methods,
 // and host.js, page.js and the agent stay as they are.
 
+// Keys by the name a page sees: [code, number, the text the key types if any].
+const KEYS = {
+  Enter: ["Enter", 13, "\r"], NumpadEnter: ["NumpadEnter", 13, "\r"], Tab: ["Tab", 9], Escape: ["Escape", 27],
+  Backspace: ["Backspace", 8], Delete: ["Delete", 46], " ": ["Space", 32, " "],
+  ArrowLeft: ["ArrowLeft", 37], ArrowUp: ["ArrowUp", 38], ArrowRight: ["ArrowRight", 39], ArrowDown: ["ArrowDown", 40],
+  PageUp: ["PageUp", 33], PageDown: ["PageDown", 34], End: ["End", 35], Home: ["Home", 36]
+};
+
 export class ChromePage {
   static label = "Chrome extension " + chrome.runtime.getManifest().version;
 
@@ -78,18 +86,50 @@ export class ChromePage {
     return this.command("Input.dispatchMouseEvent", {type: "mouseMoved", x, y});
   }
 
-  /** A real key press (Enter, Escape, Tab, etc.) with optional modifiers. */
+  /** A real press and release of one key, with the keys held beside it. A key this does not know is refused. */
   async key(key, modifiers = []) {
     const bits = {alt: 1, ctrl: 2, meta: 4, shift: 8};
     const mask = modifiers.reduce((acc, m) => acc | (bits[m] ?? 0), 0);
-    await this.command("Input.dispatchKeyEvent", {type: "keyDown", key, modifiers: mask});
-    await this.command("Input.dispatchKeyEvent", {type: "keyUp", key, modifiers: mask});
+    const named = KEYS[key === "Space" ? " " : key];
+    let event;
+    if (named) {
+      const [code, number, text] = named;
+      event = {key: key === "Space" ? " " : key, code, windowsVirtualKeyCode: number, nativeVirtualKeyCode: number,
+        ...(text && !(mask & 7) ? {text, unmodifiedText: text} : {})};
+    } else if ([...key].length === 1) {
+      const number = /[a-z0-9]/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0;
+      event = {key, windowsVirtualKeyCode: number, nativeVirtualKeyCode: number, ...(mask & 7 ? {} : {text: key, unmodifiedText: key})};
+    } else {
+      throw Error(`Peach does not know the key "${key}"`);
+    }
+    await this.command("Input.dispatchKeyEvent", {type: event.text ? "keyDown" : "rawKeyDown", modifiers: mask, ...event});
+    await this.command("Input.dispatchKeyEvent", {type: "keyUp", modifiers: mask, ...event});
+  }
+
+  /** Real keys for a text, one character at a time, into whatever holds the keyboard. */
+  async text(words) {
+    for (const each of words) {
+      if (each === "\n") await this.key("Enter");
+      else {
+        await this.command("Input.dispatchKeyEvent", {type: "keyDown", key: each, text: each, unmodifiedText: each});
+        await this.command("Input.dispatchKeyEvent", {type: "keyUp", key: each});
+      }
+    }
+  }
+
+  /** Empty the field that holds the keyboard: select all of it, then one real Backspace. */
+  async empty() {
+    await this.command("Input.dispatchKeyEvent", {type: "rawKeyDown", key: "a", commands: ["selectAll"]});
+    await this.command("Input.dispatchKeyEvent", {type: "keyUp", key: "a"});
+    await this.key("Backspace");
   }
 
   /** The page before this one in the tab's history, or nothing if there is none. */
   async earlier() {
     const history = await this.command("Page.getNavigationHistory");
-    return history.currentIndex < 1 ? undefined : history.entries[history.currentIndex - 1].id;
+    // The window's own first, empty page is not a page of the job to go back to.
+    const before = history.entries[history.currentIndex - 1];
+    return before && /^https?:/.test(before.url) ? before.id : undefined;
   }
 
   back(entry) {

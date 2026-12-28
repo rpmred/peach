@@ -24,11 +24,12 @@ import {
   toString1pkumu07cwy4m as toString,
   toString30pk9tzaqopn as toString_0,
   contains2gm06f5aa19ov as contains,
+  equals2v6cggk171b6e as equals,
   ensureNotNull1e947j3ixpazm as ensureNotNull,
   plus1ogy4liedzq5j as plus_0,
   Collection1k04j3hzsbod0 as Collection,
   isInterface3d6p8outrmvmk as isInterface,
-  equals2au1ep9vhcato as equals,
+  equals2au1ep9vhcato as equals_0,
   last1vo29oleiqj36 as last,
   _Char___init__impl__6a9atx281r2pd9o601g as _Char___init__impl__6a9atx,
   charArrayOf27f4r3dozbrk1 as charArrayOf,
@@ -76,13 +77,14 @@ import {
   isCharSequence1ju9jr1w86plq as isCharSequence,
   trim11nh7r46at6sx as trim_0,
   getStringHashCode26igk1bx568vk as getStringHashCode,
-  equals2v6cggk171b6e as equals_0,
   toIntOrNull3w2d066r9pvwm as toIntOrNull,
   getOrNull1go7ef9ldk0df as getOrNull,
   indexOfwa4w6635jewi as indexOf_0,
-  endsWith3cq61xxngobwh as endsWith,
   removePrefix279df90bhrqqg as removePrefix,
-  numberRangeToNumber25vse2rgp6rs8 as numberRangeToNumber,
+  padStart36w1507hs626a as padStart,
+  endsWith3cq61xxngobwh as endsWith,
+  isDigit3mimrri4wkzop as isDigit,
+  drop336950s126lmj as drop,
   listOf1jh22dvmctj1r as listOf_0,
   copyToArray2j022khrow2yi as copyToArray,
   toSet1glep2u1u9tcb as toSet_0,
@@ -866,17 +868,47 @@ function answered($this, event) {
   var tmp35_elvis_lhs = name == null ? text(needs, 'by') : name;
   tmp_28.q14_1 = new Step(shownAs, tmp35_elvis_lhs == null ? text(needs, 'url') : tmp35_elvis_lhs, value, text(answer, 'expect'), group);
   $this.r14_1 = key;
-  var tmp_29 = $this;
+  var tmp_29;
   var tmp_30;
-  if (action === 'click') {
-    var tmp37_elvis_lhs = target == null ? null : text(target, 'submits');
-    tmp_30 = tmp37_elvis_lhs == null ? 'unsure' : tmp37_elvis_lhs;
+  if (action === 'press') {
+    var tmp_31 = get_CLICKED();
+    tmp_30 = contains(tmp_31, target == null ? null : text(target, 'role'));
   } else {
-    tmp_30 = 'no';
+    tmp_30 = false;
   }
-  tmp_29.s14_1 = tmp_30;
+  if (tmp_30) {
+    var tmp_32;
+    if (value === ' ' || equals(value, 'Space', true)) {
+      tmp_32 = true;
+    } else {
+      tmp_32 = sendsForm(value == null ? '' : value);
+    }
+    tmp_29 = tmp_32;
+  } else {
+    tmp_29 = false;
+  }
+  var pressesIt = tmp_29;
+  var tmp_33 = $this;
+  var tmp_34;
+  if (action === 'click' || pressesIt) {
+    var tmp39_elvis_lhs = target == null ? null : text(target, 'submits');
+    tmp_34 = tmp39_elvis_lhs == null ? 'unsure' : tmp39_elvis_lhs;
+  } else {
+    var tmp_35;
+    if (action === 'press') {
+      tmp_35 = sendsForm(value == null ? '' : value);
+    } else {
+      tmp_35 = false;
+    }
+    if (tmp_35) {
+      tmp_34 = 'yes';
+    } else {
+      tmp_34 = 'no';
+    }
+  }
+  tmp_33.s14_1 = tmp_34;
   var proposal = message('proposal', Agent$answered$lambda_0($this, shown, action, needs));
-  if (setOf(['click', 'select']).p(action) && !(name == null) && !$this.c15_1.p(key) && needsThePerson(name, $this.j14_1)) {
+  if ((setOf(['click', 'select']).p(action) || pressesIt) && !(name == null) && !$this.c15_1.p(key) && needsThePerson(name, $this.j14_1)) {
     $this.b15_1 = proposal;
     $this.m14_1 = Waiting_Reply_getInstance();
     $this.z14_1 = 'outside';
@@ -966,7 +998,32 @@ function handleBatch($this, answer, shown, noted) {
     if ($this.w14_1.p(subKey)) {
       return invalid($this, 'Batch step ' + (idx + 1 | 0) + ' is not part of this job.');
     }
+    var tmp_6;
     if (subAction === 'click') {
+      tmp_6 = true;
+    } else {
+      var tmp_7;
+      var tmp_8;
+      if (subAction === 'press') {
+        var tmp_9 = get_CLICKED();
+        tmp_8 = contains(tmp_9, target == null ? null : text(target, 'role'));
+      } else {
+        tmp_8 = false;
+      }
+      if (tmp_8) {
+        var tmp_10;
+        if (value === ' ' || equals(value, 'Space', true)) {
+          tmp_10 = true;
+        } else {
+          tmp_10 = sendsForm(value == null ? '' : value);
+        }
+        tmp_7 = tmp_10;
+      } else {
+        tmp_7 = false;
+      }
+      tmp_6 = tmp_7;
+    }
+    if (tmp_6) {
       var tmp13_elvis_lhs = target == null ? null : text(target, 'submits');
       var sub = tmp13_elvis_lhs == null ? 'unsure' : tmp13_elvis_lhs;
       if (sub === 'yes')
@@ -974,37 +1031,71 @@ function handleBatch($this, answer, shown, noted) {
       else if (sub === 'unsure' && combinedSubmits === 'no')
         combinedSubmits = 'unsure';
     }
-    var tmp_6;
-    var tmp_7;
-    var tmp_8;
-    if (setOf(['click', 'select']).p(subAction)) {
+    var tmp_11;
+    var tmp_12;
+    if (subAction === 'press') {
+      var tmp_13 = get_CLICKED();
+      tmp_12 = contains(tmp_13, target == null ? null : text(target, 'role'));
+    } else {
+      tmp_12 = false;
+    }
+    if (tmp_12) {
+      var tmp_14;
+      if (value === ' ' || equals(value, 'Space', true)) {
+        tmp_14 = true;
+      } else {
+        tmp_14 = sendsForm(value == null ? '' : value);
+      }
+      tmp_11 = tmp_14;
+    } else {
+      tmp_11 = false;
+    }
+    var pressesIt = tmp_11;
+    var tmp_15;
+    var tmp_16;
+    if (subAction === 'press') {
+      tmp_16 = sendsForm(value == null ? '' : value);
+    } else {
+      tmp_16 = false;
+    }
+    if (tmp_16) {
+      tmp_15 = !pressesIt;
+    } else {
+      tmp_15 = false;
+    }
+    if (tmp_15)
+      combinedSubmits = 'yes';
+    var tmp_17;
+    var tmp_18;
+    var tmp_19;
+    if (setOf(['click', 'select']).p(subAction) || pressesIt) {
       // Inline function 'kotlin.text.isNotEmpty' call
-      tmp_8 = charSequenceLength(name) > 0;
+      tmp_19 = charSequenceLength(name) > 0;
     } else {
-      tmp_8 = false;
+      tmp_19 = false;
     }
-    if (tmp_8) {
-      tmp_7 = !$this.c15_1.p(subKey);
+    if (tmp_19) {
+      tmp_18 = !$this.c15_1.p(subKey);
     } else {
-      tmp_7 = false;
+      tmp_18 = false;
     }
-    if (tmp_7) {
-      tmp_6 = needsThePerson(name, $this.j14_1);
+    if (tmp_18) {
+      tmp_17 = needsThePerson(name, $this.j14_1);
     } else {
-      tmp_6 = false;
+      tmp_17 = false;
     }
-    if (tmp_6) {
+    if (tmp_17) {
       graveTarget = name;
     }
     // Inline function 'kotlin.text.ifEmpty' call
-    var tmp_9;
+    var tmp_20;
     // Inline function 'kotlin.text.isEmpty' call
     if (charSequenceLength(name) === 0) {
-      tmp_9 = null;
+      tmp_20 = null;
     } else {
-      tmp_9 = name;
+      tmp_20 = name;
     }
-    var tmp$ret$9 = tmp_9;
+    var tmp$ret$9 = tmp_20;
     // Inline function 'kotlin.collections.plusAssign' call
     var element_0 = writeStep(subAction, tmp$ret$9, value);
     summaryParts.d(element_0);
@@ -1693,7 +1784,7 @@ function received($this, event) {
     $this.n15_1.d(sent);
     return finish$default($this, 'needs_person', 'This step was not confirmed: ' + writeStep(sent.l13_1, sent.m13_1, sent.n13_1));
   }
-  sent.q13_1 = unknown ? 'may or may not have been sent' : nothingSeen ? 'nothing on the page changed' : result === 'applied' && equals(event.ob('matches'), JsonPrimitive_0(false)) ? 'the field does not hold it' : result === 'applied' ? null : result === 'interrupted' ? 'not done: interrupted' : 'not done: it did not reach the page';
+  sent.q13_1 = unknown ? 'may or may not have been sent' : result === 'applied' && equals_0(event.ob('matches'), JsonPrimitive_0(false)) ? 'the field does not hold it' : nothingSeen ? 'nothing on the page changed' : result === 'applied' ? null : result === 'interrupted' ? 'not done: interrupted' : 'not done: it did not reach the page';
   // Inline function 'kotlin.collections.plusAssign' call
   $this.n15_1.d(sent);
   if (unknown) {
@@ -2662,7 +2753,7 @@ protoOf(Agent).t15 = function (event) {
         var _iterator__ex2g4s_0 = tmp6.f();
         while (_iterator__ex2g4s_0.g()) {
           var element_0 = _iterator__ex2g4s_0.h();
-          if (equals(element_0, JsonPrimitive_1('submit'))) {
+          if (equals_0(element_0, JsonPrimitive_1('submit'))) {
             tmp$ret$13 = true;
             break $l$block_0;
           }
@@ -4075,38 +4166,56 @@ function evaluateSingleStep($this, step, obs, pageSite, allows, grantOrigins, ha
       if (flag(control, 'secret'))
         return new GuardDecision('denied', 'Never press keys into a secret field.');
     }
+    if (sendsForm(key) || key === ' ' || equals(key, 'Space', true)) {
+      var tmp_5;
+      if (!(ref == null)) {
+        var tmp_6 = get_CLICKED();
+        var tmp5_safe_receiver = findControl(obs, ref);
+        tmp_5 = contains(tmp_6, tmp5_safe_receiver == null ? null : text(tmp5_safe_receiver, 'role'));
+      } else {
+        tmp_5 = false;
+      }
+      if (tmp_5) {
+        return evaluateSingleStep($this, new JsonObject(plus_1(minus(minus(step, 'key'), 'modifiers'), to('action', JsonPrimitive_1('click')))), obs, pageSite, allows, grantOrigins, hasAccount, hasSpend, searchRefs);
+      }
+    }
     if (outsideGrantOrigin)
       return new GuardDecision('needs_approval', 'Interacting outside granted origins requires approval.');
-    if (equals_0(key, 'Enter', true) && $this.x15_1.p(pageSite)) {
-      return new GuardDecision('needs_presence', 'Enter may submit to ' + pageSite + ' after an unclear send.');
+    if (sendsForm(key) && !(!(ref == null) && searchRefs.p(ref))) {
+      if ($this.x15_1.p(pageSite)) {
+        return new GuardDecision('needs_presence', 'Enter may submit to ' + pageSite + ' after an unclear send.');
+      }
+      if (!allows.p('submit')) {
+        return new GuardDecision(allows.o() ? 'denied' : 'needs_approval', 'Enter sends a form, which requires a submit grant.');
+      }
     }
     return new GuardDecision('ready', 'ok');
   }
-  var tmp5_elvis_lhs = text(step, 'ref');
-  var tmp_5;
-  if (tmp5_elvis_lhs == null) {
-    var tmp_6 = step.ob('at');
-    var tmp6_safe_receiver = tmp_6 instanceof JsonArray ? tmp_6 : null;
-    var tmp_7;
-    if (tmp6_safe_receiver == null) {
-      tmp_7 = null;
+  var tmp6_elvis_lhs = text(step, 'ref');
+  var tmp_7;
+  if (tmp6_elvis_lhs == null) {
+    var tmp_8 = step.ob('at');
+    var tmp7_safe_receiver = tmp_8 instanceof JsonArray ? tmp_8 : null;
+    var tmp_9;
+    if (tmp7_safe_receiver == null) {
+      tmp_9 = null;
     } else {
       // Inline function 'kotlin.let' call
-      tmp_7 = resolveBoxRef(obs, tmp6_safe_receiver);
+      tmp_9 = resolveBoxRef(obs, tmp7_safe_receiver);
     }
-    tmp_5 = tmp_7;
+    tmp_7 = tmp_9;
   } else {
-    tmp_5 = tmp5_elvis_lhs;
+    tmp_7 = tmp6_elvis_lhs;
   }
-  var ref_0 = tmp_5;
-  var tmp_8;
+  var ref_0 = tmp_7;
+  var tmp_10;
   if (ref_0 == null) {
-    tmp_8 = null;
+    tmp_10 = null;
   } else {
     // Inline function 'kotlin.let' call
-    tmp_8 = findControl(obs, ref_0);
+    tmp_10 = findControl(obs, ref_0);
   }
-  var control_0 = tmp_8;
+  var control_0 = tmp_10;
   if (setOf(['type', 'select', 'upload', 'download']).p(action)) {
     if (control_0 == null) {
       return new GuardDecision('unavailable', 'Control "' + (ref_0 == null ? '' : ref_0) + '" not found.');
@@ -4143,31 +4252,31 @@ function evaluateSingleStep($this, step, obs, pageSite, allows, grantOrigins, ha
   }
   if (action === 'hover')
     return new GuardDecision('ready', 'ok');
-  var tmp10_elvis_lhs = control_0 == null ? null : text(control_0, 'name');
-  var name = tmp10_elvis_lhs == null ? '' : tmp10_elvis_lhs;
-  var tmp12_elvis_lhs = control_0 == null ? null : text(control_0, 'submits');
-  var submits = tmp12_elvis_lhs == null ? action === 'click' ? 'unsure' : 'no' : tmp12_elvis_lhs;
+  var tmp11_elvis_lhs = control_0 == null ? null : text(control_0, 'name');
+  var name = tmp11_elvis_lhs == null ? '' : tmp11_elvis_lhs;
+  var tmp13_elvis_lhs = control_0 == null ? null : text(control_0, 'submits');
+  var submits = tmp13_elvis_lhs == null ? action === 'click' ? 'unsure' : 'no' : tmp13_elvis_lhs;
   var isSearch = !(ref_0 == null) && searchRefs.p(ref_0);
-  var tmp14_elvis_lhs = control_0 == null ? null : text(control_0, 'role');
-  var key_0 = pageSite + '|' + action + '|' + (tmp14_elvis_lhs == null ? '' : tmp14_elvis_lhs) + '|' + oneLine(name, 120);
+  var tmp15_elvis_lhs = control_0 == null ? null : text(control_0, 'role');
+  var key_0 = pageSite + '|' + action + '|' + (tmp15_elvis_lhs == null ? '' : tmp15_elvis_lhs) + '|' + oneLine(name, 120);
   if ($this.y15_1.p(key_0)) {
     return new GuardDecision('needs_presence', 'This step had an unknown outcome and cannot be repeated without confirmation.');
   }
-  var tmp_9;
+  var tmp_11;
   // Inline function 'kotlin.text.isNotEmpty' call
   if (charSequenceLength(name) > 0) {
-    tmp_9 = grave(name);
+    tmp_11 = grave(name);
   } else {
-    tmp_9 = null;
+    tmp_11 = null;
   }
-  var graveKind = tmp_9;
-  if (equals(graveKind, Grave_Account_getInstance()) || equals(graveKind, Grave_Access_getInstance())) {
+  var graveKind = tmp_11;
+  if (equals_0(graveKind, Grave_Account_getInstance()) || equals_0(graveKind, Grave_Access_getInstance())) {
     // Inline function 'kotlin.text.lowercase' call
     // Inline function 'kotlin.js.asDynamic' call
     var tmp$ret$11 = graveKind.d2_1.toLowerCase();
     return new GuardDecision('needs_presence', '"' + name + '" is a grave ' + tmp$ret$11 + ' action.');
   }
-  if (equals(graveKind, Grave_Money_getInstance())) {
+  if (equals_0(graveKind, Grave_Money_getInstance())) {
     if (!hasSpend) {
       return new GuardDecision(allows.o() ? 'denied' : 'needs_approval', '"' + name + '" requires a spending grant.');
     }
@@ -4879,42 +4988,246 @@ function originOf(url) {
   var authority = substringAfterLast(tmp$ret$9, _Char___init__impl__6a9atx(64)).toLowerCase();
   return scheme + '://' + authority;
 }
+function sendsForm(key) {
+  _init_properties_Guard_kt__spkwj7();
+  return equals(key, 'Enter', true) || equals(key, 'NumpadEnter', true);
+}
 function isLocalHost(host) {
   _init_properties_Guard_kt__spkwj7();
+  // Inline function 'kotlin.text.trim' call
   // Inline function 'kotlin.text.lowercase' call
   // Inline function 'kotlin.js.asDynamic' call
-  var h = trim(host, charArrayOf([_Char___init__impl__6a9atx(91), _Char___init__impl__6a9atx(93)])).toLowerCase();
-  var tmp;
-  var tmp_0;
-  var tmp_1;
+  var tmp$ret$2 = toString(trim_0(isCharSequence(host) ? host : THROW_CCE())).toLowerCase();
+  var h = trimEnd(tmp$ret$2, charArrayOf([_Char___init__impl__6a9atx(46)]));
   // Inline function 'kotlin.text.isEmpty' call
-  if (charSequenceLength(h) === 0) {
-    tmp_1 = true;
-  } else {
-    tmp_1 = h === 'localhost';
+  if (charSequenceLength(h) === 0)
+    return true;
+  if (startsWith(h, '[')) {
+    var six = substringBefore(trim(h, charArrayOf([_Char___init__impl__6a9atx(91), _Char___init__impl__6a9atx(93)])), _Char___init__impl__6a9atx(37));
+    if (six === '::' || six === '::1')
+      return true;
+    if (startsWith(six, '::ffff:')) {
+      // Inline function 'kotlin.let' call
+      var it = removePrefix(six, '::ffff:');
+      return !contains_0(it, _Char___init__impl__6a9atx(46)) || isLocalFour(it);
+    }
+    var first = padStart(substringBefore(six, _Char___init__impl__6a9atx(58)), 4, _Char___init__impl__6a9atx(48));
+    return startsWith(first, 'fc') || startsWith(first, 'fd') || setOf(['fe8', 'fe9', 'fea', 'feb']).p(take(first, 3));
   }
-  if (tmp_1) {
+  if (h === 'localhost' || endsWith(h, '.localhost') || endsWith(h, '.local'))
+    return true;
+  var parts = split(h, charArrayOf([_Char___init__impl__6a9atx(46)]));
+  var tmp$ret$6;
+  $l$block_2: {
+    // Inline function 'kotlin.collections.all' call
+    var tmp;
+    if (isInterface(parts, Collection)) {
+      tmp = parts.o();
+    } else {
+      tmp = false;
+    }
+    if (tmp) {
+      tmp$ret$6 = true;
+      break $l$block_2;
+    }
+    var _iterator__ex2g4s = parts.f();
+    while (_iterator__ex2g4s.g()) {
+      var element = _iterator__ex2g4s.h();
+      var tmp_0;
+      // Inline function 'kotlin.text.isNotEmpty' call
+      if (charSequenceLength(element) > 0) {
+        var tmp_1;
+        var tmp$ret$9;
+        $l$block_0: {
+          // Inline function 'kotlin.text.all' call
+          var inductionVariable = 0;
+          while (inductionVariable < charSequenceLength(element)) {
+            var element_0 = charSequenceGet(element, inductionVariable);
+            inductionVariable = inductionVariable + 1 | 0;
+            if (!isDigit(element_0)) {
+              tmp$ret$9 = false;
+              break $l$block_0;
+            }
+          }
+          tmp$ret$9 = true;
+        }
+        if (tmp$ret$9) {
+          tmp_1 = true;
+        } else {
+          var tmp_2;
+          if (startsWith(element, '0x') && element.length > 2) {
+            var tmp3 = drop(element, 2);
+            var tmp$ret$11;
+            $l$block_1: {
+              // Inline function 'kotlin.text.all' call
+              var inductionVariable_0 = 0;
+              while (inductionVariable_0 < charSequenceLength(tmp3)) {
+                var element_1 = charSequenceGet(tmp3, inductionVariable_0);
+                inductionVariable_0 = inductionVariable_0 + 1 | 0;
+                if (!(isDigit(element_1) || (_Char___init__impl__6a9atx(97) <= element_1 ? element_1 <= _Char___init__impl__6a9atx(102) : false))) {
+                  tmp$ret$11 = false;
+                  break $l$block_1;
+                }
+              }
+              tmp$ret$11 = true;
+            }
+            tmp_2 = tmp$ret$11;
+          } else {
+            tmp_2 = false;
+          }
+          tmp_1 = tmp_2;
+        }
+        tmp_0 = tmp_1;
+      } else {
+        tmp_0 = false;
+      }
+      if (!tmp_0) {
+        tmp$ret$6 = false;
+        break $l$block_2;
+      }
+    }
+    tmp$ret$6 = true;
+  }
+  var numeric = tmp$ret$6;
+  if (!numeric)
+    return false;
+  var tmp_3;
+  if (!(parts.i() === 4)) {
+    tmp_3 = true;
+  } else {
+    var tmp$ret$13;
+    $l$block_5: {
+      // Inline function 'kotlin.collections.any' call
+      var tmp_4;
+      if (isInterface(parts, Collection)) {
+        tmp_4 = parts.o();
+      } else {
+        tmp_4 = false;
+      }
+      if (tmp_4) {
+        tmp$ret$13 = false;
+        break $l$block_5;
+      }
+      var _iterator__ex2g4s_0 = parts.f();
+      while (_iterator__ex2g4s_0.g()) {
+        var element_2 = _iterator__ex2g4s_0.h();
+        var tmp_5;
+        var tmp$ret$15;
+        $l$block_4: {
+          // Inline function 'kotlin.text.all' call
+          var inductionVariable_1 = 0;
+          while (inductionVariable_1 < charSequenceLength(element_2)) {
+            var element_3 = charSequenceGet(element_2, inductionVariable_1);
+            inductionVariable_1 = inductionVariable_1 + 1 | 0;
+            if (!isDigit(element_3)) {
+              tmp$ret$15 = false;
+              break $l$block_4;
+            }
+          }
+          tmp$ret$15 = true;
+        }
+        if (!tmp$ret$15) {
+          tmp_5 = true;
+        } else {
+          tmp_5 = (element_2.length > 1 && startsWith(element_2, '0'));
+        }
+        if (tmp_5) {
+          tmp$ret$13 = true;
+          break $l$block_5;
+        }
+      }
+      tmp$ret$13 = false;
+    }
+    tmp_3 = tmp$ret$13;
+  }
+  if (tmp_3)
+    return true;
+  return isLocalFour(h);
+}
+function isLocalFour(address) {
+  _init_properties_Guard_kt__spkwj7();
+  // Inline function 'kotlin.collections.map' call
+  var this_0 = split(address, charArrayOf([_Char___init__impl__6a9atx(46)]));
+  // Inline function 'kotlin.collections.mapTo' call
+  var destination = ArrayList_init_$Create$_0(collectionSizeOrDefault(this_0, 10));
+  var _iterator__ex2g4s = this_0.f();
+  while (_iterator__ex2g4s.g()) {
+    var item = _iterator__ex2g4s.h();
+    var tmp0_elvis_lhs = toIntOrNull(item);
+    var tmp;
+    if (tmp0_elvis_lhs == null) {
+      return true;
+    } else {
+      tmp = tmp0_elvis_lhs;
+    }
+    var tmp$ret$0 = tmp;
+    destination.d(tmp$ret$0);
+  }
+  var n = destination;
+  var tmp_0;
+  if (!(n.i() === 4)) {
     tmp_0 = true;
   } else {
-    tmp_0 = endsWith(h, '.local');
+    var tmp$ret$3;
+    $l$block_0: {
+      // Inline function 'kotlin.collections.any' call
+      var tmp_1;
+      if (isInterface(n, Collection)) {
+        tmp_1 = n.o();
+      } else {
+        tmp_1 = false;
+      }
+      if (tmp_1) {
+        tmp$ret$3 = false;
+        break $l$block_0;
+      }
+      var _iterator__ex2g4s_0 = n.f();
+      while (_iterator__ex2g4s_0.g()) {
+        var element = _iterator__ex2g4s_0.h();
+        if (!(0 <= element ? element <= 255 : false)) {
+          tmp$ret$3 = true;
+          break $l$block_0;
+        }
+      }
+      tmp$ret$3 = false;
+    }
+    tmp_0 = tmp$ret$3;
   }
-  if (tmp_0) {
-    tmp = true;
+  if (tmp_0)
+    return true;
+  var tmp_2;
+  var tmp_3;
+  var tmp_4;
+  if (n.j(0) === 0 || n.j(0) === 10 || n.j(0) === 127 || (n.j(0) === 169 && n.j(1) === 254)) {
+    tmp_4 = true;
   } else {
-    tmp = h === '::1';
+    var tmp_5;
+    if (n.j(0) === 172) {
+      var containsArg = n.j(1);
+      tmp_5 = 16 <= containsArg ? containsArg <= 31 : false;
+    } else {
+      tmp_5 = false;
+    }
+    tmp_4 = tmp_5;
   }
-  if (tmp)
-    return true;
-  if (startsWith(h, '127.') || startsWith(h, '10.') || startsWith(h, '192.168.') || startsWith(h, '169.254.'))
-    return true;
-  if (startsWith(h, '172.')) {
-    var second = toIntOrNull(substringBefore(removePrefix(h, '172.'), _Char___init__impl__6a9atx(46)));
-    if (!(second == null) && numberRangeToNumber(16, 31).vd(second))
-      return true;
+  if (tmp_4) {
+    tmp_3 = true;
+  } else {
+    tmp_3 = (n.j(0) === 192 && n.j(1) === 168);
   }
-  if (startsWith(h, 'fc') || startsWith(h, 'fd') || startsWith(h, 'fe80:'))
-    return true;
-  return false;
+  if (tmp_3) {
+    tmp_2 = true;
+  } else {
+    var tmp_6;
+    if (n.j(0) === 100) {
+      var containsArg_0 = n.j(1);
+      tmp_6 = 64 <= containsArg_0 ? containsArg_0 <= 127 : false;
+    } else {
+      tmp_6 = false;
+    }
+    tmp_2 = tmp_6;
+  }
+  return tmp_2;
 }
 function severity(decision) {
   _init_properties_Guard_kt__spkwj7();
