@@ -1,30 +1,17 @@
 # peach-agent
 
-The first portable piece is `peach.agent.PageContext`. It checks proposed heading actions against the latest [observation](../peach-code/README.md). It has no browser handle, model, network client, prompt loop or Codude dependency. The mobile app can use its own browser and decide whether to load the library at all.
+Shared Kotlin Multiplatform agent library and standalone host-side safety policy (`JVM` for Android/desktop JVM and `macOS` native `PeachAgent.framework` for Swift). Zero browser handles, zero committed compiled JS bundles, zero offline benchmark dumps.
 
-## Integration
+## What Lives Here
 
-Use one instance per browser surface. Serialize calls on the host event loop. Pass only an observation the user has chosen to share. Invalidate it on withdrawal, navigation, tab change or cancellation. An invalid observation also revokes the previous one.
+* **`peach.agent.HostGuard`** (`Guard.kt`) — Standalone host-side policy engine enforcing stale-observation rejection, secret/card/OTP field protection, form-submit grants, grant expiry and allowed-action scopes, exact-origin local-network SSRF checks (`HostGuard.isNamedIn`), grave Account/Money/Access gating (including across `batch`, `press`, and `invoke_tool`), and non-repetition after `outcome_unknown` sends.
+* **`peach.agent.Agent`** (`Agent.kt`) — Event-driven v2 state machine implementing [messages-v2.schema.json](../peach-code/messages-v2.schema.json) and [model-v2.schema.json](../peach-code/model-v2.schema.json) (see [ADR-0003](../docs/decisions/ADR-0003-owned-agent-loop-and-host-guard.md) for the planned refactor to typed sealed states + pluggable Local/Remote `ModelRouter`).
+* **`peach.agent.Format`** (`Format.kt`) & **`peach.agent.Memory`** (`Memory.kt`) — Prompt formatting, untrusted-text sanitization, JSON answer parsing, and cross-page read memory.
+* **`peach.agent.PageContext`** (`PageContext.kt`) — Legacy v1 heading-only observation validator kept for existing Swift (`smoke/Consumer.swift`) and Android (`smoke/android`) smoke consumers.
 
-```kotlin
-val context = PageContext()
-if (context.observe(observationJson)) {
-    when (context.checkHeading(observationId, headingRef)) {
-        "ready" -> browser.requestScroll(observationId, headingRef)
-        "stale" -> showReviewAgain()
-        "unavailable" -> showReadOnly()
-    }
-}
-```
+## Host Integration
 
-The example's browser and UI callbacks belong to the app. A delayed proposal can become stale even after a ready decision. Recheck control, identity and permission at dispatch. Never bind a queued request to whichever tab happens to be visible.
+* **Android / JVM:** Use Gradle `includeBuild` and depend on `org.peach:peach-agent` (see [smoke/android](smoke/android/build.gradle.kts)). Enforce every incoming proposal on the host boundary with `HostGuard`.
+* **macOS / Swift:** Import `PeachAgent.framework` (see [smoke/Consumer.swift](smoke/Consumer.swift)).
 
-* Android hosts can depend on this Gradle project. Its JVM variant uses Kotlin and kotlinx.serialization. See the [Android consumer](smoke/android/settings.gradle.kts) and its [build](smoke/android/build.gradle.kts). Use Gradle’s `includeBuild` to keep the library’s plugin versions separate, then add `implementation("org.peach:peach-agent")`. Gradle substitutes the local library and resolves its runtime dependencies.
-* macOS hosts can import the native PeachAgent framework from Swift. See the [Swift consumer](smoke/Consumer.swift). Build Intel and Apple Silicon variants separately.
-* iOS is a future target. Keep browser handles, platform UI and process management outside common Kotlin. An iOS integration still needs device and simulator builds and lifecycle checks.
-
-Branch CI uses Gradle 8.11.1 and JDK 17. It runs JVM tests, assembles a consumer APK, runs native tests and the Swift consumer on Intel macOS, and cross-links an Apple Silicon framework. Source builds are separate from the desktop loader release.
-
-## Where future work belongs
-
-Conversation state, planning, tool selection, cancellation and result verification can live here as independent pieces. Choose a runtime when there is a concrete task to run. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
+CI runs JVM unit & security regression tests (`AgentTest`, `GuardTest`, `Pr7ReviewTest`, `FormatTest`, `ExamplesTest`), Android consumer assembly, and Intel/Apple Silicon macOS framework builds on GitHub Actions (`test.yml`). Never run test suites locally on the owner's Mac (see [AGENTS.md](../AGENTS.md)).
