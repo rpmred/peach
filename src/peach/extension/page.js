@@ -60,6 +60,27 @@ export function collect(id) {
     return "unsure";
   }
 
+  // Whether something that can be ticked or chosen is: true, false, or undefined if it cannot be.
+  function checked(el, kind) {
+    if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
+    const said = el.getAttribute(kind === "tab" ? "aria-selected" : "aria-checked");
+    if (["checkbox", "radio", "switch", "tab"].includes(kind) && said !== null) return said === "true";
+  }
+
+  // What a control belongs to: the nearest thing around it that the page itself has named.
+  function group(el) {
+    const legend = el.closest("fieldset")?.querySelector("legend");
+    if (legend && !legend.contains(el)) return clean(legend.innerText, 200);
+    for (let around = el.parentElement; around && around !== document.body; around = around.parentElement) {
+      const ids = around.getAttribute("aria-labelledby");
+      const named = around.getAttribute("aria-label") ||
+        (ids && ids.split(/\s+/).map(i => document.getElementById(i)?.innerText ?? "").join(" "));
+      if (clean(named)) return clean(named, 200);
+      const title = around.querySelector("h1,h2,h3,h4,h5,h6,[role=heading],caption");
+      if (title && !title.contains(el) && clean(title.innerText)) return clean(title.innerText, 200);
+    }
+  }
+
   const nodes = new Map(), names = new Map();
   const elements = [], text = [], boxes = {}, search = [];
   const complete = {text: true, elements: true, frames: true};
@@ -77,6 +98,8 @@ export function collect(id) {
     if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && item.submits === "no"))
       item.filled = el.value !== "";
     if (el instanceof HTMLInputElement && el.type === "password") item.secret = true;
+    const ticked = checked(el, item.role);
+    if (ticked !== undefined) item.checked = ticked;
     if (item.submits === "yes" && searches(el.form)) search.push(ref);
     elements.push(item);
     nodes.set(ref, el);
@@ -84,6 +107,20 @@ export function collect(id) {
     const left = Math.max(0, box.left), top = Math.max(0, box.top);
     const right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
     if (right > left && bottom > top) boxes[ref] = [left, top, right - left, bottom - top];
+  }
+
+  // Two controls with one role and name: say what each belongs to, where the page says so.
+  const alike = new Map();
+  for (const item of elements) {
+    const key = item.role + "\n" + item.name;
+    alike.set(key, [...(alike.get(key) ?? []), item]);
+  }
+  for (const same of alike.values()) {
+    if (same.length < 2) continue;
+    for (const item of same) {
+      const belongs = group(nodes.get(item.ref));
+      if (belongs) item.group = belongs;
+    }
   }
 
   // Text, gathered by the nearest ancestor that starts a line of its own.

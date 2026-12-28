@@ -774,5 +774,83 @@
    "to": "agent",
    "result": "reloaded"
   }
+ },
+ {
+  "name": "a ticked filter says so, and two controls with one name say what each belongs to",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/kettles",
+   "title": "Kettles",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "checkbox",
+     "name": "In stock",
+     "enabled": true,
+     "checked": true
+    },
+    {
+     "ref": "e1",
+     "role": "button",
+     "name": "Add to cart",
+     "enabled": true,
+     "submits": "unsure",
+     "group": "Blue kettle"
+    },
+    {
+     "ref": "e2",
+     "role": "button",
+     "name": "Add to cart",
+     "enabled": true,
+     "submits": "unsure",
+     "group": "Red kettle"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "checked is true or false, never a word",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/kettles",
+   "title": "Kettles",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [
+    {
+     "ref": "e0",
+     "role": "checkbox",
+     "name": "In stock",
+     "enabled": true,
+     "checked": "yes"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
  }
 ]

@@ -554,6 +554,13 @@
                   "no",
                   "unsure"
                 ]
+              },
+              "checked": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 500
               }
             }
           }
