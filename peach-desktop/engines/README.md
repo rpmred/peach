@@ -24,8 +24,8 @@ about itself. That line is a record, not a pass or fail.
 |---|---|---|---|
 | Chrome, as an extension | `src/peach/extension/chrome.js` | `test.yml`, Linux, Chrome for Testing | Runs. Fails check 5 (56 pixels) and needs a private window |
 | WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`, on `macos-26` | Compiles. First run pending |
-| Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | Linux: the engine starts and then hangs before the first page (run 52329376346). Windows: first run pending |
-| Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there, on Linux, Mac and Windows | **Passes all six on Windows** (run 52329376346). Linux: the press does not reach the page yet. Mac: no runner yet |
+| Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | **Fails** (run 52332037022). Windows: opens the page, then its in-program DevTools call never answers. Linux: hangs when the first client is made. Cause not found |
+| Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there. Linux needs `xvfb-run` and a window manager (`openbox`) | **Passes all six on Linux and Windows** (run 52332037022). Mac: no runner yet |
 | WebKit on Linux (GTK) | `peach-desktop/engines/webkitgtk` | `apt install python3-gi gir1.2-webkit2-4.1 xdotool`, then `python3 test.py` under `xvfb-run` with a window manager | Written. First run pending. The press comes from the display server, not from inside the program |
 
 To add an engine: write one class with `open`, `world`, `run`, `press`, and the test above,
@@ -42,9 +42,10 @@ Only things we ran ourselves go here, with the run. Things read from source are 
   in Chrome (run 52324750424). WebKit and Chromium Embedded pending.
 - **The agent needs nine things from an engine**, listed in `peach-desktop/AGENT.md`,
   section 5. Proven sufficient for looking, clicking, scrolling and going back in Chrome.
-- **Electron can do all six from inside the program, on Windows.** The page saw a trusted
-  click, could not see the reader, and saw no change of height. Run 52329376346. It took
-  two fixes: no menu bar, and a focused window before the page loads.
+- **Electron can do all six from inside the program, on Linux and Windows.** The page saw a trusted
+  click, could not see the reader, and saw no change of height. Run 52332037022. It took
+  three fixes: no menu bar, a focused window before the page loads, and on Linux a window
+  manager, because without one no window ever has the keyboard and the press is lost.
 - **Electron names itself to every site** in its user agent (`Electron/45.8.2`). Rule 11
   says the browser never lies about what the person uses, so a browser built on it would
   have to be a real browser with a name of its own, not Electron pretending to be Chrome.

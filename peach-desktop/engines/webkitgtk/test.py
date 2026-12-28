@@ -152,6 +152,8 @@ def check():
 
     # A press at the place the reader names is real input to the page, and the link is followed.
     spot = page.run(f'locate("o-1", {json.dumps(links[0]["ref"])})')
+    kept = page.run("({id: globalThis.peachPage?.id, refs: [...(globalThis.peachPage?.nodes?.keys() ?? [])]})")
+    assert "x" in spot, (spot, links[0], kept)
     page.press(spot["x"], spot["y"])
     page.until(lambda: "GET /hours" in seen, 10)
     page.wait(1.0)
