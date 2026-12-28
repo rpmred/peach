@@ -170,7 +170,7 @@ export class Session {
   }
 
   /** A step as the panel shows it. */
-  written(step, page) {
+  worded(step, page) {
     const control = page?.elements.find(element => element.ref === step.ref);
     return step.action + (control ? ` "${control.name}"` : step.by ? ` ${step.by}` : "") +
       (step.action === "press" ? ` ${step.key === " " ? "Space" : step.key}` : step.action === "select" ? `: ${step.option}`
@@ -249,7 +249,7 @@ export class Session {
     const surface = this.surface, page = this.page;
     const answer = await this.decide(message, surface, page).catch(() => ({decision: "stale"}));
     const steps = message.action === "batch" ? message.steps : [message];
-    const say = (step, extra) => this.show("step", {text: this.written(step, page) + extra});
+    const say = (step, extra) => this.show("step", {text: this.worded(step, page) + extra});
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     if (answer.decision !== "ready") {
       // One step of several was refused, so none of them is taken.
