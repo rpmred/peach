@@ -335,13 +335,13 @@ protoOf(JsonObject).u1 = function (key) {
     return false;
   return this.bw((!(key == null) ? typeof key === 'string' : false) ? key : THROW_CCE());
 };
-protoOf(JsonObject).kb = function (key) {
+protoOf(JsonObject).nb = function (key) {
   return this.aw_1.w1(key);
 };
 protoOf(JsonObject).w1 = function (key) {
   if (!(!(key == null) ? typeof key === 'string' : false))
     return null;
-  return this.kb((!(key == null) ? typeof key === 'string' : false) ? key : THROW_CCE());
+  return this.nb((!(key == null) ? typeof key === 'string' : false) ? key : THROW_CCE());
 };
 protoOf(JsonObject).k = function () {
   return this.aw_1.k();
@@ -1884,7 +1884,7 @@ protoOf(StreamingJsonDecoder).nk = function (deserializer) {
           throw JsonDecodingException_0(-1, 'Expected ' + tmp_2 + ', but had ' + tmp_3 + ' as the serialized body of ' + serialName + ' at element: ' + tmp$ret$1, toString_0(tmp0));
         }
         var jsonTree = tmp0;
-        var tmp0_safe_receiver = jsonTree.kb(discriminator_0);
+        var tmp0_safe_receiver = jsonTree.nb(discriminator_0);
         var tmp1_safe_receiver = tmp0_safe_receiver == null ? null : get_jsonPrimitive(tmp0_safe_receiver);
         var type = tmp1_safe_receiver == null ? null : get_contentOrNull(tmp1_safe_receiver);
         var tmp_4;
@@ -2445,7 +2445,7 @@ protoOf(AbstractJsonTreeDecoder).nk = function (deserializer) {
       throw JsonDecodingException_0(-1, 'Expected ' + tmp_0 + ', but had ' + tmp_1 + ' as the serialized body of ' + serialName + ' at element: ' + tmp$ret$1, toString_0(tmp0));
     }
     var jsonTree = tmp0;
-    var tmp0_safe_receiver = jsonTree.kb(discriminator);
+    var tmp0_safe_receiver = jsonTree.nb(discriminator);
     var tmp1_safe_receiver = tmp0_safe_receiver == null ? null : get_jsonPrimitive(tmp0_safe_receiver);
     var type = tmp1_safe_receiver == null ? null : get_contentOrNull(tmp1_safe_receiver);
     var tmp_2;

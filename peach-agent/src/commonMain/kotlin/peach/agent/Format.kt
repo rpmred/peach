@@ -251,10 +251,19 @@ const val JUDGE_RULES: String =
     "success is true only if the whole task is done and the user would be satisfied. " +
     "failure_reason says in one line why the run failed, and is null on success."
 
+private val FRAME = Regex("<(?=\\s*/?\\s*(task|agent_trace|page_read|last_page|final_result)\\b)", RegexOption.IGNORE_CASE)
+
+/** Text from a page or a model, unable to close the judge's frame and write a result of its own. */
+private fun framed(text: String): String = FRAME.replace(text, "(")
+
 /** What the judge reads: the task, what was done, the pages that were read in their own words, and the result. */
 fun writeJudge(task: String, done: List<String>, pages: List<PageRead>, page: JsonObject, limit: Int, result: String): String {
     val steps = if (done.isEmpty()) "- nothing yet" else done.joinToString("\n") { "- $it" }
-    val before = pages.joinToString("") { "<page_read>\nPage: ${oneLine(it.title)}\n${it.text.take(limit / 3)}\n</page_read>\n" }
-    return "<task>\n$task\n</task>\n\n<agent_trace>\nSteps taken:\n$steps\n$before<last_page>\n${writePage(page, limit)}\n</last_page>\n</agent_trace>\n\n" +
-        "<final_result>\n$result\n</final_result>"
+    val before = pages.joinToString("") {
+        // A cut that is not mentioned looks like a page that does not say it.
+        val cut = if (it.text.length > limit / 3) "\n(the rest of the page did not fit)" else ""
+        "<page_read>\nPage: ${framed(oneLine(it.title))}\n${framed(it.text.take(limit / 3))}$cut\n</page_read>\n"
+    }
+    return "<task>\n$task\n</task>\n\n<agent_trace>\nSteps taken:\n${framed(steps)}\n$before<last_page>\n${framed(writePage(page, limit))}\n</last_page>\n</agent_trace>\n\n" +
+        "<final_result>\n${framed(result)}\n</final_result>"
 }

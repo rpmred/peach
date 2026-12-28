@@ -48,6 +48,12 @@ if (typeof Math.clz32 === 'undefined') {
     };
   }(Math.log, Math.LN2);
 }
+if (typeof String.prototype.startsWith === 'undefined') {
+  Object.defineProperty(String.prototype, 'startsWith', {value: function (searchString, position) {
+    position = position || 0;
+    return this.lastIndexOf(searchString, position) === position;
+  }});
+}
 if (typeof String.prototype.endsWith === 'undefined') {
   Object.defineProperty(String.prototype, 'endsWith', {value: function (searchString, position) {
     var subjectString = this.toString();
@@ -57,12 +63,6 @@ if (typeof String.prototype.endsWith === 'undefined') {
     position -= searchString.length;
     var lastIndex = subjectString.indexOf(searchString, position);
     return lastIndex !== -1 && lastIndex === position;
-  }});
-}
-if (typeof String.prototype.startsWith === 'undefined') {
-  Object.defineProperty(String.prototype, 'startsWith', {value: function (searchString, position) {
-    position = position || 0;
-    return this.lastIndexOf(searchString, position) === position;
   }});
 }
 //endregion
@@ -106,13 +106,13 @@ initMetadataForClass(AbstractCollection, 'AbstractCollection', VOID, VOID, [Coll
 initMetadataForClass(AbstractMutableCollection, 'AbstractMutableCollection', VOID, AbstractCollection, [AbstractCollection, MutableIterable, Collection]);
 initMetadataForClass(IteratorImpl, 'IteratorImpl');
 initMetadataForClass(ListIteratorImpl, 'ListIteratorImpl', VOID, IteratorImpl);
-initMetadataForClass(AbstractMutableList, 'AbstractMutableList', VOID, AbstractMutableCollection, [AbstractMutableCollection, MutableIterable, KtList, Collection]);
+initMetadataForClass(AbstractMutableList, 'AbstractMutableList', VOID, AbstractMutableCollection, [AbstractMutableCollection, KtList, MutableIterable, Collection]);
 initMetadataForClass(AbstractMap, 'AbstractMap', VOID, VOID, [KtMap]);
 initMetadataForClass(AbstractMutableMap, 'AbstractMutableMap', VOID, AbstractMap, [AbstractMap, KtMutableMap]);
 initMetadataForClass(AbstractMutableSet, 'AbstractMutableSet', VOID, AbstractMutableCollection, [AbstractMutableCollection, KtSet, MutableIterable, Collection]);
 initMetadataForCompanion(Companion_2);
 initMetadataForInterface(RandomAccess, 'RandomAccess');
-initMetadataForClass(ArrayList, 'ArrayList', ArrayList_init_$Create$, AbstractMutableList, [AbstractMutableList, MutableIterable, KtList, Collection, RandomAccess]);
+initMetadataForClass(ArrayList, 'ArrayList', ArrayList_init_$Create$, AbstractMutableList, [AbstractMutableList, KtList, MutableIterable, Collection, RandomAccess]);
 initMetadataForClass(HashMap, 'HashMap', HashMap_init_$Create$, AbstractMutableMap, [AbstractMutableMap, KtMutableMap]);
 initMetadataForClass(HashMapKeys, 'HashMapKeys', VOID, AbstractMutableSet, [KtSet, MutableIterable, Collection, AbstractMutableSet]);
 initMetadataForClass(HashMapValues, 'HashMapValues', VOID, AbstractMutableCollection, [MutableIterable, Collection, AbstractMutableCollection]);
@@ -200,6 +200,7 @@ initMetadataForClass(CharacterCodingException, 'CharacterCodingException', Chara
 initMetadataForClass(StringBuilder, 'StringBuilder', StringBuilder_init_$Create$_0, VOID, [CharSequence]);
 initMetadataForCompanion(Companion_4);
 initMetadataForClass(Regex, 'Regex');
+initMetadataForClass(RegexOption, 'RegexOption', VOID, Enum);
 initMetadataForClass(MatchGroup, 'MatchGroup');
 initMetadataForInterface(MatchNamedGroupCollection, 'MatchNamedGroupCollection', VOID, VOID, [Collection]);
 initMetadataForClass(findNext$1$groups$1, VOID, VOID, AbstractCollection, [MatchNamedGroupCollection, AbstractCollection]);
@@ -5462,12 +5463,19 @@ function toDoubleOrNull(_this__u8e3s4) {
   }
   return tmp;
 }
-function Regex_init_$Init$(pattern, $this) {
+function Regex_init_$Init$(pattern, option, $this) {
+  Regex.call($this, pattern, setOf(option));
+  return $this;
+}
+function Regex_init_$Create$(pattern, option) {
+  return Regex_init_$Init$(pattern, option, objectCreate(protoOf(Regex)));
+}
+function Regex_init_$Init$_0(pattern, $this) {
   Regex.call($this, pattern, emptySet());
   return $this;
 }
-function Regex_init_$Create$(pattern) {
-  return Regex_init_$Init$(pattern, objectCreate(protoOf(Regex)));
+function Regex_init_$Create$_0(pattern) {
+  return Regex_init_$Init$_0(pattern, objectCreate(protoOf(Regex)));
 }
 function Companion_4() {
   Companion_instance_4 = this;
@@ -5584,6 +5592,20 @@ protoOf(Regex).hb = function (input, limit) {
 protoOf(Regex).toString = function () {
   return this.ra_1.toString();
 };
+var RegexOption_IGNORE_CASE_instance;
+var RegexOption_MULTILINE_instance;
+var RegexOption_entriesInitialized;
+function RegexOption_initEntries() {
+  if (RegexOption_entriesInitialized)
+    return Unit_instance;
+  RegexOption_entriesInitialized = true;
+  RegexOption_IGNORE_CASE_instance = new RegexOption('IGNORE_CASE', 0, 'i');
+  RegexOption_MULTILINE_instance = new RegexOption('MULTILINE', 1, 'm');
+}
+function RegexOption(name, ordinal, value) {
+  Enum.call(this, name, ordinal);
+  this.kb_1 = value;
+}
 function toFlags(_this__u8e3s4, prepend) {
   return joinToString_0(_this__u8e3s4, '', prepend, VOID, VOID, VOID, toFlags$lambda);
 }
@@ -5622,15 +5644,15 @@ function substituteGroupRefs(match, replacement) {
         var startIndex = index;
         // Inline function 'kotlin.js.asDynamic' call
         var groupName = replacement.substring(startIndex, endIndex);
-        var tmp0_safe_receiver = get(match.ib(), groupName);
-        var tmp1_elvis_lhs = tmp0_safe_receiver == null ? null : tmp0_safe_receiver.jb_1;
+        var tmp0_safe_receiver = get(match.lb(), groupName);
+        var tmp1_elvis_lhs = tmp0_safe_receiver == null ? null : tmp0_safe_receiver.mb_1;
         result.n7(tmp1_elvis_lhs == null ? '' : tmp1_elvis_lhs);
         index = endIndex + 1 | 0;
       } else {
         var containsArg = charSequenceGet(replacement, index);
         if (!(_Char___init__impl__6a9atx(48) <= containsArg ? containsArg <= _Char___init__impl__6a9atx(57) : false))
           throw IllegalArgumentException_init_$Create$_0('Invalid capturing group reference');
-        var groups = match.ib();
+        var groups = match.lb();
         var endIndex_0 = readGroupIndex(replacement, index, groups.i());
         // Inline function 'kotlin.text.substring' call
         var startIndex_0 = index;
@@ -5640,7 +5662,7 @@ function substituteGroupRefs(match, replacement) {
         if (groupIndex >= groups.i())
           throw IndexOutOfBoundsException_init_$Create$_0('Group with index ' + groupIndex + ' does not exist');
         var tmp2_safe_receiver = groups.j(groupIndex);
-        var tmp3_elvis_lhs = tmp2_safe_receiver == null ? null : tmp2_safe_receiver.jb_1;
+        var tmp3_elvis_lhs = tmp2_safe_receiver == null ? null : tmp2_safe_receiver.mb_1;
         result.n7(tmp3_elvis_lhs == null ? '' : tmp3_elvis_lhs);
         index = endIndex_0;
       }
@@ -5651,13 +5673,13 @@ function substituteGroupRefs(match, replacement) {
   return result.toString();
 }
 function MatchGroup(value) {
-  this.jb_1 = value;
+  this.mb_1 = value;
 }
 protoOf(MatchGroup).toString = function () {
-  return 'MatchGroup(value=' + this.jb_1 + ')';
+  return 'MatchGroup(value=' + this.mb_1 + ')';
 };
 protoOf(MatchGroup).hashCode = function () {
-  return getStringHashCode(this.jb_1);
+  return getStringHashCode(this.mb_1);
 };
 protoOf(MatchGroup).equals = function (other) {
   if (this === other)
@@ -5665,7 +5687,7 @@ protoOf(MatchGroup).equals = function (other) {
   if (!(other instanceof MatchGroup))
     return false;
   var tmp0_other_with_cast = other instanceof MatchGroup ? other : THROW_CCE();
-  if (!(this.jb_1 === tmp0_other_with_cast.jb_1))
+  if (!(this.mb_1 === tmp0_other_with_cast.mb_1))
     return false;
   return true;
 };
@@ -5689,7 +5711,7 @@ function get(_this__u8e3s4, name) {
     tmp = tmp0_elvis_lhs;
   }
   var namedGroups = tmp;
-  return namedGroups.kb(name);
+  return namedGroups.nb(name);
 }
 function readGroupIndex(_this__u8e3s4, startIndex, groupCount) {
   var index = startIndex + 1 | 0;
@@ -5716,7 +5738,7 @@ function readGroupIndex(_this__u8e3s4, startIndex, groupCount) {
   return index;
 }
 function toFlags$lambda(it) {
-  return it.nb_1;
+  return it.kb_1;
 }
 function findNext$o$groups$o$iterator$lambda(this$0) {
   return function (it) {
@@ -5768,7 +5790,7 @@ protoOf(findNext$1$groups$1).j = function (index) {
   }
   return tmp;
 };
-protoOf(findNext$1$groups$1).kb = function (name) {
+protoOf(findNext$1$groups$1).nb = function (name) {
   // Inline function 'kotlin.js.asDynamic' call
   var tmp0_elvis_lhs = this.ob_1.groups;
   var tmp;
@@ -5802,12 +5824,16 @@ function findNext$1($range, $match, $nextPattern, $input) {
 protoOf(findNext$1).bb = function () {
   return this.qb_1;
 };
-protoOf(findNext$1).ib = function () {
+protoOf(findNext$1).lb = function () {
   return this.rb_1;
 };
 protoOf(findNext$1).h = function () {
   return findNext(this.vb_1, this.wb_1, this.tb_1.k() ? advanceToNextCharacter(this, this.tb_1.fb()) : this.tb_1.gb() + 1 | 0, this.vb_1);
 };
+function RegexOption_IGNORE_CASE_getInstance() {
+  RegexOption_initEntries();
+  return RegexOption_IGNORE_CASE_instance;
+}
 var STRING_CASE_INSENSITIVE_ORDER;
 function compareTo_0(_this__u8e3s4, other, ignoreCase) {
   ignoreCase = ignoreCase === VOID ? false : ignoreCase;
@@ -10776,6 +10802,7 @@ export {
   getKClassFromExpression as getKClassFromExpression3vpejubogshaw,
   getKClass as getKClass1s3j9wy1cofik,
   VOID as VOID7hggqo3abtya,
+  RegexOption_IGNORE_CASE_getInstance as RegexOption_IGNORE_CASE_getInstance3uyc91k4hwn86,
   LazyThreadSafetyMode_PUBLICATION_getInstance as LazyThreadSafetyMode_PUBLICATION_getInstance2x9bac6dffafm,
   ArrayList_init_$Create$_0 as ArrayList_init_$Create$1s1wkrw82c0iw,
   ArrayList_init_$Create$ as ArrayList_init_$Create$2qnngtk1et9r9,
@@ -10786,7 +10813,8 @@ export {
   LinkedHashMap_init_$Create$ as LinkedHashMap_init_$Create$1p3p95clvi93w,
   LinkedHashMap_init_$Create$_1 as LinkedHashMap_init_$Create$1ihgfw4xf4rsr,
   LinkedHashSet_init_$Create$ as LinkedHashSet_init_$Create$3qv13l7kzf0ni,
-  Regex_init_$Create$ as Regex_init_$Create$xe1wdfnzfij1,
+  Regex_init_$Create$_0 as Regex_init_$Create$xe1wdfnzfij1,
+  Regex_init_$Create$ as Regex_init_$Create$tptt4cq2hekz,
   StringBuilder_init_$Create$_0 as StringBuilder_init_$Create$2mwec1027v00x,
   IllegalArgumentException_init_$Init$ as IllegalArgumentException_init_$Init$1elycfkdq8or6,
   IllegalArgumentException_init_$Init$_0 as IllegalArgumentException_init_$Init$1ihrezc0xr9m4,
