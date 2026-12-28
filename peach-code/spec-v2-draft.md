@@ -532,7 +532,7 @@ v1's `live` observation is a section 5 observation holding only headings, with `
 * **Peach's part is the browser and the hands:** show the agent a page, act with real input, ask the person, hand over, stop. That is worth having whichever agent is used.
 * **The thinking can come from outside.** Another agent on the device could send the same proposals this document describes, and get the same answers. The host already decides about every proposal, so it does not matter who sent it.
 * **An agent from outside gets in only when the person lets it in,** for one job, with the same limits, the same stop, and no open port. How it connects is not designed yet, and nothing is built for it.
-* **Our own loop stays as small as it is:** turn one request into steps on web pages, check each one, ask, finish. No memory, no skills, no plug-ins, no talking to other agents.
+* **Our own loop stays as small as it is:** turn one request into steps on web pages, check each one, ask, finish. No memory beyond the task, no skills, no plug-ins, no talking to other agents.
 
 So the loop below is frozen at what it does today, apart from repairs, until the browser is good.
 
@@ -556,7 +556,10 @@ The loop is: observe, ask the model, check its answer, propose, read the receipt
 * Every model answer names the observation it was based on. An answer about an older one is dropped.
 * Before each action the model says what it expects. The next question shows it that expectation beside the new page, so it can see whether that happened.
 * Text from a page is shown to the model on one line, so it cannot pass for a line that Peach wrote.
-* The same action on an unchanged page is a circle. Try something else once, then ask the person.
+* The same action on an unchanged page is a circle, and so is the same action from the same page for the third time, whatever lay between. Try something else once, then ask the person. What the person answers starts the count again, so a step they ask for is taken.
+* **"May already have been sent" goes by the control's role and name on that site, never by its `group`.** A group is often a heading, such as "Basket, 1 item", and a page can change it after a payment went out. Better to refuse a second "Pay" than to press it twice. For what was done, and for circles, the group does count: two links can both say "Details".
+* The model sees one page at a time, so any answer may carry a `note`: a fact to keep for a later page. The agent keeps at most 8, one line each, for this task only, and shows them apart from what was done. A note is the model's own words about a page that strangers wrote. It is never an instruction, never proof, and never a reason to allow something. `askModel` carries them as `notes`.
+* **An example in the fixed words may not resemble any page the model is tested on.** Otherwise the test measures the example.
 * The latest observation stays in full. Older ones become one line each.
 * Reaching a limit on steps, time or battery ends the task as `stopped`, with the limit named.
 * The host's log never holds passwords, codes or cookies. The person can read and delete it.
