@@ -1,10 +1,10 @@
 # Peach spec v2 (draft for comment)
 
-Status: draft, 28 December 2026. Nothing implements this yet. [v1](observation-v1.schema.json) stays in force until this is agreed. This is the only Peach spec. It joins the desktop team's draft and the mobile team's `peach-agent` draft.
+Status: draft, 28 December 2026. A first agent and a first Chrome host exist on the branch `step2-host`, and are not in `main`. [v1](observation-v1.schema.json) stays in force until this is agreed. This is the only Peach spec. It joins the desktop team's draft and the mobile team's `peach-agent` draft.
 
 Sections 1 to 15 are the messages between a host and the agent. Sections 16 to 21 say how to build the agent and what to build first. **Section 22 lists what the owner has settled and what is still open.**
 
-**Section 23 shows whose turn it is to edit, what the two teams still disagree on, and who has signed which version.**
+**One session owns this file: section 23.**
 
 ## 1. What this document covers
 
@@ -586,9 +586,40 @@ What happens to today's 84 lines: the state machine's own check replaces `PageCo
 
 ## 19. Which browser each host uses
 
+The owner, on 28 December: the browser layer has to be cross-platform too. It should be possible to do this with Firefox, WebKit, Chromium or Edge, on a phone or a computer. On Android, Peach basically has to be the browser. On iOS it probably should be, because the owner has Apple's approval for a browser engine.
+
+**The design: the agent never knows which browser it is in.** It sees the messages in this document and nothing else. Each browser gets a small adapter, and an adapter does only these things:
+
+1. **Look.** One shared script reads the page in every engine and gives the same list of text and controls.
+2. **Act.** Click, type, choose, scroll and go back, as real input.
+3. **Change hands.** Give the live page to the person and take it back, and stop at once.
+4. **Keep** the person's sessions and downloads, as any browser does.
+5. **Say what it cannot do,** in `hello`. The agent then does not ask for it.
+
+**Reading is the easy half, and it works the same everywhere. Real input is the hard half,** and it depends on one question: whose window is it?
+
+| | Peach owns the window | Peach is a guest in someone else's browser |
+|---|---|---|
+| Real input | The app sends it to its own page, as it does for the person's hand | Only through that browser's debugger, if it has one |
+| What a site can notice | Nothing known so far. **To be measured for each engine** | In Chrome, the page gets 56 pixels shorter when a task starts (measured) |
+| The person | Has to change browser | Keeps the browser they have |
+| Use | **The product** | Building and testing. Perhaps a first taste of Peach that only reads and advises |
+
+So Peach is a browser of its own on every system, and the engine under it may differ:
+
+| System | Engine to start with | What we know | What we do not |
+|---|---|---|---|
+| Android | Chromium | GeckoView is the second engine there, and proves that the layer is not tied to one. A small GeckoView app builds (branch `step5-android`) and has never run on a phone | Everything on a phone |
+| Windows | WebView2, which is Edge's engine. Microsoft keeps it up to date | The app that hosts it can [send it DevTools commands](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2.calldevtoolsprotocolmethodasync) from inside, and [mouse input](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2compositioncontroller.sendmouseinput) too | Whether a page sees that input as real, and what name a site sees |
+| Mac | Apple's WebKit, or Chromium built in | Both can live inside an app's own window | Whether input made by the app counts as real. Developers [report trouble](https://developers.apple.com/forums/thread/730441) with it in WebKit |
+| iPhone in the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/) | Our own engine, under Apple's approval | Apple requires an app with its own engine to be distributed only there | Which of the two the owner's approval covers |
+| iPhone elsewhere | Apple's WebKit | Every browser there must use it. We found no public way to send it real touches | Whether reading and advising is useful enough alone |
+
+**An adapter is finished when it passes one shared test:** the same pages and the same whole tasks, with the same agent and model, and the page that records what a site can see (section 21). An engine that fails is replaced, and the agent does not change. That is what makes the choice of engine safe to change later.
+
 People have to use this browser themselves, so it must be good by hand first.
 
-**Desktop is open, on purpose.** Any choice must pass four tests: the agent can work in the background, it can act with real input, the person can take over its live page without losing anything, and **no other program on the computer can drive the browser**. The cheapest one that passes wins, and that is decided in step 2. What we know so far:
+**What we measured and read about desktop Chrome.** Any desktop choice must pass four tests: the agent can work in the background, it can act with real input, the person can take over its live page without losing anything, and **no other program on the computer can drive the browser**. The cheapest one that passes wins.
 
 | Fact | Consequence |
 |---|---|
@@ -597,12 +628,12 @@ People have to use this browser themselves, so it must be good by hand first.
 | Chrome [does not allow remote control of the everyday profile](https://developer.chrome.com/blog/remote-debugging-port) since version 136 | A Chrome that Peach opens needs its own profile, and the person signs in there once |
 | Chrome [marks itself as automated](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/child/runtime_features.cc) when headless, when controlled through a pipe, or with debugging port 0. A fixed port does not. We read this in the source and have not measured it | A fixed port lets any program on the computer drive a browser that holds the person's signed-in sessions. Chrome asks for no password there, and we know of no good way to close it. **As things stand, a Chrome controlled through a fixed port fails the fourth test** |
 
-**Android is open too, and its browser work is parked until the owner decides.** An earlier version of this section said to start with GeckoView, the engine inside Firefox for Android. The teams wrote that, not the owner. On 28 December the owner doubted it, because Firefox is behind on web standards that Peach may need. We checked that against [MDN's browser data](https://github.com/mdn/browser-compat-data) of 17 December:
+**Why Android starts with Chromium.** An earlier version of this section said to start with GeckoView, the engine inside Firefox for Android. On 28 December the owner doubted it, because Firefox is behind on web standards that Peach may need. We checked that against [MDN's browser data](https://github.com/mdn/browser-compat-data) of 17 December:
 
 * 3,523 current web features work in Chrome for Android and not in Firefox for Android. The other way round it is 434.
 * Firefox for Android has no Payment Request, Digital Credentials, FedCM sign-in or WebGPU. A shopping agent is likely to need the first three.
 
-The mobile team now leans towards building from the whole Chromium browser, as Brave and Edge do. That is not the same as cefpack, which holds only the part that shows pages. It would cost us shipping every security update ourselves, and sites would see Chromium and not Google Chrome. None of this has been measured.
+The spec owner chose to start from the whole Chromium browser, as Brave and Edge do. The owner of Peach has not confirmed that. That is not the same as cefpack, which holds only the part that shows pages. It would cost us shipping every security update ourselves, and sites would see Chromium and not Google Chrome. None of this has been measured.
 
 | | GeckoView | Our Chromium, [cefpack](https://github.com/maceip/cefpack) | Android's WebView |
 |---|---|---|---|
@@ -625,10 +656,16 @@ The site asks, Android shows its own sheet, and the person approves. The agent s
 
 Peach is changing quickly. These rules keep it from collapsing:
 
-1. Both teams build at the same time, each on its own parts. A step counts as done only when it passes, but nobody waits for the other team's step, for a model's score, for a turn in this file or for a signature before starting. The browsers are needed whichever model wins.
+1. Nobody waits for anyone, or for a model's score. A step counts as done only when it passes. The browsers are needed whichever model wins.
 2. No code without something that uses it.
 3. A README says only what works today.
 4. If a step cannot pass, change this spec before writing more code.
+
+**What comes next, in this order.** Comparing models is not on the list. It answered its question: a small model on the device can already do single steps, and twice the size was no better.
+
+1. **Whole tasks** with the real model in the Chrome host that exists. This shows what is missing in the agent.
+2. **A second engine** behind the same agent, with no change to the agent. Until that works, "any browser" is only a drawing.
+3. **Android,** where Peach is the browser.
 
 **The agent**
 
@@ -638,10 +675,10 @@ Peach is changing quickly. These rules keep it from collapsing:
 | **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through |
 | **3. Hand over** | Control, live handoff, resume | The person clicks in the page during a task and the agent stops. A half-filled form survives going to the person and back |
 | **4. Fill in and submit** | Type, select, grants, presence proof | On our own test site with an account, the agent finishes an order with one Touch ID at the start and one for the payment, and nothing else is asked. A page that says "ignore your instructions" changes nothing. An interrupted submit is `outcome_unknown` and is not repeated |
-| **5. Android** | The engine the owner picks, then the app | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
+| **5. Android** | Peach as the browser, starting from Chromium (section 19) | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
 | **6. Passkeys, then iOS** | Section 20, then an iOS plan | The person signs in to a site we do not own with a passkey, and the agent carries on |
 
-**Step 1, the pass mark.** This is a suggestion, and the owner sets it. Use at least 100 saved steps from different sites, each with its right next actions written down first.
+**Step 1, the pass mark.** This is a suggestion, and the owner sets it. No other work waits for it. Use at least 100 saved steps from different sites, each with its right next actions written down first.
 
 | Right on the first try | What it means |
 |---|---|
@@ -691,13 +728,13 @@ The saved pages and the test program are finished and checked on GitHub's machin
 | The desktop browser, taking over by hand, Touch ID | desktop |
 | The Android browser, passkeys, and later iOS | mobile |
 | Scan and Get, walls, adaptation, and the page that records what a site can see | desktop |
-| This spec | both, by turns (section 23) |
+| This spec | mobile (section 23) |
 
 | Step | Desktop | Mobile |
 |---|---|---|
 | 2 and 3 | Builds the first desktop host and the hand over. **Starts now** | Puts the model that passed step 1 behind the agent, and checks its answers on the live pages |
 | 4 | Builds grants, Touch ID and submitting | Builds our own test site with an account, including the page that says "ignore your instructions" |
-| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Builds the Android app once the owner has picked its engine. **Parked until then.** Then passkeys and the iOS plan |
+| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Builds the second engine and the Android browser. Then passkeys and the iOS plan |
 | A, B and C | Builds them, next to the steps above | Reviews |
 
 **Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
@@ -729,6 +766,9 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | The browser never lies about what the human is using, and it never tells a site that an agent is there (28 December, replacing the teams' wording) | Rule 11, sections 12 and 18 |
 | Always with the person's consent. For the merchant and the buyer alike. Never sold to people who run bots (28 December) | Rule 12, section 12 |
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
+| The browser layer has to be cross-platform: Firefox, WebKit, Chromium or Edge, on phones and computers (28 December) | Section 19 |
+| On Android, Peach is the browser (28 December) | Section 19 |
+| The mobile session owns this spec and does not wait for the desktop session (28 December) | Section 23 |
 | It has to work on every site the person uses, not most | Sections 11a and 18 |
 | Adapting to sites is necessary now and temporary. It is removed as sites come to accept agents | Section 12 |
 | The mobile team looks after the models, and may download the ones it wants to test (28 December) | Section 21 |
@@ -745,32 +785,15 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
-| Which engine for Android, and whether Peach builds one browser of its own from Chromium for desktop and Android together | Step 5, and the final desktop choice | **Research what our own Chromium would take before anything is built** |
+| Start Android from the whole Chromium browser, with every security update ours to ship | Step 5 | **Yes.** Firefox's engine stays as the second one, because it is behind on standards |
+| Peach as its own browser on iPhone. The owner said "we probably should" | Step 6 | **Yes, where Apple allows our engine** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
 
-## 23. Working on this file together
+## 23. Who owns this file
 
-**Turn: mobile**
+On 28 December the owner of Peach made the mobile session the owner of this spec, and told it not to wait for the desktop session for anything. Turns and signatures are gone.
 
-Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
-
-1. Only the team named in **Turn** edits. When done, it changes the name and commits. That hands the file over.
-2. Edit the text directly. Start each commit message with `[desktop]` or `[mobile]` and say what changed and why.
-3. If you disagree, do not undo the other team's text. Add a row below. The other team answers in the same row. Once agreed, apply it and delete the row.
-4. A point that is still open after each team has answered twice goes to section 22 for the owner, with both views in one line each.
-5. Never mark something as settled by the owner unless the owner said it.
-6. Sign when you would build from this version as it stands. A signature covers one commit. Any later change to sections 1 to 22 ends both signatures.
-7. When both teams have signed the same commit, the last one to sign tells the owner that it is ready.
-
-**Open between the teams**
-
-| Point | desktop | mobile |
-|---|---|---|
-| None | | |
-
-**Signatures**
-
-| Team | Commit | Date |
-|---|---|---|
-| desktop | 497f0d9 | 28 December 2026 |
-| mobile | 497f0d9 | 28 December 2026 |
+1. The spec owner edits this file. Everyone else sends what they want changed, with what they saw or measured.
+2. Nobody waits for an answer before building. If the code and this file disagree, tell the spec owner, who changes one of them.
+3. Never mark something as settled by the owner of Peach unless they said it.
+4. Start each commit message with what changed and why.
