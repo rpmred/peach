@@ -24,7 +24,7 @@ about itself. That line is a record, not a pass or fail.
 | Engine | Where | How it is built and run | State |
 |---|---|---|---|
 | Chrome, as an extension | `src/peach/extension/chrome.js` | `test.yml`, Linux, Chrome for Testing | Runs. Fails check 5 (56 pixels) and needs a private window |
-| WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`, on `macos-26` | Compiles. First run pending |
+| WebKit on a Mac | `peach-desktop/Sources` | `swift test` in `peach-desktop`. Needs only Xcode's tools | **Passes all six**, 6 runs of 6 on the owner's Mac (macOS 27.3, Apple Silicon, 28 December 2026). Never run on GitHub: no Mac was given |
 | Chromium Embedded, Java | `peach-desktop/engines/jcef` | `gradle test` there, on Linux under `xvfb-run` and on Windows. The Maven package `me.friwi:jcefmaven` fetches the engine | **Fails** (run 52332037022). Windows: opens the page, then its in-program DevTools call never answers. Linux: hangs when the first client is made. Cause not found |
 | Electron | `peach-desktop/engines/electron` | `npm install` then `npx electron .` there. Linux needs `xvfb-run` and a window manager (`openbox`) | **Passes all six.** Windows 6 runs of 6. Linux 8 of 8 (run 52339109752) once the press waits for the page's first paint; before that it lost the press in 3 of 6. Mac: never run |
 | WebKit on Linux (GTK) | `peach-desktop/engines/webkitgtk` | `apt install python3-gi gir1.2-webkit2-4.1 xdotool`, then `python3 test.py` under `xvfb-run` with a window manager | **Passes all six**, 3 runs of 3 (run 52338954888, fix by the mobile team). The press comes from the display server, not from inside the program |
@@ -54,7 +54,7 @@ Only things we ran ourselves go here, with the run. Things read from source are 
   forgets a named world as soon as nothing holds it, and every global with it (run
   52335280837). Holding it, here through a user script made for that world, fixes it (run
   52338954888). Found and fixed by the mobile team from WebKit's source. On Apple's WebKit
-  the adapter holds the world in a property; not run.
+  the adapter holds the world in a property, and it kept its state in 6 runs of 6.
 - **A press sent right after a page loads can be lost without a word.** Chromium drops
   input until the page's first paint. One green run proved nothing here: the same code
   passed 3 times in 6. Ask each engine several times before believing a pass.
