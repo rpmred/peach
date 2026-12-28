@@ -255,7 +255,8 @@ A grant is the person's approval of one job, held and enforced by the host.
 * A grant covers every page the job opens on the listed origins. If the person shared a page of their own, the grant also names that `surface`, and ends when that page closes.
 * `allows` is drawn from `read`, `navigate`, `interact`, `submit`, `download`, `upload`. `upload` covers only files the person picked for this job.
 * `account` says whether the agent may use the person's signed-in session on those origins. The session itself stays in the host's browser storage.
-* `spend` is the most the job may cost. Without it, the job may not pay for anything.
+* `spend` is the most the job may cost. Without it, the job may not pay for anything. A job pays once. It pays more often only if the person's own words asked for that and `spend` says how many times, as `"payments": 2`.
+* `expires` is required. The host sets it from the job, and never later than 24 hours after the approval. A job still running at that time stops and asks the person.
 * **The limits come from the person's own words.** The agent may suggest them with `ask`, and the host shows them in its own words. Page text never sets or widens a limit.
 * Leaving the listed origins ends `interact` and `submit` there until the person widens the job. `read` on a shared user page follows the page.
 * **Once a job has read a shared or signed-in page, opening a site outside the grant needs the person's approval.** A web address can carry private text out, and a hostile page can ask for exactly that. The same goes for `get`.
@@ -278,13 +279,13 @@ A person who is asked too often stops reading the question. So the person approv
 
 | What | How |
 |---|---|
-| The final payment | Touch ID, showing the shop and the total |
+| The final payment | Touch ID, showing the shop and the total. If the charge repeats, as a subscription or a trial that turns into one, the prompt says so. If the host cannot tell, it says that it cannot tell |
 | Anything outside the job: another site, over the spending limit, something `allows` does not include | A question that widens the job. It needs Touch ID if it adds an account, sending, uploading or money |
 | A sign-in, a challenge or a CAPTCHA | The person takes the page and gives it back (section 10) |
 | Repeating something that may already have been sent (`outcome_unknown`) | Touch ID |
 | Approving an adjustment for a site (section 12) | Touch ID, one adjustment at a time |
 
-* **Giving another company access to an account, and changing account or security settings, are outside every job** unless the person's own words asked for it. In one test, a short note on a page got browser agents to approve such access in [73 of 73 tries](https://arxiv.org/abs/2610.15138).
+* **Giving another company access to an account, changing account or security settings, and closing or deleting an account are outside every job** unless the person's own words asked for it. In one test, a short note on a page got browser agents to approve such access in [73 of 73 tries](https://arxiv.org/abs/2610.15138).
 * `unsure` clicks do not stop a job that allows `submit`. In a job that does not, the host asks once per site, and not once per click.
 * A click is the final payment when the page has a card field or shows a payment sheet, or when the control's name says pay, buy or place order. The host quotes the total from the page, or says that it could not find one. It will miss some payments, which is why a job without `spend` refuses any click that looks like one.
 
@@ -633,6 +634,8 @@ A ten-step task goes right the whole way about 35% of the time at 90% per step, 
 
 **Models are named after both teams have signed this file.** The list should hold at least one that points at pictures, one that chooses from a list, and one general model. The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
 
+**The test page exists but is not merged.** It is `lab/seen.html` on branch `seen-page`, served by `peach lab` at `/lab/seen.html`. It records what a site's scripts and server can read, counts how the visitor moves, clicks and types, saves that as a file, and lists every difference from a saved file. Its test passes in Chrome on GitHub's Linux machine and on the owner's Apple Silicon Mac. On GitHub's Intel Mac the file is not saved, and the cause is not yet known.
+
 **In steps 2 to 5, a test page records what a site can see,** first with the person using the browser and then with the agent driving it. A difference that comes from the browser or from how input is sent fails the step. Two visits by the same person also differ, so record several by hand first.
 
 **Scan and Get,** which can go on at the same time
@@ -691,8 +694,13 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Point | desktop | mobile |
 |---|---|---|
-| Sections 8 and 8a replace a Touch ID for each risky action with one for the job. Is anything missing from the list that always comes back? | | The owner agreed to this on 28 December. Fewer prompts, but each one matters |
-| The optional picture in section 5. Can the desktop host blank fields reliably, or should it send no picture on pages with forms? | | If in doubt, no picture |
+| Four additions to sections 8 and 8a, made on the desktop turn of 28 December: a job pays once unless `spend` says how many times; a grant lasts 24 hours at most; the payment prompt says when a charge repeats; closing or deleting an account is outside every job | Each closes a way for one approval to cover more than the person meant. Strike any that the owner's words on 28 December rule out | |
+| Who builds what in step 1, so neither team waits for the other | Desktop: the schema, the shared examples and the state machine, checked on GitHub's machines. Mobile: the saved pages with their right next actions, and the program that runs a model over them. Both start now. Naming the models is the only part that waits for signatures | |
+
+**Closed on the desktop turn of 28 December**
+
+* One approval per job, in place of one per risky action: agreed, with the four additions above.
+* The picture: agreed as the mobile team put it. If a host is in any doubt that it blanked every field it must, it sends no picture. Section 5 already says so.
 
 **Signatures**
 
