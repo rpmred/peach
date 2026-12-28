@@ -1,31 +1,28 @@
-// The desktop host of spec v2 for step 2: observe, open, click, scroll, back, wait and stop.
-// It drives one page through chrome.debugger, which only this extension can use. It reads
-// with a script in a world of its own and acts with real mouse and wheel input.
+// The host of spec v2 for step 2: observe, open, click, scroll, back, wait and stop. It reads
+// with a script in a world of its own and acts with real mouse and wheel input. Nothing here
+// is tied to one browser: the page it drives comes from an adapter such as chrome.js.
 import {PeachAgent} from "./peach-agent.mjs";
 import {collect, locate, watch, watched} from "./page.js";
+import {ChromePage} from "./chrome.js";
 
 const ACTIONS = ["click", "scroll", "back", "wait"];
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 export class Session {
   /** `show(kind, data)` tells the panel what happened. Nothing else leaves this class. */
-  constructor({model, show, limit = 6000, steps = 15, minutes = 5}) {
-    Object.assign(this, {model, show, limit, steps, minutes});
+  constructor({model, show, Page = ChromePage, limit = 6000, steps = 15, minutes = 5}) {
+    Object.assign(this, {model, show, Page, limit, steps, minutes});
     this.agent = new PeachAgent(limit, false);
     this.id = "k-" + Date.now().toString(36);
     this.aborter = new AbortController();
     this.looks = 0;
     this.addresses = new Map();
-    this.onEvent = this.onEvent.bind(this);
-    this.onDetach = this.onDetach.bind(this);
   }
 
   start(text) {
-    chrome.debugger.onEvent.addListener(this.onEvent);
-    chrome.debugger.onDetach.addListener(this.onDetach);
     this.timer = setTimeout(() => this.feed({type: "stop", task: this.id, reason: "limit"}), this.minutes * 60000);
     this.feed({
-      type: "hello", spec: 2, host: "peach-desktop extension " + chrome.runtime.getManifest().version,
+      type: "hello", spec: 2, host: "peach-desktop, " + this.Page.label,
       actions: ACTIONS, background: true, handoff: "none", get: false, scan: "none", picture: false,
       adaptation: false, presence: "none", passkeys: false
     });
@@ -69,52 +66,14 @@ export class Session {
     this.over = true;
     clearTimeout(this.timer);
     this.aborter.abort();
-    chrome.debugger.onEvent.removeListener(this.onEvent);
-    chrome.debugger.onDetach.removeListener(this.onDetach);
-    const surface = this.surface ?? this.opening;
-    if (surface) chrome.debugger.detach({tabId: surface.tabId}).catch(() => {});
-  }
-
-  onEvent(source, method, params) {
-    const surface = this.surface ?? this.opening;
-    if (source.tabId !== surface?.tabId || method !== "Network.responseReceived") return;
-    if (params.type !== "Document" || params.frameId !== surface.frame) return;
-    surface.status = params.response.status;
-    surface.challenge = Object.entries(params.response.headers)
-      .some(([name, value]) => name.toLowerCase() === "cf-mitigated" && value === "challenge");
-  }
-
-  // The person closed the page, or pressed Cancel on Chrome's bar. Either way they stopped it.
-  onDetach(source) {
-    if (source.tabId !== (this.surface ?? this.opening)?.tabId || this.over) return;
-    this.surface = this.opening = null;
-    this.stop();
-  }
-
-  command(surface, method, params = {}) {
-    return chrome.debugger.sendCommand({tabId: surface.tabId}, method, params);
-  }
-
-  /** A fresh world in the page that the page's own scripts cannot see into. */
-  async world(surface) {
-    const made = await this.command(surface, "Page.createIsolatedWorld", {frameId: surface.frame});
-    return made.executionContextId;
-  }
-
-  async run(surface, world, fn, ...args) {
-    const answer = await this.command(surface, "Runtime.evaluate", {
-      expression: `(${fn})(${args.map(arg => JSON.stringify(arg)).join(",")})`,
-      contextId: world, returnByValue: true
-    });
-    if (answer.exceptionDetails) throw Error(answer.exceptionDetails.exception?.description ?? "The page script failed");
-    return answer.result.value;
+    this.page_?.close();
   }
 
   /** Wait until the page has loaded, for at most `most` milliseconds. */
   async loaded(surface, most = 15000) {
     for (const end = Date.now() + most; Date.now() < end && !this.over; await sleep(200)) {
       try {
-        if (await this.run(surface, await this.world(surface), () => document.readyState) === "complete") return true;
+        if (await surface.page.run(await surface.page.world(), () => document.readyState) === "complete") return true;
       } catch {
         // The page is between two documents. Look again.
       }
@@ -124,24 +83,20 @@ export class Session {
 
   async open(message) {
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
-    // The agent's pages start signed out, so they live in a private window.
-    if (this.surface || !(await chrome.extension.isAllowedIncognitoAccess())) return decide("unavailable");
+    // The agent's pages start signed out. A browser that cannot give it such a page opens none.
+    if (this.page_ || !(await this.Page.canOpen())) return decide("unavailable");
     decide("ready");
-    const failed = () => this.feed({type: "receipt", proposal: message.id, result: "failed", effect: "none"});
-    const made = await chrome.windows.create({incognito: true, focused: false, url: "about:blank"});
-    const surface = this.opening = {id: "s-1", tabId: made.tabs[0].id, status: 0, challenge: false, asked: message.url};
-    await chrome.debugger.attach({tabId: surface.tabId}, "1.3");
-    surface.frame = (await this.command(surface, "Page.getFrameTree")).frameTree.frame.id;
-    await this.command(surface, "Network.enable");
-    const visit = await this.command(surface, "Page.navigate", {url: message.url});
-    if (visit.errorText) {
-      this.show("note", {text: `${message.url} could not be opened: ${visit.errorText}`});
-      return failed();
+    // The person closing the page, or taking it away from the host, stops the task.
+    const page = this.page_ = new this.Page(() => this.stop());
+    const surface = {id: "s-1", page, asked: message.url};
+    const refused = await page.open(message.url);
+    if (refused) {
+      this.show("note", {text: `${message.url} could not be opened: ${refused}`});
+      return this.feed({type: "receipt", proposal: message.id, result: "failed", effect: "none"});
     }
     await this.loaded(surface);
     if (this.over) return;
     this.surface = surface;
-    this.opening = null;
     this.feed({type: "surface", surface: surface.id, owner: "agent", visible: true});
     this.feed({type: "receipt", proposal: message.id, result: "applied", effect: "navigated"});
   }
@@ -153,16 +108,16 @@ export class Session {
     let seen, world;
     for (let tries = 0; !seen; tries++) {
       try {
-        world = await this.world(surface);
-        seen = await this.run(surface, world, collect, id);
+        world = await surface.page.world();
+        seen = await surface.page.run(world, collect, id);
       } catch (error) {
         if (tries === 4 || this.over) throw error;
         await sleep(400);
       }
     }
     const web = /^https?:\/\//.test(seen.url);
-    const status = surface.status || seen.status;
-    const barrier = !web ? {kind: "unknown"} : surface.challenge ? {kind: "challenge"}
+    const status = surface.page.response.status || seen.status;
+    const barrier = !web ? {kind: "unknown"} : surface.page.response.challenge ? {kind: "challenge"}
       : status >= 400 ? {kind: "denied", status} : seen.captcha ? {kind: "captcha"} : {kind: "none"};
     this.page = {id, world, elements: seen.elements, search: new Set(seen.search), width: seen.width, height: seen.height};
     this.addresses.set(id, web ? seen.url : surface.asked);
@@ -186,9 +141,8 @@ export class Session {
       if (control.submits === "yes" && !page.search.has(control.ref)) return {decision: "denied", control};
     }
     if (message.action === "back") {
-      const history = await this.command(surface, "Page.getNavigationHistory");
-      if (history.currentIndex < 1) return {decision: "unavailable"};
-      return {decision: "ready", back: history.entries[history.currentIndex - 1].id};
+      const back = await surface.page.earlier();
+      return back === undefined ? {decision: "unavailable"} : {decision: "ready", back};
     }
     return {decision: "ready", control};
   }
@@ -205,9 +159,9 @@ export class Session {
     }
     let spot;
     try {
-      if (message.action === "scroll") await this.run(surface, page.world, watch);
-      if (message.ref) spot = await this.run(surface, page.world, locate, page.id, message.ref);
-      if (message.action !== "scroll") await this.run(surface, page.world, watch);
+      if (message.action === "scroll") await surface.page.run(page.world, watch);
+      if (message.ref) spot = await surface.page.run(page.world, locate, page.id, message.ref);
+      if (message.action !== "scroll") await surface.page.run(page.world, watch);
     } catch {
       spot = {gone: "stale"};
     }
@@ -221,20 +175,14 @@ export class Session {
     let sent = false;
     try {
       if (message.action === "click") {
-        const mouse = {x: spot.x, y: spot.y, button: "left", clickCount: 1};
-        await this.command(surface, "Input.dispatchMouseEvent", {type: "mouseMoved", x: spot.x, y: spot.y});
         sent = true;
-        await this.command(surface, "Input.dispatchMouseEvent", {type: "mousePressed", ...mouse});
-        await this.command(surface, "Input.dispatchMouseEvent", {type: "mouseReleased", ...mouse});
+        await surface.page.press(spot.x, spot.y);
       } else if (message.action === "scroll" && message.by) {
         sent = true;
-        await this.command(surface, "Input.dispatchMouseEvent", {
-          type: "mouseWheel", x: page.width / 2, y: page.height / 2, deltaX: 0,
-          deltaY: (message.by === "page" ? 0.8 : -0.8) * page.height
-        });
+        await surface.page.wheel(page.width / 2, page.height / 2, (message.by === "page" ? 0.8 : -0.8) * page.height);
       } else if (message.action === "back") {
         sent = true;
-        await this.command(surface, "Page.navigateToHistoryEntry", {entryId: answer.back});
+        await surface.page.back(answer.back);
       } else if (message.action === "wait") {
         if (message.for === "settled") await this.loaded(surface, 10000);
         else await sleep(message.for);
@@ -258,7 +206,7 @@ export class Session {
       try {
         // A page kept by the browser for the back button may never answer, so do not wait for long.
         seen = await Promise.race([
-          this.run(surface, world, watched),
+          surface.page.run(world, watched),
           sleep(3000).then(() => Promise.reject(Error("no answer")))
         ]);
       } catch {

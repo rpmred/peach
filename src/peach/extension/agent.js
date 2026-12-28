@@ -1,5 +1,6 @@
 // The "Ask Peach" part of the panel: one task at a time, shown as it happens.
 import {Session, models} from "./host.js";
+import {ChromePage} from "./chrome.js";
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 let session, asked, model;
@@ -79,7 +80,7 @@ ui.taskForm.onsubmit = async event => {
   ui.steps.replaceChildren();
   ui.outcome.replaceChildren();
   ui.begin.disabled = true;
-  const allowed = await chrome.extension.isAllowedIncognitoAccess();
+  const allowed = await ChromePage.canOpen();
   update();
   if (session) return;
   if (!allowed) {
