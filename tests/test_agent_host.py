@@ -61,7 +61,8 @@ PAGES = {
     "<p id='said'></p><script>"
     "const tell = (what, e, is) => navigator.sendBeacon('/' + what + '?in=' + e.target.id + "
     "'&is=' + encodeURIComponent(is) + '&trusted=' + e.isTrusted);"
-    "addEventListener('input', e => tell('typed', e, e.target.value), true);"
+    "addEventListener('input', e => e.target.id !== 'size' && tell('typed', e, e.target.value), true);"
+    "addEventListener('change', e => e.target.id === 'size' && tell('chose', e, e.target.value), true);"
     "addEventListener('keydown', e => e.key.length > 1 && tell('key', e, e.key), true);"
     "tip.addEventListener('mouseenter', e => { said.textContent = 'Free delivery over 20.'; tell('hover', e, '') });"
     "seek.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + seek.value });"
@@ -570,7 +571,10 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 )
                 assert 'type "Your name": Sam Lee (' not in desk.shown[3], desk.shown[3]
                 # The list shows what is chosen, the hover and the key did what a person's would.
-                assert 'selected: "Medium"' in desk.shown[4], desk.shown[4]
+                # The page was told of the choice. It is the one input that is set, not pressed:
+                # the browser draws that menu outside the page. The next look does not repeat it (rule 6).
+                assert "chose?in=size&is=Medium&trusted=false" in seen, seen
+                assert 'selected: "' not in desk.shown[4], desk.shown[4]
                 assert "Free delivery over 20." in desk.shown[5], desk.shown[5]
                 assert "hover?in=tip&is=&trusted=true" in seen, seen
                 assert "key?in=seek&is=Enter&trusted=true" in seen, seen
