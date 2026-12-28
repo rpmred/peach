@@ -34,6 +34,16 @@ class ElectronPage {
     } catch (error) {
       return String(error.message);
     }
+    // Chromium drops every press until the page has painted for the first time, and a page can
+    // be loaded before that (widget_input_handler_manager.h, kHasNotPainted). So wait for it.
+    for (let i = 0; i < 100 && !await this.painted(); i++) await new Promise(done => setTimeout(done, 50));
+    if (!await this.painted()) return "The page loaded but did not paint in time";
+  }
+
+  /** Whether anything of the page has been on the screen yet. */
+  painted() {
+    return this.contents.executeJavaScriptInIsolatedWorld(
+      WORLD, [{code: "performance.getEntriesByType('paint').length > 0"}]);
   }
 
   /** Run one call of page.js, such as collect("o-1"), in a world the page's scripts cannot reach. */
