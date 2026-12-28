@@ -228,6 +228,10 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
             async with JSONSocket(
                 base + settings["targetId"], {"Runtime.evaluate", "Target.createTarget"}, 30
             ) as page:
+                # Chrome switches an unpacked extension off when it reloads, unless developer mode is on.
+                await script(page)(
+                    "chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true})"
+                )
                 await script(page)(
                     "chrome.developerPrivate.updateExtensionConfiguration("
                     f"{{extensionId: {json.dumps(extension)}, incognitoAccess: true}})"

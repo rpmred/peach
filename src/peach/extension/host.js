@@ -97,7 +97,7 @@ export class Session {
 
   /** A fresh world in the page that the page's own scripts cannot see into. */
   async world(surface) {
-    const made = await this.command(surface, "Page.createIsolatedWorld", {frameId: surface.frame, worldName: "peach"});
+    const made = await this.command(surface, "Page.createIsolatedWorld", {frameId: surface.frame});
     return made.executionContextId;
   }
 
