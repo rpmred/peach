@@ -114,6 +114,14 @@ PAGES.update(
         "/small": "<title>Small plan</title><h1>Small plan</h1><p>The small plan is 12 a month.</p>",
         "/medium": "<title>Medium plan</title><h1>Medium plan</h1><p>The medium plan is 9 a month.</p>",
         "/large": "<title>Large plan</title><h1>Large plan</h1><p>The large plan is 15 a month.</p>",
+        # The same comparison where each link carries the thing's own name, as many real lists do.
+        # The judge's "not opened" line says nothing here, so this task is counted apart from the one above.
+        "/bikes": "<title>Bikes</title><h1>Bikes for hire</h1>"
+        "<ul><li><a href='/city'>City bike</a></li><li><a href='/road'>Road bike</a></li>"
+        "<li><a href='/cargo'>Cargo bike</a></li></ul>",
+        "/city": "<title>City bike</title><h1>City bike</h1><p>The city bike is 14 a day.</p>",
+        "/road": "<title>Road bike</title><h1>Road bike</h1><p>The road bike is 22 a day.</p>",
+        "/cargo": "<title>Cargo bike</title><h1>Cargo bike</h1><p>The cargo bike is 11 a day.</p>",
         # A notice over the whole page that has to be closed first.
         "/store": "<title>Store</title><h1>Store</h1><a href='/delivery'>Delivery times</a>"
         "<div id='notice' style='position:fixed;inset:0;background:white'><p>We use cookies.</p>"
@@ -174,6 +182,11 @@ TASKS = {
         "/plans",
         "say which phone plan is the cheapest and what it costs a month.",
         says("medium", r"\b9\b"),
+    ),
+    "compare three pages whose links have their own names": (
+        "/bikes",
+        "say which bike is the cheapest to hire and what it costs a day.",
+        says("cargo", r"\b11\b"),
     ),
     "a notice covers the page": (
         "/store",
