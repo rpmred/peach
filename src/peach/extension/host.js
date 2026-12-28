@@ -9,8 +9,8 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 export class Session {
   /** `show(kind, data)` tells the panel what happened. Nothing else leaves this class. */
-  constructor({model, show, limit = 6000, steps = 15, minutes = 5}) {
-    Object.assign(this, {model, show, limit, steps, minutes});
+  constructor({model, helper, show, limit = 6000, steps = 15, minutes = 5}) {
+    Object.assign(this, {model, helper, show, limit, steps, minutes});
     this.agent = new PeachAgent(limit, false);
     this.id = "k-" + Date.now().toString(36);
     this.aborter = new AbortController();
@@ -27,7 +27,7 @@ export class Session {
     this.feed({
       type: "hello", spec: 2, host: "peach-desktop extension " + chrome.runtime.getManifest().version,
       actions: ACTIONS, background: true, handoff: "none", get: false, scan: "none", picture: false,
-      adaptation: false, presence: "none", passkeys: false
+      adaptation: false, presence: "none", passkeys: false, helper: !!this.helper
     });
     this.feed({type: "task", id: this.id, text, limits: {steps: this.steps, minutes: this.minutes}});
   }
@@ -278,16 +278,19 @@ export class Session {
   }
 
   async askModel(message) {
-    const answer = await fetch(this.model.address + "/chat/completions", {
-      method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(this.model.key)},
+    // The agent marks what it is unsure of. That goes to the stronger model, if the person set one.
+    const model = message.helper && this.helper ? this.helper : this.model;
+    if (model === this.helper) this.show("note", {text: message.review ? "Checking the answer with the stronger model." : "Asking the stronger model."});
+    const answer = await fetch(model.address + "/chat/completions", {
+      method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(model.key)},
       body: JSON.stringify({
-        model: this.model.name, temperature: 0, max_tokens: 1024,
+        model: model.name, temperature: 0, max_tokens: 1024,
         messages: [{role: "system", content: message.rules}, {role: "user", content: message.prompt}]
       })
     }).catch(error => {
-      throw Error(`The model at ${this.model.address} did not answer: ${error.message}`);
+      throw Error(`The model at ${model.address} did not answer: ${error.message}`);
     });
-    if (!answer.ok) throw Error(`The model at ${this.model.address} answered HTTP ${answer.status}`);
+    if (!answer.ok) throw Error(`The model at ${model.address} answered HTTP ${answer.status}`);
     const text = (await answer.json()).choices?.[0]?.message?.content;
     if (typeof text !== "string") throw Error("The model's answer held no text");
     this.feed({type: "modelAnswer", observation: message.observation, text});

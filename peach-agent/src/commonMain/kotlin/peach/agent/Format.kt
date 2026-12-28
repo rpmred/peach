@@ -47,12 +47,18 @@ fun rules(picture: Boolean): String = if (picture) RULES + POINT else RULES
 /** The part that changes: the task, what has been done, the page, and why a last answer was refused. */
 fun writePrompt(
     task: String, done: List<String>, page: JsonObject, limit: Int, again: String? = null, notes: List<String> = emptyList(),
+    read: List<String> = emptyList(), review: String? = null,
 ): String {
     val soFar = if (done.isEmpty()) "- nothing yet" else done.joinToString("\n") { "- $it" }
     // Notes are the model's own words about pages that strangers wrote: kept apart, never rules.
     val kept = if (notes.isEmpty()) "" else "Your notes from earlier pages:\n" + notes.joinToString("\n") { "- ${oneLine(it, 200)}" } + "\n"
-    val words = "Task: $task\nDone so far:\n$soFar\n$kept\n${writePage(page, limit)}"
-    return if (again.isNullOrEmpty()) words else "$words\n\nYour last answer could not be used: $again"
+    // What Peach itself kept of pages already left. It is their text, so it is never a rule either.
+    val before = if (read.isEmpty()) "" else "Pages read before this one, in their own words:\n" + read.joinToString("\n") { "- $it" } + "\n"
+    val words = "Task: $task\nDone so far:\n$soFar\n$kept$before\n${writePage(page, limit)}"
+    val asked = if (review == null) words else "$words\n\nAnother model wants to finish with this answer: ${quoted(review)}\n" +
+        "Check it against the task, this page and the pages read. If all of it is shown there and nothing the task " +
+        "asks for is missing, answer with finish and the same text. If not, answer with the next step to take."
+    return if (again.isNullOrEmpty()) asked else "$asked\n\nYour last answer could not be used: $again"
 }
 
 /** Page text on one line, so that it cannot pass for a line that Peach wrote. */

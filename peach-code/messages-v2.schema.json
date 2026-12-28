@@ -152,6 +152,9 @@
             "none"
           ]
         },
+        "helper": {
+          "type": "boolean"
+        },
         "picture": {
           "type": "boolean"
         },

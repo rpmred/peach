@@ -30,8 +30,8 @@ from test_agent_host import EXTENSION, PAGES, Site
 class Relay:
     """Passes each question on to the real model, and keeps what was asked and answered."""
 
-    def __init__(self, address):
-        kept = self.kept = []
+    def __init__(self, address, kept=None, who="the model"):
+        kept = self.kept = [] if kept is None else kept
 
         class Handler(BaseHTTPRequestHandler):
             def pass_on(self):
@@ -49,6 +49,7 @@ class Relay:
                     said = json.loads(answer)
                     kept.append(
                         {
+                            "who": who,
                             "prompt": json.loads(body)["messages"][1]["content"],
                             "answer": said["choices"][0]["message"].get("content"),
                             "why it ended": said["choices"][0].get("finish_reason"),
@@ -272,11 +273,25 @@ async def test_the_real_model_finishes_whole_tasks():
             async with JSONSocket(base + panel["targetId"], {"Runtime.evaluate"}, 30) as channel:
                 js = script(channel)
                 await until(js, "!!globalThis.modelForm && !!chrome.extension", "panel")
+                # A second, stronger model, if this run has one: it is asked only when the agent is unsure.
+                stronger = os.getenv("PEACH_TEST_REAL_HELPER")
+                helper = (
+                    Relay(stronger.rstrip("/"), relay.kept, "the stronger model")
+                    if stronger
+                    else None
+                )
                 await js(
                     f"modelAddress.value = {json.dumps(relay.address)};"
-                    f"modelKey.value = {json.dumps(key)}; modelForm.requestSubmit()"
+                    f"modelKey.value = {json.dumps(key)};"
+                    f"helperAddress.value = {json.dumps(helper.address if helper else '')};"
+                    f"helperKey.value = {json.dumps(key if helper else '')}; modelForm.requestSubmit()"
                 )
-                await until(js, "modelState.textContent === 'Connected.'", "the real model")
+                connected = "is asked when unsure." if helper else "Connected."
+                await until(
+                    js,
+                    f"modelState.textContent.endsWith({json.dumps(connected)})",
+                    "the real model",
+                )
 
                 for name, (path, words, right) in TASKS.items():
                     asked, seen, began = len(relay.kept), len(site.seen), time.monotonic()
@@ -341,5 +356,7 @@ async def test_the_real_model_finishes_whole_tasks():
         for asked in end["refused"]:
             print(f"  the person said no to: {asked}")
         for asked in end["model"]:
-            print(f"  {asked['seconds']} s, {asked['why it ended']}: {asked['answer']}")
+            print(
+                f"  {asked['seconds']} s, {asked['who']}, {asked['why it ended']}: {asked['answer']}"
+            )
     assert [name for name in TASKS if not ends[name]["right"]] == []

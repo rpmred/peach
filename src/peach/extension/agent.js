@@ -2,7 +2,7 @@
 import {Session, models} from "./host.js";
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
-let session, asked, model;
+let session, asked, model, helper;
 
 function line(parent, tag, text) {
   const node = document.createElement(tag);
@@ -17,8 +17,8 @@ function update() {
   ui.answerForm.hidden = !asked;
 }
 
-async function connect(address, key, wanted) {
-  model = null;
+async function connect(address, key, wanted, helperAddress = "", helperKey = "") {
+  model = helper = null;
   ui.modelName.replaceChildren();
   ui.modelName.disabled = true;
   ui.modelState.textContent = "Connecting…";
@@ -30,17 +30,30 @@ async function connect(address, key, wanted) {
     ui.modelName.value = names.includes(wanted) ? wanted : names[0];
     ui.modelName.disabled = false;
     model = {address, key, name: ui.modelName.value};
-    await chrome.storage.local.set({model});
+    await chrome.storage.local.set({model, helper: {address: helperAddress, key: helperKey}});
     ui.modelState.textContent = "Connected.";
   } catch (error) {
     ui.modelState.textContent = `No model answered at ${address}: ${error.message}`;
+    update();
+    return;
+  }
+  if (helperAddress) {
+    try {
+      const names = await models(helperAddress, helperKey);
+      if (!names.length) throw Error("it offers no model");
+      helper = {address: helperAddress, key: helperKey, name: names[0]};
+      ui.modelState.textContent = `Connected. ${names[0]} is asked when unsure.`;
+    } catch (error) {
+      ui.modelState.textContent = `Connected, but no stronger model answered at ${helperAddress}: ${error.message}`;
+    }
   }
   update();
 }
 
 ui.modelForm.onsubmit = event => {
   event.preventDefault();
-  connect(ui.modelAddress.value.trim().replace(/\/+$/, ""), ui.modelKey.value);
+  connect(ui.modelAddress.value.trim().replace(/\/+$/, ""), ui.modelKey.value, undefined,
+    ui.helperAddress.value.trim().replace(/\/+$/, ""), ui.helperKey.value);
 };
 ui.modelName.onchange = () => {
   model = {...model, name: ui.modelName.value};
@@ -87,7 +100,7 @@ ui.taskForm.onsubmit = async event => {
       "Open chrome://extensions, choose Details for Peach Companion, and switch on “Allow in Incognito”.");
     return;
   }
-  session = new Session({model, show});
+  session = new Session({model, helper, show});
   ui.agentState.textContent = "Working…";
   update();
   session.start(ui.task.value.trim());
@@ -112,10 +125,12 @@ ui.answerNo.onclick = () => answer("no");
 // Closing the panel ends the task, because the host lives in this page.
 addEventListener("pagehide", () => session?.stop());
 
-const saved = (await chrome.storage.local.get("model")).model;
+const {model: saved, helper: savedHelper} = await chrome.storage.local.get(["model", "helper"]);
 if (saved?.address) {
   ui.modelAddress.value = saved.address;
   ui.modelKey.value = saved.key ?? "";
-  connect(saved.address, saved.key ?? "", saved.name);
+  ui.helperAddress.value = savedHelper?.address ?? "";
+  ui.helperKey.value = savedHelper?.key ?? "";
+  connect(saved.address, saved.key ?? "", saved.name, savedHelper?.address ?? "", savedHelper?.key ?? "");
 }
 update();

@@ -36,6 +36,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
 
     private var hostPictures = true
     private var canHandOver = true
+
+    /** Whether the host has a second, stronger model to ask when this one is not to be trusted. */
+    private var hasHelper = false
     private var actions: Set<String> = emptySet()
 
     private var task: String? = null
@@ -79,6 +82,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
 
     /** What the model chose to keep from pages it no longer sees. Its own words, not facts. */
     private val notes = mutableListOf<String>()
+
+    /** The pages this job has left, kept by Peach itself. */
+    private val read = mutableListOf<PageRead>()
+    private var reviewed = false
     private val done = mutableListOf<Step>()
     private var counter = 0
 
@@ -91,6 +98,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
                 .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.toSet()
             hostPictures = event.flag("picture")
             canHandOver = event.text("handoff") == "live"
+            hasHelper = event.flag("helper")
             return emptyList()
         }
         if (type == "grant") {
@@ -139,7 +147,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); held = null; agreed.clear()
+        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); reviewed = false; held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -159,8 +167,19 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private fun seen(event: JsonObject): List<JsonObject> {
         if (waiting != Waiting.Observation) return emptyList()
         if (event.text("surface") != surface) return emptyList()
+        // A page that is being left is kept, the newest copy of each address and the last six.
+        page?.let { before ->
+            if (before.text("url") != event.text("url")) {
+                read.removeAll { it.url == before.text("url") }
+                read += pageRead(before)
+                if (read.size > 6) read.removeAt(0)
+            }
+        }
+        // The page now on screen is shown in full, so its older copy is not shown beside it.
+        read.removeAll { it.url == event.text("url") }
         page = event
         askedAgain = false
+        reviewed = false
         val barrier = event["barrier"] as? JsonObject
         return when (val kind = barrier?.text("kind") ?: "unknown") {
             // A dead link is a wrong turn, not a refusal: the agent can go back and try another way.
@@ -191,6 +210,18 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val noted = said.text("note")?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() }
         if (action == "finish") {
             val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
+            // A figure that is on no page the job read was made up. It is never given as the answer.
+            val heard = done.filter { it.action == "ask" }.mapNotNull { it.value }
+            unfounded(text, read.map { it.text } + pageRead(shown).text + objects(shown["elements"]).mapNotNull { it.text("name") } + words + heard)?.let { figure ->
+                if (askedAgain) return finish("needs_person", "I am not sure of the answer. What I had was: ${oneLine(text, 300)} But $figure is on no page I read.")
+                askedAgain = true
+                return askModel("Your answer has $figure, which is on no page you have read. Open the page that shows it, or ask.")
+            }
+            // With a stronger model at hand, it checks the answer once before the person sees it.
+            if (hasHelper && !reviewed) {
+                reviewed = true
+                return askModel(review = text)
+            }
             return finish("done", text, shown.text("id"))
         }
         if (action == "ask") {
@@ -536,7 +567,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         return listOf(message("observe") { put("surface", on); put("limit", limit); put("picture", picture) })
     }
 
-    private fun askModel(again: String? = null): List<JsonObject> {
+    private fun askModel(again: String? = null, review: String? = null): List<JsonObject> {
         val shown = page ?: return emptyList()
         waiting = Waiting.Model
         // Only the newest step says what the model expected of it, beside the page that resulted.
@@ -549,8 +580,13 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             put("steps_left", stepsLeft)
             put("rules", rules(picture))
             if (notes.isNotEmpty()) putJsonArray("notes") { notes.forEach { add(it) } }
-            put("prompt", writePrompt(words, lines, shown, limit, again, notes))
+            val before = read.map { it.line(words) }
+            if (before.isNotEmpty()) putJsonArray("read") { before.forEach { add(it) } }
+            put("prompt", writePrompt(words, lines, shown, limit, again, notes, before, review))
             again?.let { put("again", it) }
+            review?.let { put("review", it) }
+            // Asked a second time, or asked to check an answer: this goes to the stronger model if there is one.
+            if (hasHelper && (again != null || review != null)) put("helper", true)
         })
     }
 
