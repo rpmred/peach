@@ -252,6 +252,9 @@ class AgentTest {
         val agent = started(steps = 1)
         click(agent, "o-1", "e1")
         agent.on(page("o-2", title = "Loading", shift = 2))
+        val told = agent.on(answer("o-2", """{"action":"click","ref":"e3"}""")).single()
+        assertEquals("askModel", told.kind)
+        assertTrue(told.str("prompt").endsWith("No steps are left. Finish if the page shows the answer, or ask."))
         val finished = agent.on(answer("o-2", """{"action":"click","ref":"e3"}""")).single()
         assertEquals("stopped", finished.str("outcome"))
         assertTrue("limit" in finished.str("text"))
@@ -265,8 +268,66 @@ class AgentTest {
             assertEquals("observe", agent.on(decision(proposal.str("id"), "stale")).single().kind)
             agent.on(page("o-${round + 1}", title = "Round $round"))
         }
+        assertEquals("askModel", agent.on(answer("o-3", """{"action":"click","ref":"e1"}""")).single().kind)
         val finished = agent.on(answer("o-3", """{"action":"click","ref":"e1"}""")).single()
         assertEquals("stopped", finished.str("outcome"))
+    }
+
+    @Test
+    fun aStepThePersonApprovedAndThatThenFailedIsNotCalledARefusal() {
+        val agent = started()
+        val proposal = agent.on(answer("o-1", """{"action":"click","ref":"e1"}""")).single()
+        assertEquals(emptyList(), agent.on(decision(proposal.str("id"), "needs_approval")))
+        assertEquals(emptyList(), agent.on(decision(proposal.str("id"), "ready")))
+        assertEquals("observe", agent.on(receipt(proposal.str("id"), "failed", "none")).single().kind)
+        val shown = agent.on(page("o-2", shift = 2)).single()
+        assertEquals(listOf("click \"Track\" (not done: it did not reach the page)"), shown.doneLines)
+    }
+
+    @Test
+    fun aGrantThatArrivesBeforeItsTaskStillCounts() {
+        val agent = Agent()
+        agent.on(hello())
+        assertEquals(emptyList(), agent.on(grantWithAccount))
+        agent.on(task())
+        agent.on(page("o-1"))
+        assertEquals("ask", click(agent, "o-1", "e1", "applied", "none").single().kind)
+    }
+
+    @Test
+    fun scrollingTwiceAndWaitingForALoadingPageAreNotCircles() {
+        val agent = started()
+        repeat(3) { round ->
+            val scroll = agent.on(answer("o-${round + 1}", """{"action":"scroll","by":"page"}""")).single()
+            assertEquals("proposal", scroll.kind)
+            agent.on(decision(scroll.str("id"), "ready"))
+            agent.on(receipt(scroll.str("id"), "applied", "scrolled"))
+            agent.on(page("o-${round + 2}"))
+        }
+        val loading = JsonObject(page("o-9") + ("load" to Json.parseToJsonElement("\"loading\"")))
+        val waits = Agent()
+        waits.on(hello())
+        waits.on(task())
+        waits.on(loading)
+        repeat(3) {
+            val wait = waits.on(answer("o-9", """{"action":"wait","for":"settled"}""")).single()
+            assertEquals("proposal", wait.kind)
+            waits.on(decision(wait.str("id"), "ready"))
+            waits.on(receipt(wait.str("id"), "applied", "none"))
+            waits.on(loading)
+        }
+    }
+
+    @Test
+    fun anEventAboutAnotherPageBeforeTheAgentHasOneIsIgnored() {
+        val agent = Agent()
+        agent.on(hello())
+        val question = agent.on(task(surface = false)).single()
+        assertEquals(emptyList(), agent.on(json("""{"type":"control","surface":"s-9","holder":"user","reason":"test"}""")))
+        val open = agent.on(reply(question, "text", "parcels.example")).single()
+        agent.on(decision(open.str("id"), "ready"))
+        agent.on(json("""{"type":"surface","surface":"s-1","owner":"agent","visible":false}"""))
+        assertEquals("observe", agent.on(receipt(open.str("id"), "applied", "navigated")).single().kind)
     }
 
     @Test
@@ -276,7 +337,7 @@ class AgentTest {
         assertEquals(emptyList(), refused.on(decision(first.str("id"), "needs_presence")))
         val denied = refused.on(decision(first.str("id"), "denied")).single()
         assertEquals("needs_person", denied.str("outcome"))
-        assertTrue("said no" in denied.str("text"))
+        assertTrue("not confirmed" in denied.str("text"))
 
         val failed = started()
         val second = failed.on(answer("o-1", """{"action":"click","ref":"e1"}""")).single()

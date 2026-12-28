@@ -43,6 +43,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var stepsLeft = 0
     private var lastLook = false
     private var account = false
+    private val accountByTask = mutableMapOf<String, Boolean>()
     private var waiting = Waiting.Nothing
     private var personHolds = false
     private var page: JsonObject? = null
@@ -76,14 +77,17 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             canHandOver = event.text("handoff") == "live"
             return emptyList()
         }
+        if (type == "grant") {
+            // A grant may arrive before its task does, so it is kept by the task it names.
+            val about = event.text("task") ?: return emptyList()
+            accountByTask[about] = event.flag("account")
+            if (about == task) account = event.flag("account")
+            return emptyList()
+        }
         if (type == "task") return begin(event)
         val current = task ?: return emptyList()
         return when (type) {
             "stop" -> if (event.text("task") == current) stopped(event.text("reason") ?: "person") else emptyList()
-            "grant" -> {
-                if (event.text("task") == current) account = event.flag("account")
-                emptyList()
-            }
             "surface" -> {
                 if (surface == null && event.text("owner") == "agent") surface = event.text("surface")
                 emptyList()
@@ -112,7 +116,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         words = event.text("text") ?: ""
         surface = event.text("surface")
         stepsLeft = steps
-        lastLook = false; account = false; personHolds = false
+        lastLook = false; account = accountByTask[id] ?: false; personHolds = false
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
@@ -173,7 +177,11 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             return listOf(ask(text))
         }
         // The limit on steps has been reached. This look was only for an answer.
-        if (lastLook) return finish("stopped", "The limit on steps was reached. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+        if (lastLook) {
+            if (askedAgain) return finish("stopped", "The limit on steps was reached. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+            askedAgain = true
+            return askModel("No steps are left. Finish if the page shows the answer, or ask.")
+        }
         if (action !in actions) return invalid("This browser cannot do \"$action\".")
 
         val needs = fields(action, answer, shown) ?: return invalid(
@@ -194,7 +202,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val key = "${site(shown.text("url") ?: "")}|$action|$what|${value ?: ""}"
         if (key in mayHaveBeenSent) return invalid("That step may already have been sent. It is not repeated.")
         val move = fingerprint(shown) + key
-        if (move == lastMove) {
+        // Waiting again for a page that is still loading is not going in a circle.
+        val stillLoading = action == "wait" && shown.text("load") == "loading"
+        if (move == lastMove && !stillLoading) {
             if (circled) {
                 waiting = Waiting.Reply
                 questionIsAbout = "model"
@@ -253,6 +263,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val sent = step ?: return emptyList()
         return when (val decision = event.text("decision")) {
             "ready" -> {
+                // If the person was asked, this is their yes.
+                personWasAsked = false
                 waiting = Waiting.Receipt
                 emptyList()
             }
@@ -263,7 +275,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             }
             "denied" -> finish(
                 "needs_person",
-                (if (personWasAsked) "You said no to this step: " else "This step is outside what the job allows: ") + sent.line()
+                (if (personWasAsked) "This step was not confirmed: " else "This step is outside what the job allows: ") + sent.line()
             )
             "stale", "unavailable" -> {
                 if (surface == null) return finish("failed", "The first page could not be opened: ${sent.line()}")
@@ -289,21 +301,24 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val unknown = result == "outcome_unknown" ||
             (nothingSeen && (stepSubmits == "yes" || (stepSubmits == "unsure" && account)))
         proposal = null
-        if (result == "failed" && personWasAsked) {
-            sent.note = "not done: the person said no"
+        // The person was asked and no yes followed: a no, or a fingerprint that did not match.
+        if (result == "failed" && personWasAsked && event["presence"] == null) {
+            sent.note = "not done: not confirmed"
             done += sent
-            return finish("needs_person", "You said no to this step: ${writeStep(sent.action, sent.target, sent.value)}")
+            return finish("needs_person", "This step was not confirmed: ${writeStep(sent.action, sent.target, sent.value)}")
         }
         sent.note = when {
             unknown -> "may or may not have been sent"
             nothingSeen -> "nothing on the page changed"
             result == "applied" && event["matches"] == JsonPrimitive(false) -> "the field does not hold it"
             result == "applied" -> null
-            result == "interrupted" -> "interrupted before it finished"
+            result == "interrupted" -> "not done: interrupted"
             else -> "not done: it did not reach the page"
         }
         done += sent
         if (unknown) mayHaveBeenSent += stepKey
+        // A scroll moved the page even if it is listed the same way, so the next one is no circle.
+        if (event.text("effect") == "scrolled") lastMove = null
         used()
         if (wasOpen && (result != "applied" || surface == null)) {
             return finish("failed", "The first page could not be opened: ${sent.line()}")
@@ -351,7 +366,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     }
 
     private fun control(event: JsonObject): List<JsonObject> {
-        if (surface != null && event.text("surface") != surface) return emptyList()
+        // With no page of its own yet, no page is the agent's to lose or get back.
+        if (surface == null || event.text("surface") != surface) return emptyList()
         return when (event.text("holder")) {
             "user" -> {
                 personHolds = true
@@ -382,7 +398,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     }
 
     private fun handedOver(event: JsonObject): List<JsonObject> {
-        if (event.text("to") != "user") return emptyList()
+        if (event.text("to") != "user" || event.text("surface") != surface) return emptyList()
         if (event.text("result") == "live") {
             personHolds = true
             if (waiting == Waiting.Model || waiting == Waiting.Observation) waiting = Waiting.Person
