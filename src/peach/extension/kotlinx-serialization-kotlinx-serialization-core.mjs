@@ -1263,9 +1263,9 @@ protoOf(MapLikeSerializer).wm = function (decoder, builder, startIndex, size) {
     throw IllegalArgumentException_init_$Create$(toString(message));
   }
   var progression = step(until(0, imul(size, 2)), 2);
-  var inductionVariable = progression.t_1;
-  var last = progression.u_1;
-  var step_0 = progression.v_1;
+  var inductionVariable = progression.p_1;
+  var last = progression.q_1;
+  var step_0 = progression.r_1;
   if (step_0 > 0 && inductionVariable <= last || (step_0 < 0 && last <= inductionVariable))
     do {
       var index = inductionVariable;
