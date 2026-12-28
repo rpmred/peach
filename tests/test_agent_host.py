@@ -317,6 +317,9 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 assert await js("outcome.querySelector('a').href") == site.address + "/holiday"
                 assert await js(steps) == ['click "Opening hours"', 'click "Holiday hours"']
                 assert [m["model"] for m in model.asked] == ["second"] * 3
+                assert all(
+                    m["chat_template_kwargs"] == {"enable_thinking": False} for m in model.asked
+                )
                 pages = [line for line in site.seen if line.split()[1] in PAGES]
                 assert pages == ["GET /", "GET /hours", "GET /holiday"]
                 # The clicks were real input, and the page was in a private window.

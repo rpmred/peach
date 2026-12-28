@@ -278,6 +278,8 @@ export class Session {
       method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(this.model.key)},
       body: JSON.stringify({
         model: this.model.name, temperature: 0, max_tokens: 1024,
+        // The scores were taken with the model's thinking off, so the host asks for the same.
+        chat_template_kwargs: {enable_thinking: false},
         messages: [{role: "system", content: message.rules}, {role: "user", content: message.prompt}]
       })
     }).catch(error => {
