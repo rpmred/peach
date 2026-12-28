@@ -77,6 +77,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private var circled = false
     private val mayHaveBeenSent = mutableSetOf<String>()
 
+    /** Whether this job has sent data, or may have. After that a refused answer is not retried. */
+    private var sentSomething = false
+
     /** How often each step was taken from each page, to notice a circle that is longer than one step. */
     private val tried = mutableMapOf<String, Int>()
 
@@ -86,8 +89,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     /** The pages this job has left, kept by Peach itself. */
     private val read = mutableListOf<PageRead>()
 
-    /** How often this job's answer has been judged, and the answer now with the judge. */
-    private var judged = 0
+    /** How often this job's answer has been judged and refused, and the answer now with the judge. */
+    private var refusals = 0
     private var answerHeld: String? = null
     private val done = mutableListOf<Step>()
     private var counter = 0
@@ -150,7 +153,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
-        mayHaveBeenSent.clear(); notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); judged = 0; answerHeld = null; held = null; agreed.clear()
+        mayHaveBeenSent.clear(); sentSomething = false; notAllowed.clear(); done.clear(); tried.clear(); notes.clear(); read.clear(); refusals = 0; answerHeld = null; held = null; agreed.clear()
         if (surface != null) return observe()
         // No page was shared. The job starts at an address in the person's own words, and a model
         // is never asked for one, because models make addresses up.
@@ -214,8 +217,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (action == "finish") {
             val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
             // Every answer is judged once more before the person sees it, as Browser Use and Skyvern do.
-            if (judged < 2) return askJudge(text)
-            return finish("done", text, shown.text("id"))
+            return askJudge(text)
         }
         if (action == "ask") {
             val text = answer.text("text") ?: return invalid("An ask needs its question in text.")
@@ -383,9 +385,10 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val wasOpen = proposal?.text("type") == "open"
         val result = event.text("result")
         val nothingSeen = result == "applied" && event.text("effect") == "none"
+        val sends = stepSubmits == "yes" || (stepSubmits == "unsure" && maySend)
         // Data may have gone out with nothing to see. Section 7 counts that as not knowing.
-        val unknown = result == "outcome_unknown" ||
-            (nothingSeen && (stepSubmits == "yes" || (stepSubmits == "unsure" && maySend)))
+        val unknown = result == "outcome_unknown" || (nothingSeen && sends)
+        if (unknown || (result == "applied" && sends)) sentSomething = true
         proposal = null
         // The person was asked and no yes followed: a no, or a fingerprint that did not match.
         if (result == "failed" && personWasAsked && event["presence"] == null) {
@@ -484,7 +487,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
             "user" -> {
                 personHolds = true
                 // Whatever the model was asked is void: the page is no longer the one it saw.
-                if (waiting == Waiting.Model || waiting == Waiting.Observation) waiting = Waiting.Person
+                if (waiting == Waiting.Model || waiting == Waiting.Judge || waiting == Waiting.Observation) waiting = Waiting.Person
                 emptyList()
             }
             // Only the host says the page is the agent's again, and the agent looks before it acts.
@@ -513,7 +516,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (event.text("to") != "user" || event.text("surface") != surface) return emptyList()
         if (event.text("result") == "live") {
             personHolds = true
-            if (waiting == Waiting.Model || waiting == Waiting.Observation) waiting = Waiting.Person
+            if (waiting == Waiting.Model || waiting == Waiting.Judge || waiting == Waiting.Observation) waiting = Waiting.Person
             return emptyList()
         }
         // The host could not hand the page over, so nobody can pass the wall the agent is waiting at.
@@ -564,7 +567,6 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private fun askJudge(text: String): List<JsonObject> {
         val shown = page ?: return emptyList()
         waiting = Waiting.Judge
-        judged += 1
         answerHeld = text
         return listOf(message("askModel") {
             put("observation", shown.text("id") ?: "")
@@ -586,10 +588,14 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (event.text("observation") != shown.text("id")) return emptyList()
         val text = answerHeld ?: return emptyList()
         val said = readAnswer(event.text("text") ?: "", "success")
-        val passed = (said?.get("success") as? JsonPrimitive)?.let { !it.isString && it.content == "true" } == true
+        // A yes beside a point that is not shown is not a yes.
+        val shownAll = objects(said?.get("key_points")).none { (it["shown"] as? JsonPrimitive)?.content == "false" }
+        val passed = shownAll && (said?.get("success") as? JsonPrimitive)?.let { !it.isString && it.content == "true" } == true
         if (passed) return finish("done", text, shown.text("id"))
         val why = said?.text("failure_reason")?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() }
-        if (said == null || judged >= 2 || stepsLeft <= 0) {
+        refusals += 1
+        // Once something was sent, or may have been, "go on" could send it twice. Then the person decides.
+        if (said == null || refusals >= 2 || stepsLeft <= 0 || sentSomething) {
             return finish("needs_person", "I am not sure. What I had was: ${oneLine(text, 300)}" + (why?.let { " The check said: $it" } ?: ""))
         }
         return askModel("A check of your answer ${quoted(oneLine(text, 200))} did not pass: ${(why ?: "it is not shown by the pages read").trimEnd('.')}. Take the next step, or ask.")
