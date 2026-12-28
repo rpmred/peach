@@ -138,6 +138,11 @@ def check():
     assert page.open(address + "/") is None
     assert page.status == 200, page.status
 
+    # What this engine's world keeps from one call to the next.
+    page.evaluate("globalThis.a = 1; window.b = 2; var c = 3; self.d = new Map([[1, document.body]]); '1'", "reader")
+    print("WORLD KEEPS", page.evaluate(
+        "JSON.stringify([typeof globalThis.a, typeof window.b, typeof c, typeof self.d, globalThis === window])", "reader"))
+
     # The same page.js that the Chrome host uses reads this page.
     read = page.run('collect("o-1")')
     assert read["title"] == "Parcel office", read
