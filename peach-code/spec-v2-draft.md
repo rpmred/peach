@@ -818,6 +818,10 @@ What the systems allow:
 
 **The first test** is on a real phone: start a job, leave the app, lock the screen, and see whether the page keeps working and what the page can notice.
 
+**First result, 28 December, on a Xiaomi 15T Pro with Android 17:** it keeps working. A test program (branch `android-away-trial`) held a page on a display that exists only in memory, with a service and a notification. It read the page and pressed its button in 42 rounds of 42: with the app in front, after leaving it, with the screen locked, and in Android's deep sleep mode, which we forced. The page was told all along that it was visible and had the focus, and the press counted as a real touch.
+* **What this does not show.** It was Android's WebView and not a browser of our own. The screen was off for under three minutes, on the cable, with the processor kept awake on purpose. Pages from the internet loaded without an error, but we did not check what was in them.
+* **What a site could notice:** pictures were drawn 120 times a second while the phone was locked, and 60 to 120 while it was in use. That also costs battery, so the browser should slow it to an ordinary, steady rate.
+
 ## 20. Passkeys on Android
 
 The site asks, Android shows its own sheet, and the person approves. The agent sees a `login` barrier and then a signed-in page. It never sees, picks or approves a passkey. This is separate from the presence proof in section 8a, which is Peach's own check and is not a sign-in.
