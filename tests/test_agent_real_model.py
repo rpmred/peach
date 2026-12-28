@@ -37,7 +37,8 @@ class Relay:
             def pass_on(self):
                 size = int(self.headers.get("Content-Length", 0))
                 body = self.rfile.read(size) if size else None
-                headers = {"Content-Type": "application/json"}
+                # A named client: one provider answers 404 to Python's own name.
+                headers = {"Content-Type": "application/json", "User-Agent": "peach-test/1"}
                 headers["Authorization"] = self.headers.get("Authorization", "")
                 request = urllib.request.Request(  # noqa: S310 - the address is this machine's
                     address + self.path.removeprefix("/v1"), body, headers
@@ -284,7 +285,8 @@ async def test_the_real_model_finishes_whole_tasks():
                     f"modelAddress.value = {json.dumps(relay.address)};"
                     f"modelKey.value = {json.dumps(key)};"
                     f"helperAddress.value = {json.dumps(helper.address if helper else '')};"
-                    f"helperKey.value = {json.dumps(key if helper else '')}; modelForm.requestSubmit()"
+                    f"helperKey.value = {json.dumps(os.getenv('PEACH_TEST_REAL_HELPER_KEY', key) if helper else '')};"
+                    "modelForm.requestSubmit()"
                 )
                 connected = "is asked when unsure." if helper else "Connected."
                 await until(
@@ -292,6 +294,15 @@ async def test_the_real_model_finishes_whole_tasks():
                     f"modelState.textContent.endsWith({json.dumps(connected)})",
                     "the real model",
                 )
+                # A provider with many models: the one to ask is chosen in the panel, as a person would.
+                if wanted := os.getenv("PEACH_TEST_REAL_HELPER_MODEL"):
+                    await js(
+                        f"helperName.value = {json.dumps(wanted)}; helperName.dispatchEvent(new Event('change'))"
+                    )
+                    said = f"Connected. {wanted} is asked when unsure."
+                    await until(
+                        js, f"modelState.textContent === {json.dumps(said)}", "the stronger model"
+                    )
 
                 for name, (path, words, right) in TASKS.items():
                     asked, seen, began = len(relay.kept), len(site.seen), time.monotonic()

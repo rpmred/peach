@@ -29,7 +29,7 @@ jobs:
       matrix:
         # One run says little: the same code has passed and failed the same task. So three each.
         round: [1, 2, 3]
-        run: [4B alone, 9B alone, 4B with 9B to ask]
+        run: [4B alone, 9B alone, 4B with 9B to ask, 4B with qwen4-max to ask]
         include:
           - run: 4B alone
             model: Qwen3.5-4B
@@ -38,12 +38,19 @@ jobs:
           - run: 4B with 9B to ask
             model: Qwen3.5-4B
             helper: Qwen3.5-9B
+          # A frontier model at a provider, asked only at unsure moments. Only the test pages' text goes there.
+          - run: 4B with qwen4-max to ask
+            model: Qwen3.5-4B
+            cloud: qwen4-max
     env:
       # The 4B is the file that was scored in step 1. The 9B is twice the size.
       Qwen3.5-4B: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
       Qwen3.5-9B: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
       MODEL_FILE: ${{ matrix.model }}
       HELPER_FILE: ${{ matrix.helper }}
+      CLOUD: ${{ matrix.cloud }}
+      CLOUD_KEY: ${{ secrets.PEACH_HELPER_KEY }}
+      CLOUD_ADDRESS: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -85,6 +92,14 @@ jobs:
             LLAMA_API_KEY="$key" nohup "$server" --host 127.0.0.1 --port 8081 --offline --no-webui \
               --cors-origins localhost --reasoning off -np 1 -c 8192 -t "$(nproc)" \
               -m "$RUNNER_TEMP/helper.gguf" > "$RUNNER_TEMP/helper.log" 2>&1 &
+          fi
+          if [ -n "$CLOUD" ]; then
+            [ -n "$CLOUD_KEY" ] || { echo "No PEACH_HELPER_KEY secret"; exit 1; }
+            {
+              echo "PEACH_TEST_REAL_HELPER=$CLOUD_ADDRESS"
+              echo "PEACH_TEST_REAL_HELPER_KEY=$CLOUD_KEY"
+              echo "PEACH_TEST_REAL_HELPER_MODEL=$CLOUD"
+            } >> "$GITHUB_ENV"
           fi
           for port in 8080 ${HELPER_FILE:+8081}; do
             for _ in $(seq 1 180); do

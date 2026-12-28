@@ -284,7 +284,8 @@ export class Session {
     const answer = await fetch(model.address + "/chat/completions", {
       method: "POST", signal: this.aborter.signal, headers: {"Content-Type": "application/json", ...bearer(model.key)},
       body: JSON.stringify({
-        model: model.name, temperature: 0, max_tokens: 1024,
+        // A model that reasons before it answers spends words on that first, so the stronger one gets more room.
+        model: model.name, temperature: 0, max_tokens: model === this.helper ? 4096 : 1024,
         messages: [{role: "system", content: message.rules}, {role: "user", content: message.prompt}]
       })
     }).catch(error => {

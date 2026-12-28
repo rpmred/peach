@@ -17,10 +17,12 @@ function update() {
   ui.answerForm.hidden = !asked;
 }
 
-async function connect(address, key, wanted, helperAddress = "", helperKey = "") {
+async function connect(address, key, wanted, helperAddress = "", helperKey = "", wantedHelper) {
   model = helper = null;
   ui.modelName.replaceChildren();
   ui.modelName.disabled = true;
+  ui.helperName.replaceChildren();
+  ui.helperName.disabled = true;
   ui.modelState.textContent = "Connecting…";
   update();
   try {
@@ -30,7 +32,7 @@ async function connect(address, key, wanted, helperAddress = "", helperKey = "")
     ui.modelName.value = names.includes(wanted) ? wanted : names[0];
     ui.modelName.disabled = false;
     model = {address, key, name: ui.modelName.value};
-    await chrome.storage.local.set({model, helper: {address: helperAddress, key: helperKey}});
+    await chrome.storage.local.set({model, helper: {address: helperAddress, key: helperKey, name: wantedHelper}});
     ui.modelState.textContent = "Connected.";
   } catch (error) {
     ui.modelState.textContent = `No model answered at ${address}: ${error.message}`;
@@ -41,8 +43,12 @@ async function connect(address, key, wanted, helperAddress = "", helperKey = "")
     try {
       const names = await models(helperAddress, helperKey);
       if (!names.length) throw Error("it offers no model");
-      helper = {address: helperAddress, key: helperKey, name: names[0]};
-      ui.modelState.textContent = `Connected. ${names[0]} is asked when unsure.`;
+      for (const name of names) line(ui.helperName, "option", name).value = name;
+      ui.helperName.value = names.includes(wantedHelper) ? wantedHelper : names[0];
+      ui.helperName.disabled = false;
+      helper = {address: helperAddress, key: helperKey, name: ui.helperName.value};
+      await chrome.storage.local.set({helper});
+      ui.modelState.textContent = `Connected. ${helper.name} is asked when unsure.`;
     } catch (error) {
       ui.modelState.textContent = `Connected, but no stronger model answered at ${helperAddress}: ${error.message}`;
     }
@@ -54,6 +60,11 @@ ui.modelForm.onsubmit = event => {
   event.preventDefault();
   connect(ui.modelAddress.value.trim().replace(/\/+$/, ""), ui.modelKey.value, undefined,
     ui.helperAddress.value.trim().replace(/\/+$/, ""), ui.helperKey.value);
+};
+ui.helperName.onchange = () => {
+  helper = {...helper, name: ui.helperName.value};
+  chrome.storage.local.set({helper});
+  ui.modelState.textContent = `Connected. ${helper.name} is asked when unsure.`;
 };
 ui.modelName.onchange = () => {
   model = {...model, name: ui.modelName.value};
@@ -139,6 +150,6 @@ if (saved?.address) {
   ui.modelKey.value = saved.key ?? "";
   ui.helperAddress.value = savedHelper?.address ?? "";
   ui.helperKey.value = savedHelper?.key ?? "";
-  connect(saved.address, saved.key ?? "", saved.name, savedHelper?.address ?? "", savedHelper?.key ?? "");
+  connect(saved.address, saved.key ?? "", saved.name, savedHelper?.address ?? "", savedHelper?.key ?? "", savedHelper?.name);
 }
 update();
