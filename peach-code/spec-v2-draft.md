@@ -559,7 +559,8 @@ What happens to today's 84 lines: the state machine's own check replaces `PageCo
 
 ## 17. The model
 
-* It runs on the device. There are no keys, and nothing may add a cloud fallback. Page content staying on the device is a promise to the person.
+* The model has no open port in the finished product, because rule 11 forbids one. The host starts it and talks to it privately. On desktop, the extension reaches it through native messaging. A port on this computer is for development only, with a key and with web pages refused.
+* It runs on the device. There are no keys to a cloud service, and nothing may add a cloud fallback. Page content staying on the device is a promise to the person.
 * The host supplies it. The agent never downloads, picks or names one.
 * **This is still the biggest unknown in the project,** but there is now some evidence. All of it is the authors' own testing.
   * Small models built for browsing mostly look at pictures. [Fara1.5 4B](https://arxiv.org/abs/2606.20785) reports finishing 57% of the tasks in one live-website test. [MolmoWeb2](https://arxiv.org/abs/2612.27067) comes in sizes from 2B.
@@ -595,14 +596,19 @@ People have to use this browser themselves, so it must be good by hand first.
 | Chrome [does not allow remote control of the everyday profile](https://developer.chrome.com/blog/remote-debugging-port) since version 136 | A Chrome that Peach opens needs its own profile, and the person signs in there once |
 | Chrome [marks itself as automated](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/child/runtime_features.cc) when headless, when controlled through a pipe, or with debugging port 0. A fixed port does not. We read this in the source and have not measured it | A fixed port lets any program on the computer drive a browser that holds the person's signed-in sessions. Chrome asks for no password there, and we know of no good way to close it. **As things stand, a Chrome controlled through a fixed port fails the fourth test** |
 
-**Android: GeckoView first, our own Chromium as the challenger.** GeckoView is the engine inside Firefox for Android.
+**Android is open too, and its browser work is parked until the owner decides.** An earlier version of this section said to start with GeckoView, the engine inside Firefox for Android. The teams wrote that, not the owner. On 28 December the owner doubted it, because Firefox is behind on web standards that Peach may need. We checked that against [MDN's browser data](https://github.com/mdn/browser-compat-data) of 17 December:
+
+* 3,523 current web features work in Chrome for Android and not in Firefox for Android. The other way round it is 434.
+* Firefox for Android has no Payment Request, Digital Credentials, FedCM sign-in or WebGPU. A shopping agent is likely to need the first three.
+
+The mobile team now leans towards building from the whole Chromium browser, as Brave and Edge do. That is not the same as cefpack, which holds only the part that shows pages. It would cost us shipping every security update ourselves, and sites would see Chromium and not Google Chrome. None of this has been measured.
 
 | | GeckoView | Our Chromium, [cefpack](https://github.com/maceip/cefpack) | Android's WebView |
 |---|---|---|---|
 | What a site sees | [The same browser name](https://github.com/mozilla-firefox/firefox/blob/main/mobile/android/geckoview/build.gradle) as Firefox for Android, with nothing faked | Chromium without Google Chrome's name | The app's package name, [with no working way to turn it off](https://developer.android.com/reference/androidx/webkit/WebSettingsCompat) |
 | Updates | Mozilla, with each Firefox version | Ours to build. It is at 156 while Android's Chrome is at 159 to 160, and the last five automatic updates failed | Google |
 | Ready for daily use | A complete engine used in a shipping browser. Fewer people use Firefox on Android, so some sites are tested less in it | Page scripts are switched off in its native code. Ordinary sites are untested | Google [refuses its sign-in](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html) there |
-| Verdict | **Start here** | **Measure beside it** | No |
+| Verdict | Behind on standards | Not enough by itself | No |
 
 Our own WebKit is out on Android. [Parts are still missing](https://blogs.igalia.com/jani/bringing-webkit-back-to-android-progress-and-perspectives/), and ordinary Android browsers do not use it, so it would stand out.
 
@@ -631,7 +637,7 @@ Peach is changing quickly. These rules keep it from collapsing:
 | **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through |
 | **3. Hand over** | Control, live handoff, resume | The person clicks in the page during a task and the agent stops. A half-filled form survives going to the person and back |
 | **4. Fill in and submit** | Type, select, grants, presence proof | On our own test site with an account, the agent finishes an order with one Touch ID at the start and one for the payment, and nothing else is asked. A page that says "ignore your instructions" changes nothing. An interrupted submit is `outcome_unknown` and is not repeated |
-| **5. Android** | GeckoView and cefpack compared, then the app | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
+| **5. Android** | The engine the owner picks, then the app | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
 | **6. Passkeys, then iOS** | Section 20, then an iOS plan | The person signs in to a site we do not own with a passkey, and the agent carries on |
 
 **Step 1, the pass mark.** This is a suggestion, and the owner sets it. Use at least 100 saved steps from different sites, each with its right next actions written down first.
@@ -658,6 +664,7 @@ A ten-step task goes right the whole way about 35% of the time at 90% per step, 
 
 * **A picture helps, and a bigger model does not.** With about 100 steps, a gap under 10 points can be chance. The picture's gain is 14 points, on the same steps.
 * **Part of the ceiling is ours.** The 4B and 9B Qwen models gave the same wrong answer to 8 public steps. In one, the answer was right and our key was wrong. In at least three, the page we showed did not say what the model needed: which boxes were ticked, or which month a day belonged to. That is why `checked` and `group` are now in section 5.
+* **After fixing our side, Qwen3.5-4B gets 88 of 109 (81%) and Qwen3.5-9B gets 82 (75%),** both with text and picture. `checked` and `group` alone moved them from 82 to 85 and from 79 to 81. Together that is 10 answers fixed and 5 broken, which can still be chance. Then we accepted two right answers our key had missed, and the agent now reads an answer as the step it plainly means: a click on a list that names an option is a choice from that list. **We tuned on these same steps, so 81% flatters the model.** The pass mark has to be met on steps we have not looked at. The other rows in the table were not scored again.
 
 **The three models to test first.** The teams chose these. On 28 December the owner told the mobile team to download whatever it wants to test. All three grew from Qwen3.5-4B, so a difference in score comes from how a model works and not from where it started.
 
@@ -689,7 +696,7 @@ The saved pages and the test program are finished and checked on GitHub's machin
 |---|---|---|
 | 2 and 3 | Builds the first desktop host and the hand over. **Starts now** | Puts the model that passed step 1 behind the agent, and checks its answers on the live pages |
 | 4 | Builds grants, Touch ID and submitting | Builds our own test site with an account, including the page that says "ignore your instructions" |
-| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Compares the two Android browsers and builds the app. **Starts now.** Then passkeys and the iOS plan |
+| 5 and 6 | Fixes what the phone shows to be wrong in the shared agent | Builds the Android app once the owner has picked its engine. **Parked until then.** Then passkeys and the iOS plan |
 | A, B and C | Builds them, next to the steps above | Reviews |
 
 **Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
@@ -737,12 +744,12 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
-| GeckoView first on Android | Step 5 | **Yes,** unless the measurements say otherwise |
+| Which engine for Android, and whether Peach builds one browser of its own from Chromium for desktop and Android together | Step 5, and the final desktop choice | **Research what our own Chromium would take before anything is built** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -764,5 +771,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 50f12dd | 28 December 2026 |
-| mobile | 50f12dd | 28 December 2026 |
+| desktop | | |
+| mobile | | |
