@@ -1,6 +1,6 @@
 // One page in Electron, with the same few methods that chrome.js gives the host. Everything is
 // called from inside the program: no debugging port is open and no debugger is attached.
-const {BrowserWindow} = require("electron");
+const {BrowserWindow, Menu} = require("electron");
 
 const WORLD = 999;
 
@@ -9,8 +9,11 @@ class ElectronPage {
   constructor(reader) {
     this.reader = reader.replaceAll("export function", "function");
     this.status = 0;
+    // No menu bar of the program's own: on Linux and Windows it arrives after the page has
+    // loaded and takes 27 pixels of height from it, which the page can see. First run, 52328662953.
+    Menu.setApplicationMenu(null);
     this.window = new BrowserWindow({
-      width: 1280, height: 800,
+      width: 1280, height: 800, useContentSize: true,
       webPreferences: {contextIsolation: true, nodeIntegration: false, sandbox: true}
     });
     this.contents = this.window.webContents;
@@ -19,6 +22,13 @@ class ElectronPage {
 
   /** Load an address. Returns what went wrong, or nothing when the page has loaded. */
   async open(url) {
+    // The window is laid out and has the keyboard before any page is in it. Electron only
+    // passes input on to a window that has it.
+    await this.window.loadURL("about:blank");
+    this.window.show();
+    this.window.focus();
+    this.contents.focus();
+    await new Promise(done => setTimeout(done, 1000));
     try {
       await this.window.loadURL(url);
     } catch (error) {
