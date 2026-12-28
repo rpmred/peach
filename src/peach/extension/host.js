@@ -5,7 +5,9 @@ import {PeachAgent, PeachGuard} from "./peach-agent.mjs";
 import {choose, collect, focus, holds, locate, watch, watched} from "./page.js";
 import {ChromePage} from "./chrome.js";
 
-const ACTIONS = ["click", "type", "select", "press", "hover", "scroll", "back", "wait"];
+const ACTIONS = ["click", "type", "select", "press", "hover", "scroll", "back", "wait", "batch"];
+// This host presses the control a ref names. It has no picture, so it is given no points.
+const NEEDS_REF = ["click", "type", "select", "hover"];
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 export class Session {
@@ -153,6 +155,8 @@ export class Session {
     const checked = JSON.parse(this.guard.evaluate(
       JSON.stringify(message), page.observationJson, ACTIONS, null, [...page.search]
     ));
+    const parts = message.action === "batch" ? message.steps : [message];
+    if (checked.decision === "ready" && parts.some(part => NEEDS_REF.includes(part.action) && !part.ref)) return {decision: "unavailable"};
     if (checked.decision !== "ready") {
       // This host cannot confirm a step yet and says so in `hello`, so what needs that is refused.
       const mapped = checked.decision === "needs_presence" || checked.decision === "needs_approval" ? "denied" : checked.decision;
@@ -165,30 +169,97 @@ export class Session {
     return {decision: "ready", control};
   }
 
+  /** A step as the panel shows it. */
+  written(step, page) {
+    const control = page?.elements.find(element => element.ref === step.ref);
+    return step.action + (control ? ` "${control.name}"` : step.by ? ` ${step.by}` : "") +
+      (step.action === "press" ? ` ${step.key === " " ? "Space" : step.key}` : step.action === "select" ? `: ${step.option}`
+        : step.action === "type" ? `: ${step.text}` : "");
+  }
+
+  /** Find a step's control again, as it is now, and start noting what changes. */
+  async aim(step, surface, page) {
+    try {
+      let spot;
+      if (step.action === "scroll") await surface.page.run(page.world, watch);
+      // A list the browser draws and a key for a control need no point: the control is found again by its ref.
+      if (step.ref && step.action === "press") spot = await surface.page.run(page.world, focus, page.id, step.ref);
+      else if (step.ref && step.action !== "select") spot = await surface.page.run(page.world, locate, page.id, step.ref);
+      if (step.action !== "scroll") await surface.page.run(page.world, watch);
+      return spot ?? {};
+    } catch {
+      return {gone: "stale"};
+    }
+  }
+
+  /** Carry out one step at the place aim() found. Returns what a receipt says of it. */
+  async act(step, spot, surface, page, back) {
+    let sent = false;
+    try {
+      if (step.action === "click") {
+        sent = true;
+        await surface.page.press(spot.x, spot.y);
+      } else if (step.action === "type") {
+        // A real press puts the keyboard in the field, then real keys.
+        sent = true;
+        await surface.page.press(spot.x, spot.y);
+        if (step.clear) await surface.page.empty();
+        await surface.page.text(step.text);
+      } else if (step.action === "select") {
+        const chosen = await surface.page.run(page.world, choose, page.id, step.ref, step.option);
+        if (chosen.gone) throw Error("the list has no such option");
+        sent = true;
+        if (!chosen.chosen) throw Error("the option did not stay chosen");
+      } else if (step.action === "press") {
+        sent = true;
+        await surface.page.key(step.key, step.modifiers ?? []);
+      } else if (step.action === "hover") {
+        sent = true;
+        await surface.page.hover(spot.x, spot.y);
+      } else if (step.action === "scroll" && step.by) {
+        sent = true;
+        await surface.page.wheel(page.width / 2, page.height / 2, (step.by === "page" ? 0.8 : -0.8) * page.height);
+      } else if (step.action === "back") {
+        sent = true;
+        await surface.page.back(back);
+      } else if (step.action === "wait") {
+        if (step.for === "settled") await this.loaded(surface, 10000);
+        else await sleep(step.for);
+      }
+    } catch (error) {
+      // Once input has gone out, the host cannot promise that it did not reach the page.
+      return {result: sent ? "outcome_unknown" : "failed", effect: "none", error: String(error?.message ?? error)};
+    }
+    let effect = await this.effect(surface, page.world, step.action);
+    const done = {result: "applied", effect};
+    if (step.action === "type" && effect !== "navigated") {
+      // Whether the field now holds what was meant. A page may rewrite what is typed, and then it does not.
+      const held = await surface.page.run(page.world, holds, page.id, step.ref).catch(() => ({gone: "stale"}));
+      if (!held.gone) {
+        done.matches = step.clear ? held.value === step.text : held.value.endsWith(step.text);
+        // A field's value is not something the watcher sees, so a field that took the text did change.
+        if (done.matches && effect === "none") done.effect = "changed";
+      }
+    }
+    if (step.action === "select" && effect === "none") done.effect = "changed";
+    return done;
+  }
+
   async propose(message) {
     const surface = this.surface, page = this.page;
     const answer = await this.decide(message, surface, page).catch(() => ({decision: "stale"}));
-    const name = (answer.control ? ` "${answer.control.name}"` : message.by ? ` ${message.by}` : "") +
-      (message.action === "press" ? ` ${message.key === " " ? "Space" : message.key}` : message.action === "select" ? `: ${message.option}`
-        : message.action === "type" ? `: ${message.text}` : "");
-    const say = extra => this.show("step", {text: message.action + name + extra});
+    const steps = message.action === "batch" ? message.steps : [message];
+    const say = (step, extra) => this.show("step", {text: this.written(step, page) + extra});
     const decide = decision => this.feed({type: "decision", proposal: message.id, decision});
     if (answer.decision !== "ready") {
-      say(answer.decision === "denied" ? `: not allowed. ${answer.reason}` : ": not possible on this page");
+      // One step of several was refused, so none of them is taken.
+      const lead = message.action === "batch" ? {action: `${steps.length} steps together`} : message;
+      say(lead, answer.decision === "denied" ? `: not allowed. ${answer.reason}` : ": not possible on this page");
       return decide(answer.decision);
     }
-    let spot;
-    try {
-      if (message.action === "scroll") await surface.page.run(page.world, watch);
-      // A list the browser draws and a key for a control need no point: the control is found again by its ref.
-      if (message.ref && message.action === "press") spot = await surface.page.run(page.world, focus, page.id, message.ref);
-      else if (message.ref && message.action !== "select") spot = await surface.page.run(page.world, locate, page.id, message.ref);
-      if (message.action !== "scroll") await surface.page.run(page.world, watch);
-    } catch {
-      spot = {gone: "stale"};
-    }
-    if (spot?.gone) {
-      say(": the page had changed");
+    let spot = await this.aim(steps[0], surface, page);
+    if (spot.gone) {
+      say(steps[0], ": the page had changed");
       return decide(spot.gone === "covered" ? "unavailable" : spot.gone);
     }
     decide("ready");
@@ -200,58 +271,36 @@ export class Session {
       }
       this.feed(payload);
     };
-    let sent = false;
-    try {
-      if (message.action === "click") {
-        sent = true;
-        await surface.page.press(spot.x, spot.y);
-      } else if (message.action === "type") {
-        // A real press puts the keyboard in the field, then real keys.
-        sent = true;
-        await surface.page.press(spot.x, spot.y);
-        if (message.clear) await surface.page.empty();
-        await surface.page.text(message.text);
-      } else if (message.action === "select") {
-        const chosen = await surface.page.run(page.world, choose, page.id, message.ref, message.option);
-        if (chosen.gone) throw Error("the list has no such option");
-        sent = true;
-        if (!chosen.chosen) throw Error("the option did not stay chosen");
-      } else if (message.action === "press") {
-        sent = true;
-        await surface.page.key(message.key, message.modifiers ?? []);
-      } else if (message.action === "hover") {
-        sent = true;
-        await surface.page.hover(spot.x, spot.y);
-      } else if (message.action === "scroll" && message.by) {
-        sent = true;
-        await surface.page.wheel(page.width / 2, page.height / 2, (message.by === "page" ? 0.8 : -0.8) * page.height);
-      } else if (message.action === "back") {
-        sent = true;
-        await surface.page.back(answer.back);
-      } else if (message.action === "wait") {
-        if (message.for === "settled") await this.loaded(surface, 10000);
-        else await sleep(message.for);
-      }
-    } catch (error) {
-      say(": " + (error?.message ?? error));
-      // Once input has gone out, the host cannot promise that it did not reach the page.
-      return receipt(sent ? "outcome_unknown" : "failed", "none");
+    if (message.action !== "batch") {
+      const {error, ...done} = await this.act(message, spot, surface, page, answer.back);
+      if (this.over) return;
+      say(message, error ? ": " + error : "");
+      const {result, effect, ...more} = done;
+      return receipt(result, effect, more);
     }
-    let effect = await this.effect(surface, page.world, message.action);
-    if (this.over) return;
-    let more = {};
-    if (message.action === "type" && effect !== "navigated") {
-      // Whether the field now holds what was meant. A page may rewrite what is typed, and then it does not.
-      const held = await surface.page.run(page.world, holds, page.id, message.ref).catch(() => ({gone: "stale"}));
-      if (!held.gone) {
-        more = {matches: message.clear ? held.value === message.text : held.value.endsWith(message.text)};
-        // A field's value is not something the watcher sees, so a field that took the text did change.
-        if (more.matches && effect === "none") effect = "changed";
+    // Several steps in one turn. Each control is found again just before its step, as the page
+    // is then: a step whose control has gone or changed its name ends the batch there.
+    const taken = [];
+    for (const [index, step] of steps.entries()) {
+      if (index) spot = await this.aim(step, surface, page);
+      if (this.over) return;
+      if (spot.gone) {
+        say(step, ": the page had changed");
+        break;
       }
+      const {error, ...done} = await this.act(step, spot, surface, page);
+      if (this.over) return;
+      say(step, error ? ": " + error : "");
+      taken.push({index, ...done});
+      // After another page has loaded, the rest was meant for a page that is gone.
+      if (done.result !== "applied" || done.effect === "navigated") break;
     }
-    if (message.action === "select" && effect === "none") effect = "changed";
-    say("");
-    receipt("applied", effect, more);
+    const last = taken.at(-1);
+    const all = taken.length === steps.length && last.result === "applied";
+    const result = all ? "applied" : last && last.result !== "applied" && (last.result === "outcome_unknown" || taken.length === 1)
+      ? last.result : taken.length ? "interrupted" : "failed";
+    const effect = ["navigated", "changed", "scrolled"].find(kind => taken.some(each => each.effect === kind)) ?? "none";
+    receipt(result, effect, {steps: taken});
   }
 
   /** What the host saw happen after acting: navigated, changed, scrolled or none. */

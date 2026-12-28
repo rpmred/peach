@@ -299,6 +299,14 @@ class HostGuard(private val nowInMilliseconds: () -> Long = { Clock.System.now()
             if (!control.flag("enabled")) return GuardDecision("unavailable", "Control \"$ref\" is disabled.")
         }
 
+        if (action == "click" && step.text("ref") == null) {
+            if ((step["at"] as? JsonArray)?.size != 2) return GuardDecision("unavailable", "click needs a control or a point.")
+            // Nobody can say what is there. In the person's account, or with money, it may be what cannot be taken back.
+            if (control == null && (hasAccount || hasSpend)) {
+                return GuardDecision("needs_presence", "Nothing known is at that point, so only the person can confirm it.")
+            }
+        }
+
         if (action == "type") {
             if (control.flag("secret")) return GuardDecision("denied", "Typing into password/card/OTP fields is forbidden.")
             if (outsideGrantOrigin) return GuardDecision("needs_approval", "Typing outside granted origins requires approval.")

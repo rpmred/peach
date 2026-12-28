@@ -200,14 +200,14 @@ The agent asks for one action at a time.
 | `type` | `ref`, `text`, optional `clear` | interact. Never into a field marked `secret`: the person fills those in |
 | `select` | `ref`, `option` | interact |
 | `press` | `key`, optional `ref`, `modifiers` | interact. `Enter` or `Space` on a button or a link is a click on it, with every check a click has. `Enter` in a field, or with no `ref`, may send a form, so it needs submit unless the field belongs to a search |
-| `batch` | `steps` (1–20 ordered `type`/`select`/`click`/`press` steps) | host validates every sub-step before executing any; stops at first failure/stale/needs_presence. A step that sends must be the last one, and at most one step may need the person. Otherwise the batch is `unavailable` |
+| `batch` | `steps` (1–20 ordered `type`/`select`/`click`/`press` steps) | host validates every sub-step before executing any, and looks each control up again just before it is used: if its name or role is not what it was, the step is `stale`; stops at first failure/stale/needs_presence. A step that sends must be the last one, and at most one step may need the person. Otherwise the batch is `unavailable` |
 | `invoke_tool` | `tool`, optional `arguments` | read if the host itself says the tool sends nothing (`source` is `host`, `submits` is `no`), interact/submit otherwise |
 | `upload` | `ref`, `file_id` (opaque host-picked handle) | upload |
 | `download` | `ref` | download |
 
 Optional `surface` on `proposal` routes actions on multi-surface hosts. Every `proposal` (including every sub-step of a `batch` and every `invoke_tool`) passes the host-side `HostGuard` before execution.
 
-The host turns `at` into the smallest control at that point and then treats it as a click on that control, with the same checks. A point with no known control counts as `unsure`.
+The host turns `at` into the smallest control at that point and then treats it as a click on that control, with the same checks. A point with no known control counts as `unsure`. In a job that includes the person's account or money it is `needs_presence`, because nobody can say what is there.
 
 Two messages are not page actions, and the agent uses them to talk to the user through the host:
 
@@ -435,7 +435,7 @@ The user can take over an agent surface.
 
 `live` means the same page is now in front of the user with its scroll position, form contents, script state and signed-in session as the agent left them. A host that cannot do this declares `"handoff": "none"` in `hello` and answers a request with `"result": "unsupported"`. Opening the same address in a new page is not a handoff and must not be reported as one.
 
-While the person holds the page, the job is paused and the agent can do nothing there. The job is not over. The person gives the page back with one press:
+While the person holds the page, the job is paused and the agent can do nothing there. Links that were being read elsewhere may finish, and the agent looks at the page again before it uses them. The job is not over. The person gives the page back with one press:
 
 ```json
 {"type": "handoff", "surface": "s-7", "to": "agent", "result": "live"}

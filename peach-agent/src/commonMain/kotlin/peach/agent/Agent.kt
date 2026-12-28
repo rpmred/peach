@@ -62,6 +62,8 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private val maySendByTask = mutableMapOf<String, Boolean>()
     private var waiting = Waiting.Nothing
     private var personHolds = false
+    /** The person had the page while links were read elsewhere, so the last look at it is out of date. */
+    private var lookAgain = false
     private var page: JsonObject? = null
 
     private var proposal: JsonObject? = null
@@ -168,7 +170,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         written = words
         surface = event.text("surface")
         stepsLeft = steps
-        lastLook = false; maySend = maySendByTask[id] ?: false; maySpend = maySpendByTask[id] ?: false; wrongTurns = 0; personHolds = false
+        lastLook = false; maySend = maySendByTask[id] ?: false; maySpend = maySpendByTask[id] ?: false; wrongTurns = 0; personHolds = false; lookAgain = false
         page = null; proposal = null; step = null; personWasAsked = false
         question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
@@ -211,7 +213,13 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         done += Step("get", asked, null, null).apply {
             if (outcome != "usable") note = "not read: $outcome" else if (body == null) note = "not read: the page had no text"
         }
-        return if (pendingGets.isEmpty()) askModel() else emptyList()
+        return when {
+            pendingGets.isNotEmpty() -> emptyList()
+            // What was read is kept. The page is the person's, so the agent waits for it.
+            personHolds -> { waiting = Waiting.Person; emptyList() }
+            lookAgain -> observe()
+            else -> askModel()
+        }
     }
 
     private fun userActed(event: JsonObject): List<JsonObject> {
@@ -803,6 +811,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         return when (event.text("holder")) {
             "user" -> {
                 personHolds = true
+                lookAgain = true
                 // Whatever the model was asked is void: the page is no longer the one it saw.
                 if (waiting == Waiting.Model || waiting == Waiting.Judge || waiting == Waiting.Observation) waiting = Waiting.Person
                 emptyList()
@@ -833,6 +842,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         if (event.text("to") != "user" || event.text("surface") != surface) return emptyList()
         if (event.text("result") == "live") {
             personHolds = true
+            lookAgain = true
             if (waiting == Waiting.Model || waiting == Waiting.Judge || waiting == Waiting.Observation) waiting = Waiting.Person
             return emptyList()
         }
@@ -877,6 +887,7 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
     private fun observe(): List<JsonObject> {
         val on = surface ?: return finish("failed", "No page is open to look at.")
         waiting = Waiting.Observation
+        lookAgain = false
         return listOf(message("observe") { put("surface", on); put("limit", limit); put("picture", picture) })
     }
 

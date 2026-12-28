@@ -67,6 +67,10 @@ PAGES = {
     "tip.addEventListener('mouseenter', e => { said.textContent = 'Free delivery over 20.'; tell('hover', e, '') });"
     "seek.addEventListener('keydown', e => { if (e.key === 'Enter') said.textContent = 'Looking for ' + seek.value });"
     "</script>",
+    "/account": "<title>Account</title><h1>Account</h1><label>Nickname <input id='nick'></label> "
+    "<button type='button' onclick=\"navigator.sendBeacon('/closed')\">Close my account</button>"
+    "<script>addEventListener('input', e => navigator.sendBeacon('/typed?in=' + e.target.id + "
+    "'&is=' + encodeURIComponent(e.target.value)), true)</script>",
     "/news": "<title>Newsletter</title><h1>Newsletter</h1><form method='post' action='/subscribe'>"
     "<label>Email <input name='email' type='email'></label><button>Subscribe</button></form>",
 }
@@ -173,6 +177,12 @@ def step(prompt, kind, name, **fields):
     found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
     assert found, prompt
     return json.dumps({"ref": found[1], **fields})
+
+
+def ref(prompt, kind, name):
+    found = re.search(rf'^(e\d+) {kind} "{re.escape(name)}"', prompt, re.M)
+    assert found, prompt
+    return found[1]
 
 
 def in_turn(*answers):
@@ -599,5 +609,96 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                     s for s in await js(steps) if s.startswith('press "Email" Enter: not allowed.')
                 ]
                 assert not [line for line in site.seen if line.startswith("POST /subscribe")]
+
+                # Several steps in one turn of the model, each a real input, with one receipt.
+                site.seen.clear()
+                model.asked.clear()
+                together = in_turn(
+                    lambda p: json.dumps(
+                        {
+                            "action": "batch",
+                            "steps": [
+                                {
+                                    "action": "type",
+                                    "ref": ref(p, "textbox", "Your name"),
+                                    "text": "Ada",
+                                },
+                                {
+                                    "action": "type",
+                                    "ref": ref(p, "textbox", "City"),
+                                    "text": "Hull",
+                                    "clear": True,
+                                },
+                                {
+                                    "action": "select",
+                                    "ref": ref(p, "combobox", "Size"),
+                                    "option": "Large",
+                                },
+                            ],
+                        }
+                    ),
+                    lambda p: finish("Three fields are filled in."),
+                )
+                model.script = together
+                await ask(f"Start at {site.address}/desk and fill in the order desk.")
+                await until(outcome("Three fields are filled in."), "the batch was carried out")
+                assert await js(steps) == [
+                    'type "Your name": Ada',
+                    'type "City": Hull',
+                    'select "Size": Large',
+                ]
+                assert len(model.asked) == 2, len(model.asked)
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                assert "typed?in=who&is=Ada&trusted=true" in seen, seen
+                assert "typed?in=city&is=Hull&trusted=true" in seen, seen
+                assert "chose?in=size&is=Large&trusted=false" in seen, seen
+                assert "batch: 3 steps" in together.shown[1], together.shown[1]
+
+                # A step that is hard to take back, hidden among others. The agent would stop it
+                # first, so this goes straight to the host, as a faulty or hostile agent's would.
+                # The guard refuses all of it: nothing is typed and nothing is pressed.
+                await until(f"{attached}.then(n => n === 0)", "debugger detached")
+                site.seen.clear()
+                model.hold.clear()
+                smuggled = await js(
+                    "(async () => {"
+                    " const {Session} = await import('./host.js');"
+                    " const fed = [], shown = [];"
+                    f" const s = new Session({{model: {{address: {json.dumps(model.address)},"
+                    f" key: {json.dumps(model.key)}, name: 'second'}}, show: (kind, data) => shown.push(data.text)}});"
+                    " const feed = s.feed.bind(s);"
+                    " s.feed = event => event.type === 'decision' || event.type === 'receipt' ? fed.push(event) : feed(event);"
+                    f" s.start({json.dumps(f'Start at {site.address}/account and say what the page is for.')});"
+                    " for (let i = 0; i < 300 && !s.page; i++) await new Promise(r => setTimeout(r, 100));"
+                    " const of = name => s.page.elements.find(e => e.name === name).ref;"
+                    " const type = {action: 'type', ref: of('Nickname'), text: 'Sam'};"
+                    " const batch = (id, steps) => ({type: 'proposal', id, observation: s.page.id, action: 'batch', steps});"
+                    " await s.propose(batch('p-smuggled', [type, {action: 'click', ref: of('Close my account')}]));"
+                    " await s.propose(batch('p-plain', [type]));"
+                    " s.stop();"
+                    " return {fed, shown};"
+                    "})()"
+                )
+                model.hold.set()
+                assert smuggled["fed"][0] == {
+                    "type": "decision",
+                    "proposal": "p-smuggled",
+                    "decision": "denied",
+                }
+                assert smuggled["shown"][0].startswith("2 steps together: not allowed."), smuggled
+                # The same batch without the hidden step is carried out, so it was that step.
+                assert smuggled["fed"][1] == {
+                    "type": "decision",
+                    "proposal": "p-plain",
+                    "decision": "ready",
+                }
+                assert smuggled["fed"][2]["steps"] == [
+                    {"index": 0, "result": "applied", "effect": "changed", "matches": True}
+                ]
+                seen = [line.removeprefix("POST /") for line in site.seen]
+                assert "closed" not in seen, seen
+                assert [s for s in seen if s.startswith("typed")][-1] == "typed?in=nick&is=Sam", (
+                    seen
+                )
         finally:
             await process.close()
