@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -18,55 +19,82 @@ import kotlinx.serialization.json.putJsonArray
  * messages of sections 3 to 13. Two more stay between the agent and the host's model adapter.
  * The agent returns `askModel`, which carries the words to show the model in `rules` and
  * `prompt`. The adapter runs the model and answers with `modelAnswer`, whose `text` is the
- * model's own words. The adapter says how many characters its model takes and whether it
- * looks at pictures.
+ * model's own words. [limit] is how many characters that model takes, and [modelLooks] says
+ * whether it looks at pictures.
  *
  * It does one thing at a time, so nothing can race with `stop`.
  */
-class Agent(private val limit: Int = 6000, private val picture: Boolean = false) {
+class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = false) {
     private enum class Waiting { Nothing, Observation, Model, Decision, Receipt, Reply, Person }
 
+    /** One step that was asked for, as "Done so far" will show it. */
+    private class Step(val action: String, val target: String?, val value: String?, val expect: String?) {
+        var note: String? = null
+        fun line(withExpectation: Boolean = false) = writeStep(action, target, value, note, expect.takeIf { withExpectation })
+    }
+
+    private var hostPictures = true
+    private var canHandOver = true
     private var actions: Set<String> = emptySet()
+
     private var task: String? = null
     private var words = ""
     private var surface: String? = null
     private var stepsLeft = 0
+    private var lastLook = false
+    private var account = false
     private var waiting = Waiting.Nothing
+    private var personHolds = false
     private var page: JsonObject? = null
+
     private var proposal: JsonObject? = null
-    private var proposalLine = ""
+    private var step: Step? = null
+    private var stepKey = ""
+    private var stepSubmits = "no"
+    private var personWasAsked = false
+
     private var question: String? = null
     private var questionText = ""
     private var questionIsAbout = ""
+    private var owedQuestion: String? = null
+
     private var askedAgain = false
     private var lastMove: String? = null
     private var circled = false
     private val mayHaveBeenSent = mutableSetOf<String>()
-    private val done = mutableListOf<String>()
+    private val done = mutableListOf<Step>()
     private var counter = 0
+
+    private val picture get() = modelLooks && hostPictures
 
     fun on(event: JsonObject): List<JsonObject> {
         val type = event.text("type") ?: return emptyList()
         if (type == "hello") {
             actions = (event["actions"] as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.toSet()
+            hostPictures = event.flag("picture")
+            canHandOver = event.text("handoff") == "live"
             return emptyList()
         }
         if (type == "task") return begin(event)
         val current = task ?: return emptyList()
         return when (type) {
             "stop" -> if (event.text("task") == current) stopped(event.text("reason") ?: "person") else emptyList()
-            "surface" -> opened(event)
+            "grant" -> {
+                if (event.text("task") == current) account = event.flag("account")
+                emptyList()
+            }
+            "surface" -> {
+                if (surface == null && event.text("owner") == "agent") surface = event.text("surface")
+                emptyList()
+            }
             "observation" -> seen(event)
             "modelAnswer" -> answered(event)
             "decision" -> decided(event)
             "receipt" -> received(event)
             "reply" -> replied(event)
             "control" -> control(event)
-            "handoff" -> {
-                if (event.text("to") == "user") waiting = Waiting.Person
-                emptyList()
-            }
+            "handoff" -> handedOver(event)
             else -> emptyList()
         }
     }
@@ -84,28 +112,30 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         words = event.text("text") ?: ""
         surface = event.text("surface")
         stepsLeft = steps
-        page = null; proposal = null; question = null
+        lastLook = false; account = false; personHolds = false
+        page = null; proposal = null; step = null; personWasAsked = false
+        question = null; owedQuestion = null
         askedAgain = false; lastMove = null; circled = false
         mayHaveBeenSent.clear(); done.clear()
         if (surface != null) return observe()
-        // No page was shared. A model makes addresses up, so the person names the first one.
+        // No page was shared. The job starts at an address in the person's own words, and a model
+        // is never asked for one, because models make addresses up.
+        address(words, bare = false)?.let { return open(it) }
         waiting = Waiting.Reply
         questionIsAbout = "start"
         return listOf(ask("Which page should I start from? Give me its address."))
     }
 
-    private fun opened(event: JsonObject): List<JsonObject> {
-        if (surface != null || event.text("owner") != "agent") return emptyList()
-        surface = event.text("surface")
-        // The page this task opened now exists. If the agent was waiting to look at it, it looks.
-        return if (waiting == Waiting.Observation) observe() else emptyList()
+    private fun open(url: String): List<JsonObject> {
+        step = Step("open", url, null, null)
+        stepKey = "open|$url"
+        stepSubmits = "no"
+        return send(message("open") { put("id", next("p")); put("task", task ?: ""); put("url", url) })
     }
 
     private fun seen(event: JsonObject): List<JsonObject> {
         if (waiting != Waiting.Observation) return emptyList()
-        val on = event.text("surface") ?: return emptyList()
-        if (surface == null) surface = on
-        if (on != surface) return emptyList()
+        if (event.text("surface") != surface) return emptyList()
         page = event
         askedAgain = false
         val barrier = event["barrier"] as? JsonObject
@@ -113,6 +143,7 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
             "none" -> askModel()
             // A wall meant for a person. The agent never tries to pass it: the person takes the page.
             "login", "captcha", "challenge", "interstitial" -> {
+                if (!canHandOver) return finish("needs_person", "This page shows a $kind that only you can pass, and this browser cannot hand you the page.")
                 waiting = Waiting.Person
                 questionIsAbout = "wall"
                 listOf(ask("This page shows a $kind that only you can pass. Take the page, pass it, and give it back.", "handoff"))
@@ -129,44 +160,59 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         val shown = page ?: return emptyList()
         // An answer about an older page is dropped: the page changed while the model was thinking.
         if (event.text("observation") != shown.text("id")) return emptyList()
-        val answer = readAnswer(event.text("text") ?: "") ?: return invalid("That was not an answer in the form asked for.")
-        return when (val action = answer.text("action")) {
-            null -> invalid("The answer names no action.")
-            "finish" -> {
-                val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
-                finish("done", text, shown.text("id"))
-            }
-            "ask" -> {
-                val text = answer.text("text") ?: return invalid("An ask needs its question in text.")
+        val answer = readAnswer(event.text("text") ?: "") ?: return invalid("It was not one JSON object with an action.")
+        val action = answer.text("action") ?: return invalid("It names no action.")
+        if (action == "finish") {
+            val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
+            return finish("done", text, shown.text("id"))
+        }
+        if (action == "ask") {
+            val text = answer.text("text") ?: return invalid("An ask needs its question in text.")
+            waiting = Waiting.Reply
+            questionIsAbout = "model"
+            return listOf(ask(text))
+        }
+        // The limit on steps has been reached. This look was only for an answer.
+        if (lastLook) return finish("stopped", "The limit on steps was reached. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+        if (action !in actions) return invalid("This browser cannot do \"$action\".")
+
+        val needs = fields(action, answer, shown) ?: return invalid(
+            answer.text("ref")?.let { "The control $it is not on this page, or $action cannot be used on it." }
+                ?: "That $action is missing what it needs."
+        )
+        // A ref means something only inside this page, so a control is known by what it is.
+        val ref = needs.text("ref") ?: (needs["at"] as? JsonArray)?.let { land(shown, it) }
+        val target = objects(shown["elements"]).firstOrNull { it.text("ref") == ref }
+            ?: objects(shown["text"]).firstOrNull { it.text("ref") == ref }
+        if (action == "type" && target.flag("secret")) return invalid("That is a password field. Only the person fills those in, so ask them.")
+        val name = target?.let { it.text("name") ?: it.text("text") ?: "" }
+        val value = needs.text("text") ?: needs.text("option")
+        val what = when {
+            target != null -> "${target.text("role")}|${oneLine(name ?: "", 120)}"
+            else -> needs.text("by") ?: needs.text("url") ?: needs["at"]?.toString() ?: needs["for"]?.toString() ?: ""
+        }
+        val key = "${site(shown.text("url") ?: "")}|$action|$what|${value ?: ""}"
+        if (key in mayHaveBeenSent) return invalid("That step may already have been sent. It is not repeated.")
+        val move = fingerprint(shown) + key
+        if (move == lastMove) {
+            if (circled) {
                 waiting = Waiting.Reply
                 questionIsAbout = "model"
-                listOf(ask(text))
+                return listOf(ask("I keep trying the same step and the page does not change. What should I do?"))
             }
-            else -> {
-                if (action !in actions) return invalid("This browser cannot do \"$action\".")
-                val fields = fields(action, answer, shown)
-                    ?: return invalid("That $action is missing what it needs, or names something not on this page.")
-                val mark = action + fields.toString()
-                if (mark in mayHaveBeenSent) return invalid("That step may already have been sent. It is not repeated.")
-                val move = fingerprint(shown) + mark
-                if (move == lastMove) {
-                    if (circled) {
-                        waiting = Waiting.Reply
-                        questionIsAbout = "model"
-                        return listOf(ask("I keep trying the same step and the page does not change. What should I do?"))
-                    }
-                    circled = true
-                    return askModel("You tried that step and the page did not change. Try something else.")
-                }
-                circled = false
-                lastMove = move
-                proposalLine = line(action, fields, shown)
-                send(message("proposal") {
-                    put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
-                    for ((key, value) in fields) put(key, value)
-                })
-            }
+            circled = true
+            return askModel("You tried that step and the page did not change. Try something else.")
         }
+        circled = false
+        lastMove = move
+        val shownAs = if (name == null && needs["at"] != null) "click at ${needs["at"]}" else action
+        step = Step(shownAs, name ?: needs.text("by") ?: needs.text("url"), value, answer.text("expect"))
+        stepKey = key
+        stepSubmits = if (action == "click") target?.text("submits") ?: "unsure" else "no"
+        return send(message("proposal") {
+            put("id", next("p")); put("observation", shown.text("id") ?: ""); put("action", action)
+            for ((field, content) in needs) put(field, content)
+        })
     }
 
     /** The fields a page action needs, taken from the model's answer, or null if they are wrong. */
@@ -177,8 +223,7 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         return when (action) {
             "click" -> when {
                 ref != null -> if (ref in controls) buildJsonObject { put("ref", ref) } else null
-                shown["picture"] != null -> point(answer["at"])?.let { buildJsonObject { put("at", it) } }
-                else -> null
+                else -> point(answer["at"], shown["picture"] as? JsonObject)?.let { buildJsonObject { put("at", it) } }
             }
             "type" -> answer.text("text")?.takeIf { ref != null && ref in controls }
                 ?.let { buildJsonObject { put("ref", ref); put("text", it) } }
@@ -203,117 +248,158 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         }
     }
 
-    /** One line for "Done so far", as `click "Track"` or `type "Email": sam@mail.example`. */
-    private fun line(action: String, fields: JsonObject, shown: JsonObject): String {
-        val ref = fields.text("ref")
-        val control = objects(shown["elements"]).firstOrNull { it.text("ref") == ref }
-        val named = (control ?: objects(shown["text"]).firstOrNull { it.text("ref") == ref })
-            ?.let { "\"${it.text("name") ?: it.text("text") ?: ""}\"" }
-        // What was typed into a password field is never written down.
-        val value = (fields.text("text") ?: fields.text("option"))?.takeIf { !control.flag("secret") }
-        val target = named ?: fields.text("by") ?: fields.text("url") ?: fields["at"]?.let { "at $it" }
-        return listOfNotNull(action, target).joinToString(" ") + (value?.let { ": $it" } ?: "")
-    }
-
     private fun decided(event: JsonObject): List<JsonObject> {
         if (waiting != Waiting.Decision || event.text("proposal") != proposal?.text("id")) return emptyList()
-        return when (event.text("decision")) {
+        val sent = step ?: return emptyList()
+        return when (val decision = event.text("decision")) {
             "ready" -> {
                 waiting = Waiting.Receipt
                 emptyList()
             }
-            "stale", "unavailable" -> {
-                val why = if (event.text("decision") == "stale") "the page had changed" else "not possible on this page"
-                if (surface == null) return finish("failed", "The first page could not be opened: $proposalLine")
-                done += "$proposalLine (not done: $why)"
-                proposal = null
-                if (event.text("decision") == "stale") lastMove = null
-                observe()
-            }
-            "denied" -> finish("needs_person", "This step is outside what the job allows: $proposalLine")
             // The host is asking the person. Its next decision for this proposal follows.
+            "needs_approval", "needs_presence" -> {
+                personWasAsked = true
+                emptyList()
+            }
+            "denied" -> finish(
+                "needs_person",
+                (if (personWasAsked) "You said no to this step: " else "This step is outside what the job allows: ") + sent.line()
+            )
+            "stale", "unavailable" -> {
+                if (surface == null) return finish("failed", "The first page could not be opened: ${sent.line()}")
+                sent.note = if (decision == "stale") "not done: the page had changed" else "not done: not possible on this page"
+                done += sent
+                if (decision == "stale") lastMove = null
+                // A refusal uses up a step too, or a page that keeps changing would go on for ever.
+                used()
+                look()
+            }
             else -> emptyList()
         }
     }
 
     private fun received(event: JsonObject): List<JsonObject> {
-        val sent = proposal ?: return emptyList()
-        if (event.text("proposal") != sent.text("id")) return emptyList()
-        if (waiting != Waiting.Receipt && waiting != Waiting.Decision && waiting != Waiting.Person) return emptyList()
-        proposal = null
-        stepsLeft--
+        val sent = step ?: return emptyList()
+        if (proposal == null || event.text("proposal") != proposal?.text("id")) return emptyList()
+        if (waiting != Waiting.Receipt && waiting != Waiting.Decision) return emptyList()
+        val wasOpen = proposal?.text("type") == "open"
         val result = event.text("result")
-        done += proposalLine + when {
-            result == "applied" && event.text("effect") == "none" -> " (nothing on the page changed)"
-            result == "applied" && event["matches"] == JsonPrimitive(false) -> " (the field does not hold it)"
-            result == "applied" -> ""
-            result == "outcome_unknown" -> " (may or may not have been sent)"
-            else -> " (not done: it did not reach the page)"
+        val nothingSeen = result == "applied" && event.text("effect") == "none"
+        // Data may have gone out with nothing to see. Section 7 counts that as not knowing.
+        val unknown = result == "outcome_unknown" ||
+            (nothingSeen && (stepSubmits == "yes" || (stepSubmits == "unsure" && account)))
+        proposal = null
+        if (result == "failed" && personWasAsked) {
+            sent.note = "not done: the person said no"
+            done += sent
+            return finish("needs_person", "You said no to this step: ${writeStep(sent.action, sent.target, sent.value)}")
         }
-        if (result == "outcome_unknown") mayHaveBeenSent += mark(sent)
-        // The first page of a task the person started without one.
-        if (sent.text("type") == "open" && result != "applied" && surface == null) {
-            return finish("failed", "The first page could not be opened: $proposalLine")
+        sent.note = when {
+            unknown -> "may or may not have been sent"
+            nothingSeen -> "nothing on the page changed"
+            result == "applied" && event["matches"] == JsonPrimitive(false) -> "the field does not hold it"
+            result == "applied" -> null
+            result == "interrupted" -> "interrupted before it finished"
+            else -> "not done: it did not reach the page"
         }
-        // The person took the page while this was on its way. Stay out until they give it back.
-        if (waiting == Waiting.Person) return emptyList()
-        if (result == "outcome_unknown") {
+        done += sent
+        if (unknown) mayHaveBeenSent += stepKey
+        used()
+        if (wasOpen && (result != "applied" || surface == null)) {
+            return finish("failed", "The first page could not be opened: ${sent.line()}")
+        }
+        if (unknown) {
+            val text = "I could not tell whether this went through: ${sent.line()}. I will not repeat it. Shall I carry on?"
+            // The person has the page. The question waits until they give it back.
+            if (personHolds) {
+                owedQuestion = text
+                waiting = Waiting.Person
+                return emptyList()
+            }
             waiting = Waiting.Reply
             questionIsAbout = "unknown"
-            return listOf(ask("I could not tell whether this went through: $proposalLine. I will not repeat it. Shall I carry on?"))
+            return listOf(ask(text))
         }
-        if (stepsLeft <= 0) return finish("stopped", "The limit on steps was reached. The last step: ${done.last()}")
-        return observe()
+        return look()
     }
 
     private fun replied(event: JsonObject): List<JsonObject> {
         if (event.text("to") != question) return emptyList()
         val answer = event.text("answer")
         val said = if (answer == "text") event.text("text") ?: "" else answer ?: ""
-        if (waiting == Waiting.Person && questionIsAbout == "wall") {
+        if (questionIsAbout == "wall") {
             question = null
             // A yes changes nothing by itself: only the host giving the page back does.
             return if (answer == "no") finish("needs_person", "The page needs something only you can do, and you chose not to.") else emptyList()
         }
+        // A reply still counts when the person holds the page. It is used once the page is back.
         if (waiting != Waiting.Reply) return emptyList()
         question = null
         when (questionIsAbout) {
             "start" -> {
-                val url = said.trim().takeIf(::isWeb) ?: return finish("needs_person", "I need the address of a web page to start from.")
-                proposalLine = "open $url"
-                return send(message("open") { put("id", next("p")); put("task", task ?: ""); put("url", url) })
+                val url = address(said, bare = true) ?: return finish("needs_person", "I need the address of a web page to start from.")
+                return open(url)
             }
-            "unknown" -> if (answer == "no") return finish("stopped", "Stopped at your word. The last step: ${done.last()}")
-            else -> done += "ask \"$questionText\": $said"
+            "unknown" -> if (answer == "no") {
+                return finish("stopped", "Stopped at your word. The last step: ${done.lastOrNull()?.line() ?: "none"}")
+            }
+            else -> done += Step("ask", questionText, said, null)
         }
         lastMove = null
         circled = false
-        return observe()
+        return look()
     }
 
     private fun control(event: JsonObject): List<JsonObject> {
         if (surface != null && event.text("surface") != surface) return emptyList()
         return when (event.text("holder")) {
             "user" -> {
-                waiting = Waiting.Person
-                questionIsAbout = ""
+                personHolds = true
+                // Whatever the model was asked is void: the page is no longer the one it saw.
+                if (waiting == Waiting.Model || waiting == Waiting.Observation) waiting = Waiting.Person
                 emptyList()
             }
             // Only the host says the page is the agent's again, and the agent looks before it acts.
-            "agent" -> if (waiting == Waiting.Person) {
-                question = null
-                observe()
-            } else emptyList()
+            "agent" -> {
+                personHolds = false
+                val owed = owedQuestion
+                when {
+                    owed != null -> {
+                        owedQuestion = null
+                        waiting = Waiting.Reply
+                        questionIsAbout = "unknown"
+                        listOf(ask(owed))
+                    }
+                    waiting == Waiting.Person -> {
+                        if (questionIsAbout == "wall") question = null
+                        observe()
+                    }
+                    else -> emptyList()
+                }
+            }
             else -> emptyList()
         }
     }
 
+    private fun handedOver(event: JsonObject): List<JsonObject> {
+        if (event.text("to") != "user") return emptyList()
+        if (event.text("result") == "live") {
+            personHolds = true
+            if (waiting == Waiting.Model || waiting == Waiting.Observation) waiting = Waiting.Person
+            return emptyList()
+        }
+        // The host could not hand the page over, so nobody can pass the wall the agent is waiting at.
+        return if (waiting == Waiting.Person && questionIsAbout == "wall") {
+            finish("needs_person", "This page needs something only you can do, and this browser could not hand you the page.")
+        } else emptyList()
+    }
+
     private fun stopped(reason: String): List<JsonObject> {
+        val sent = step
         val last = when {
-            proposal != null && (waiting == Waiting.Receipt || waiting == Waiting.Person) ->
-                "$proposalLine was on its way, and whether it happened is not known."
-            proposal != null -> "$proposalLine was asked for and had not started."
-            done.isNotEmpty() -> done.last()
+            proposal != null && sent != null && waiting == Waiting.Receipt -> "${sent.line()} was on its way, and whether it happened is not known."
+            proposal != null && sent != null -> "${sent.line()} was asked for and had not started."
+            done.isNotEmpty() -> done.last().line()
             else -> "Nothing had been done."
         }
         val why = if (reason == "limit") "A limit was reached." else "You stopped it."
@@ -326,8 +412,22 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         return askModel(reason)
     }
 
+    private fun used() {
+        stepsLeft--
+        // The last step may have produced the answer, so the agent looks once more before stopping.
+        if (stepsLeft <= 0) lastLook = true
+    }
+
+    /** Look at the page again, unless the person has it. */
+    private fun look(): List<JsonObject> {
+        if (!personHolds) return observe()
+        waiting = Waiting.Person
+        questionIsAbout = ""
+        return emptyList()
+    }
+
     private fun observe(): List<JsonObject> {
-        val on = surface ?: return emptyList<JsonObject>().also { waiting = Waiting.Observation }
+        val on = surface ?: return finish("failed", "No page is open to look at.")
         waiting = Waiting.Observation
         return listOf(message("observe") { put("surface", on); put("limit", limit); put("picture", picture) })
     }
@@ -335,20 +435,23 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
     private fun askModel(again: String? = null): List<JsonObject> {
         val shown = page ?: return emptyList()
         waiting = Waiting.Model
+        // Only the newest step says what the model expected of it, beside the page that resulted.
+        val lines = done.mapIndexed { index, each -> each.line(withExpectation = index == done.lastIndex) }
         return listOf(message("askModel") {
             put("observation", shown.text("id") ?: "")
             put("task", words)
-            putJsonArray("done") { done.forEach { add(it) } }
+            putJsonArray("done") { lines.forEach { add(it) } }
             put("page", shown)
             put("steps_left", stepsLeft)
             put("rules", rules(picture))
-            put("prompt", writePrompt(words, done, shown, limit))
+            put("prompt", writePrompt(words, lines, shown, limit, again))
             again?.let { put("again", it) }
         })
     }
 
     private fun send(what: JsonObject): List<JsonObject> {
         proposal = what
+        personWasAsked = false
         waiting = Waiting.Decision
         return listOf(what)
     }
@@ -368,16 +471,13 @@ class Agent(private val limit: Int = 6000, private val picture: Boolean = false)
         task = null
         waiting = Waiting.Nothing
         proposal = null
+        step = null
         question = null
+        owedQuestion = null
         return listOf(finished)
     }
 
     private fun next(prefix: String) = "$prefix-${++counter}"
-
-    private fun mark(sent: JsonObject): String {
-        val action = sent.text("action") ?: return sent.toString()
-        return action + JsonObject(sent.filterKeys { it != "type" && it != "id" && it != "observation" && it != "action" }).toString()
-    }
 }
 
 private fun message(type: String, fill: JsonObjectBuilder.() -> Unit): JsonObject =
@@ -387,13 +487,44 @@ private fun refs(list: JsonElement?): Set<String> = objects(list).mapNotNull { i
 
 private fun isWeb(url: String) = url.startsWith("https://") || url.startsWith("http://")
 
-private fun point(at: JsonElement?): JsonArray? {
-    val pair = at as? JsonArray ?: return null
-    if (pair.size != 2 || pair.any { (it as? JsonPrimitive)?.isString != false }) return null
-    return pair
+/** A web address in the person's words. [bare] also accepts one without https://, as people type them. */
+private fun address(words: String, bare: Boolean): String? {
+    for (raw in words.split(' ', '\n', '\t')) {
+        val word = raw.trim('.', ',', ';', ':', '!', '?', ')', '(', '"', '\'', '<', '>')
+        if (isWeb(word) && site(word).contains('.')) return word
+        val host = word.substringBefore('/')
+        val looksLikeSite = host.contains('.') && host.none { it == '@' } &&
+            host.all { it.isLetterOrDigit() || it == '.' || it == '-' } &&
+            host.substringAfterLast('.').let { end -> end.length >= 2 && end.all { it.isLetter() } }
+        if (looksLikeSite && (bare || host.startsWith("www."))) return "https://$word"
+    }
+    return null
 }
 
-/** Enough of a page to tell whether a step changed it: where it is and what can be acted on. */
+/** A point the model gave, if it lies inside the picture it was shown. */
+private fun point(at: JsonElement?, picture: JsonObject?): JsonArray? {
+    val pair = at as? JsonArray ?: return null
+    if (picture == null || pair.size != 2) return null
+    val x = (pair[0] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
+    val y = (pair[1] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
+    val width = (picture["width"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    val height = (picture["height"] as? JsonPrimitive)?.doubleOrNull ?: return null
+    return if (x in 0.0..width && y in 0.0..height) pair else null
+}
+
+/** The smallest control at a point in the picture, as the host will find it. */
+private fun land(page: JsonObject, at: JsonArray): String? {
+    val x = (at[0] as? JsonPrimitive)?.doubleOrNull ?: return null
+    val y = (at[1] as? JsonPrimitive)?.doubleOrNull ?: return null
+    return (page["boxes"] as? JsonObject).orEmpty().mapNotNull { (ref, box) ->
+        val sides = (box as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+        if (sides == null || sides.size != 4) return@mapNotNull null
+        val (left, top, width, height) = sides
+        if (x in left..(left + width) && y in top..(top + height)) (width * height) to ref else null
+    }.minByOrNull { it.first }?.second
+}
+
+/** Enough of a page to tell whether a step changed it: where it is and what it holds. */
 private fun fingerprint(page: JsonObject): String =
     (page.text("url") ?: "") + "|" + objects(page["elements"]).joinToString(",") {
         "${it.text("role")}:${it.text("name")}:${it["enabled"]}:${it["filled"]}"

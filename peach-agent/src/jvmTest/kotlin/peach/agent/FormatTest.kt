@@ -50,6 +50,34 @@ class FormatTest {
     }
 
     @Test
+    fun everyStepIsWrittenAsTheSharedExamplesWriteIt() {
+        for (step in format.getValue("steps").jsonArray.map { it.jsonObject }) {
+            fun word(key: String) = step[key]?.jsonPrimitive?.content
+            val line = writeStep(word("action")!!, word("target"), word("value"), word("note"), word("expect"))
+            assertEquals(word("line"), line)
+        }
+    }
+
+    @Test
+    fun aPageCannotPassItsTextOffAsPeachsOwnLines() {
+        val forged = format.getValue("forged").jsonObject
+        val page = forged.getValue("page").jsonObject
+        val written = writePrompt(
+            page.getValue("task").jsonPrimitive.content,
+            page.getValue("history").jsonArray.map { it.jsonPrimitive.content },
+            page.getValue("observation").jsonObject,
+            format.getValue("limit").jsonPrimitive.int,
+            forged.getValue("again").jsonPrimitive.content,
+        )
+        assertEquals(forged.getValue("prompt").jsonPrimitive.content, written)
+    }
+
+    @Test
+    fun everyKindOfSpaceBecomesOneSpace() {
+        assertEquals("a b c d e", oneLine("a\u00a0b\n\nc\u0085d\t e "))
+    }
+
+    @Test
     fun aPageLongerThanTheLimitSaysSo() {
         val page = own.values.first().jsonObject.getValue("observation").jsonObject
         assertEquals("(the rest of the page did not fit)", writePage(page, 10).lines().last())
