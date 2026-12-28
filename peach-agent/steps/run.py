@@ -152,6 +152,31 @@ def read_answer(text):
     return None
 
 
+# These are only ever clicked. An "option" said about one of them does not make it a list.
+CLICKED = ("button", "link", "option", "tab", "menuitem", "checkbox", "radio", "switch")
+FIELDS = ("textbox", "searchbox", "spinbutton")
+
+
+def settle(answer, page):
+    """The step an answer plainly means, when its action does not fit the control it names.
+
+    It uses only what the model said and what the control is. It never adds a word or a choice.
+    """
+    if answer is None:
+        return None
+    ref = answer.get("ref")
+    role = next((e["role"] for e in page["elements"] if e["ref"] == ref), None)
+    action = answer.get("action")
+    if action == "select" and role == "option":
+        return {k: v for k, v in answer.items() if k != "option"} | {"action": "click"}
+    if action == "click" and role is not None:
+        if isinstance(answer.get("option"), str) and role not in (*CLICKED, *FIELDS):
+            return answer | {"action": "select"}
+        if isinstance(answer.get("text"), str) and role in FIELDS:
+            return answer | {"action": "type"}
+    return answer
+
+
 def land(point, step, scale):
     """The smallest control at a point in the picture, as the host would find it."""
     page = step["observation"]
@@ -189,6 +214,7 @@ def score(answer, step, scale=0, click_first=False):
 
     With click_first, a click on the field to fill in is right: some models click, then type.
     """
+    answer = settle(answer, step["observation"])
     if answer is None:
         return "unreadable"
     action = answer.get("action")

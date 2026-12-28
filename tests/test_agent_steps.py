@@ -111,6 +111,9 @@ def test_the_format_examples_say_what_the_program_does():
     assert run.write_prompt(OWN[0], 1, True)[0] == examples["rules_with_picture"]
     for answer in examples["answers"]:
         assert run.read_answer(answer["text"]) == answer["read"], answer["name"]
+    for meant in examples["meant"]:
+        page = {"elements": [{"ref": "e2", "role": meant["role"]}]}
+        assert run.settle(meant["answer"], page) == meant["step"], meant["name"]
     for step in examples["steps"]:
         assert run.write_step(**{k: v for k, v in step.items() if k != "line"}) == step["line"]
     forged = examples["forged"]

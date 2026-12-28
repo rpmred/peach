@@ -4,8 +4,10 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -46,6 +48,16 @@ class FormatTest {
             val expected = answer.jsonObject.getValue("read").takeIf { it !is JsonNull } as JsonObject?
             val name = answer.jsonObject.getValue("name").jsonPrimitive.content
             assertEquals(expected, readAnswer(answer.jsonObject.getValue("text").jsonPrimitive.content), name)
+        }
+    }
+
+    @Test
+    fun anAnswerThatDoesNotFitItsControlMeansWhatTheSharedExamplesSay() {
+        for (meant in format.getValue("meant").jsonArray.map { it.jsonObject }) {
+            val control = JsonObject(mapOf("ref" to JsonPrimitive("e2"), "role" to meant.getValue("role")))
+            val page = JsonObject(mapOf("elements" to JsonArray(listOf(control))))
+            val name = meant.getValue("name").jsonPrimitive.content
+            assertEquals(meant.getValue("step"), settle(meant.getValue("answer").jsonObject, page), name)
         }
     }
 

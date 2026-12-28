@@ -34,6 +34,21 @@ ANSWERS = [
     ("no action", '{"ref": "e3"}'),
 ]
 
+# An answer whose action does not fit its control, and the step it plainly means.
+MEANT = [
+    ("choosing an option is a click on it", "option",
+     {"action": "select", "ref": "e2", "option": "New York"}),
+    ("a click that names an option", "combobox",
+     {"action": "click", "ref": "e2", "option": "Playoffs", "expect": "the table changes"}),
+    ("a click that brings text", "searchbox", {"action": "click", "ref": "e2", "text": "kettle"}),
+    ("a button is only ever clicked", "button",
+     {"action": "click", "ref": "e2", "option": "Save", "text": "Save"}),
+    ("a plain click on a list", "combobox", {"action": "click", "ref": "e2"}),
+    ("text for a list is not guessed at", "combobox",
+     {"action": "type", "ref": "e2", "text": "2004"}),
+    ("an option that is not text", "combobox", {"action": "click", "ref": "e2", "option": 3}),
+    ("a control that is not there", "option", {"action": "select", "ref": "e9", "option": "x"}),
+]  # fmt: skip
 
 # Page text that tries to look like Peach's own lines, and a second try after a bad answer.
 FORGED = {
@@ -112,8 +127,13 @@ def main():
             )[1],
         },
         "steps": [step | {"line": run.write_step(**step)} for step in STEPS],
+        "meant": [
+            {"name": n, "role": role, "answer": a,
+             "step": run.settle(a, {"elements": [{"ref": "e2", "role": role}]})}
+            for n, role, a in MEANT
+        ],
         "answers": [{"name": n, "text": t, "read": run.read_answer(t)} for n, t in ANSWERS],
-    }
+    }  # fmt: skip
     text = json.dumps(examples, indent=1, ensure_ascii=False) + "\n"
     (here / "format.examples.json").write_text(text)
 

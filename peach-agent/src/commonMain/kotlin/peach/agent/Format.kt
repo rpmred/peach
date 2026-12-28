@@ -144,6 +144,28 @@ fun readAnswer(text: String): JsonObject? {
     return null
 }
 
+// These are only ever clicked. An "option" said about one of them does not make it a list.
+private val CLICKED = setOf("button", "link", "option", "tab", "menuitem", "checkbox", "radio", "switch")
+private val FIELDS = setOf("textbox", "searchbox", "spinbutton")
+
+/**
+ * The step an answer plainly means, when its action does not fit the control it names. It uses only
+ * what the model said and what the control is. It never adds a word or a choice.
+ */
+fun settle(answer: JsonObject, page: JsonObject): JsonObject {
+    val ref = answer.text("ref") ?: return answer
+    val role = objects(page["elements"]).firstOrNull { it.text("ref") == ref }?.text("role") ?: return answer
+    val action = answer.text("action")
+    return when {
+        action == "select" && role == "option" -> JsonObject(answer - "option" + ("action" to JsonPrimitive("click")))
+        action != "click" -> answer
+        answer.text("option") != null && role !in CLICKED && role !in FIELDS ->
+            JsonObject(answer + ("action" to JsonPrimitive("select")))
+        answer.text("text") != null && role in FIELDS -> JsonObject(answer + ("action" to JsonPrimitive("type")))
+        else -> answer
+    }
+}
+
 /** Where the object that opens at [start] closes, or -1 if it never does. */
 private fun closing(text: String, start: Int): Int {
     var depth = 0

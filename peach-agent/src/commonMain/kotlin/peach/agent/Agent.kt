@@ -164,7 +164,9 @@ class Agent(private val limit: Int = 6000, private val modelLooks: Boolean = fal
         val shown = page ?: return emptyList()
         // An answer about an older page is dropped: the page changed while the model was thinking.
         if (event.text("observation") != shown.text("id")) return emptyList()
-        val answer = readAnswer(event.text("text") ?: "") ?: return invalid("It was not one JSON object with an action.")
+        val said = readAnswer(event.text("text") ?: "") ?: return invalid("It was not one JSON object with an action.")
+        // Settled first, so every check below is made on the step that would really be taken.
+        val answer = settle(said, shown)
         val action = answer.text("action") ?: return invalid("It names no action.")
         if (action == "finish") {
             val text = answer.text("text") ?: return invalid("A finish needs its answer in text.")
