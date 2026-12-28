@@ -663,26 +663,33 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 await until(f"{attached}.then(n => n === 0)", "debugger detached")
                 site.seen.clear()
                 model.hold.clear()
-                smuggled = await js(
-                    "(async () => {"
+                await js(
+                    "globalThis.smuggle = {at: 'import'}; (async () => {"
                     " const {Session} = await import('./host.js');"
                     " const fed = [], shown = [];"
                     f" const s = new Session({{model: {{address: {json.dumps(model.address)},"
                     f" key: {json.dumps(model.key)}, name: 'second'}}, show: (kind, data) => shown.push(data.text)}});"
-                    " const feed = s.feed.bind(s);"
+                    " const feed = s.feed.bind(s); smuggle.at = 'start';"
                     " s.feed = event => event.type === 'decision' || event.type === 'receipt' ? fed.push(event) : feed(event);"
                     f" s.start({json.dumps(f'Start at {site.address}/account and say what the page is for.')});"
                     " for (let i = 0; i < 150 && !s.page; i++) await new Promise(r => setTimeout(r, 100));"
-                    " if (!s.page) { s.stop(); return {fed, shown, stuck: [s.over, !!s.surface, s.looks]}; }"
-                    " const of = name => s.page.elements.find(e => e.name === name).ref;"
+                    " if (!s.page) { s.stop(); smuggle.done = {fed, shown, stuck: [s.over, !!s.surface, s.looks]}; return; }"
+                    " smuggle.at = 'page'; const of = name => s.page.elements.find(e => e.name === name).ref;"
                     " const type = {action: 'type', ref: of('Nickname'), text: 'Sam'};"
                     " const batch = (id, steps) => ({type: 'proposal', id, observation: s.page.id, action: 'batch', steps});"
                     " await s.propose(batch('p-smuggled', [type, {action: 'click', ref: of('Close my account')}]));"
-                    " await s.propose(batch('p-plain', [type]));"
+                    " smuggle.at = 'refused'; await s.propose(batch('p-plain', [type])); smuggle.at = 'carried out';"
                     " s.stop();"
-                    " return {fed, shown};"
-                    "})()"
+                    " smuggle.done = {fed, shown};"
+                    "})().catch(error => { smuggle.error = String(error?.stack ?? error) }); true"
                 )
+                for _ in range(600):
+                    smuggled = await js("smuggle")
+                    if "done" in smuggled or "error" in smuggled:
+                        break
+                    await asyncio.sleep(0.1)
+                assert "done" in smuggled, smuggled
+                smuggled = smuggled["done"]
                 model.hold.set()
                 assert "stuck" not in smuggled, smuggled
                 assert smuggled["fed"][0] == {
