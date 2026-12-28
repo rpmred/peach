@@ -69,6 +69,8 @@ class Job : Service() {
                 WebPage(this, script, signedOut, mayOpen).also { stage.put(it.view, behind = signedOut); if (!signedOut) place(it) }
             },
             show = ::happened,
+            // Longer only to measure what a phone allows (README): nothing in the app sets it.
+            steps = settings(this).getInt("steps", STEPS),
             minutes = MINUTES,
         ).also { it.start() }
         (chosen as? FileModel)?.warmUp(scope)
@@ -179,6 +181,7 @@ class Job : Service() {
     companion object {
         const val STOP = "peach.host.STOP"
         const val MODEL = "http://127.0.0.1:8080/v1"
+        private const val STEPS = 15
         private const val MINUTES = 30
         private const val RUNNING = 1
         private const val ENDED = 2

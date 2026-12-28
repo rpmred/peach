@@ -25,3 +25,13 @@ adb shell am instrument -w org.peach.host.test/androidx.test.runner.AndroidJUnit
 ```
 
 The test needs a real phone, unlocked, with a recent WebView. It opens a small site inside the test, plays the model's part, and uses every control in the app. One more test lets the app do a job with its own model. It needs a model at `/data/local/tmp/peach/model.litertlm` and is skipped without one. On Xiaomi phones someone has to tap Install.
+
+## A long job with the phone locked
+
+A phone ends an app that uses much of the processor with the screen off, so a job has to be tried that way. This needs a job of more than the usual 15 steps. Write a higher number to `steps` in the app's settings, then start the job by hand and lock the phone:
+
+```sh
+adb shell "run-as org.peach.host sh -c 'mkdir -p shared_prefs; cat > shared_prefs/peach.xml'" < peach.xml
+```
+
+This works for the debug build only. The instrumented test does not show it, because Android treats an app under test differently.
