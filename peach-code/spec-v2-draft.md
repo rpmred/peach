@@ -657,7 +657,7 @@ The saved pages and the test program are finished and checked on GitHub's machin
 | Part | Team |
 |---|---|
 | The messages: schema and shared examples in `peach-code` | desktop |
-| The agent's state machine in `peach-agent` | desktop |
+| `peach-agent`, the shared agent. Desktop writes the state machine (`Agent.kt`). Mobile writes the model side: the words a model is shown, how its answers are read (`Format.kt`), and running a model behind it. Neither team merges a change to `peach-agent` until the other has reviewed it | both |
 | **The models:** which to test, downloading them, the saved pages, the scores, the words a model is shown, and running a model on the Mac and on the phone | mobile |
 | The desktop browser, taking over by hand, Touch ID | desktop |
 | The Android browser, passkeys, and later iOS | mobile |
@@ -719,7 +719,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: desktop**
+**Turn: mobile**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
