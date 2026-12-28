@@ -1162,5 +1162,246 @@
     }
    ]
   }
+ },
+ {
+  "name": "get names a link and the host looks up where it leads",
+  "valid": true,
+  "message": {
+   "type": "get",
+   "id": "get-1",
+   "task": "k-1",
+   "observation": "o-4",
+   "ref": "e3"
+  }
+ },
+ {
+  "name": "get with an address that the person gave",
+  "valid": true,
+  "message": {
+   "type": "get",
+   "id": "get-1",
+   "task": "k-1",
+   "url": "https://shop.example/small"
+  }
+ },
+ {
+  "name": "get with neither a link nor an address",
+  "valid": false,
+  "message": {
+   "type": "get",
+   "id": "get-1",
+   "task": "k-1"
+  }
+ },
+ {
+  "name": "get with a link and an address, which could disagree",
+  "valid": false,
+  "message": {
+   "type": "get",
+   "id": "get-1",
+   "task": "k-1",
+   "observation": "o-4",
+   "ref": "e3",
+   "url": "https://shop.example/small"
+  }
+ },
+ {
+  "name": "a page that was fetched comes back with its title and words",
+  "valid": true,
+  "message": {
+   "type": "get_result",
+   "id": "get-1",
+   "url": "https://shop.example/small",
+   "transport": {
+    "status": 200
+   },
+   "outcome": "usable",
+   "title": "Small plan",
+   "text": "12 a month, paid monthly.",
+   "adjustments": []
+  }
+ },
+ {
+  "name": "a page that refused the fetch has no words",
+  "valid": true,
+  "message": {
+   "type": "get_result",
+   "id": "get-1",
+   "url": "https://shop.example/small",
+   "transport": {
+    "status": 403
+   },
+   "outcome": "denied",
+   "adjustments": []
+  }
+ },
+ {
+  "name": "a fetched page with no outcome",
+  "valid": false,
+  "message": {
+   "type": "get_result",
+   "id": "get-1",
+   "url": "https://shop.example/small",
+   "adjustments": []
+  }
+ },
+ {
+  "name": "what the person pressed, and that it sent the form",
+  "valid": true,
+  "message": {
+   "type": "user_action",
+   "surface": "s-1",
+   "action": "click",
+   "role": "button",
+   "name": "Place order",
+   "submitted": true
+  }
+ },
+ {
+  "name": "what the person typed is never told",
+  "valid": false,
+  "message": {
+   "type": "user_action",
+   "surface": "s-1",
+   "action": "type",
+   "role": "textbox",
+   "name": "Card number",
+   "text": "4111 1111 1111 1111"
+  }
+ },
+ {
+  "name": "what the person chose is never told",
+  "valid": false,
+  "message": {
+   "type": "user_action",
+   "surface": "s-1",
+   "action": "select",
+   "role": "combobox",
+   "name": "Title",
+   "option": "Dr"
+  }
+ },
+ {
+  "name": "a tool says whether the host or the site offers it",
+  "valid": true,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "tools": [
+    {
+     "name": "search_catalog",
+     "description": "Search products",
+     "submits": "no",
+     "source": "site"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a tool offered by somebody the spec does not know",
+  "valid": false,
+  "message": {
+   "type": "observation",
+   "spec": 2,
+   "id": "o-1",
+   "surface": "s-1",
+   "url": "https://shop.example/",
+   "title": "Shop",
+   "load": "settled",
+   "barrier": {
+    "kind": "none"
+   },
+   "text": [],
+   "elements": [],
+   "tools": [
+    {
+     "name": "search_catalog",
+     "description": "Search products",
+     "submits": "no",
+     "source": "partner"
+    }
+   ],
+   "complete": {
+    "text": true,
+    "elements": true,
+    "frames": true
+   }
+  }
+ },
+ {
+  "name": "a batch that stopped partway says which steps went through",
+  "valid": true,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "failed",
+   "effect": "changed",
+   "steps": [
+    {
+     "index": 0,
+     "result": "applied",
+     "effect": "changed"
+    },
+    {
+     "index": 1,
+     "result": "failed",
+     "effect": "none"
+    }
+   ]
+  }
+ },
+ {
+  "name": "a batch called applied although one of its steps is unclear",
+  "valid": false,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "applied",
+   "effect": "changed",
+   "steps": [
+    {
+     "index": 0,
+     "result": "applied",
+     "effect": "changed"
+    },
+    {
+     "index": 1,
+     "result": "outcome_unknown",
+     "effect": "none"
+    }
+   ]
+  }
+ },
+ {
+  "name": "a step beyond the longest batch",
+  "valid": false,
+  "message": {
+   "type": "receipt",
+   "proposal": "p-1",
+   "result": "applied",
+   "effect": "changed",
+   "steps": [
+    {
+     "index": 20,
+     "result": "applied",
+     "effect": "changed"
+    }
+   ]
+  }
  }
 ]

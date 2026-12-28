@@ -19,10 +19,10 @@ class AgentTest {
     private val JsonObject.kind get() = str("type")
     private val JsonObject.doneLines get() = getValue("done").jsonArray.map { it.jsonPrimitive.content }
 
-    private fun hello(handoff: String = "live", picture: Boolean = false) = json(
+    private fun hello(handoff: String = "live", picture: Boolean = false, presence: String = "biometric") = json(
         """{"type":"hello","spec":2,"host":"test","actions":["click","type","select","scroll","back","wait"],
         "background":true,"handoff":"$handoff","get":false,"scan":"none","picture":$picture,"adaptation":false,
-        "presence":"none","passkeys":false}"""
+        "presence":"$presence","passkeys":false}"""
     )
 
     /**
@@ -1070,7 +1070,9 @@ class AgentTest {
             {"ref":"e0","role":"textbox","name":"Recipient","enabled":true,"filled":false},
             {"ref":"e1","role":"combobox","name":"Size","enabled":true,"options":["Small","Medium","Large"],"selected":"Medium"},
             {"ref":"e2","role":"textbox","name":"Password","enabled":true,"secret":true},
-            {"ref":"e3","role":"link","name":"Close my account","enabled":true,"submits":"no"}
+            {"ref":"e3","role":"link","name":"Close my account","enabled":true,"submits":"no"},
+            {"ref":"e4","role":"link","name":"Plan A","enabled":true,"submits":"no"},
+            {"ref":"e5","role":"link","name":"Plan B","enabled":true,"submits":"no"}
         ],
         "tools":[{"name":"search_catalog","description":"Search products by keyword","submits":"no"}],
         "complete":{"text":true,"elements":true,"frames":true}}"""
@@ -1122,9 +1124,11 @@ class AgentTest {
         val afterTool = agent.on(fastPage("o-2")).single()
         assertTrue("Found 2 kettles" in afterTool.str("prompt"))
 
-        // Parallel get fans out up to parallel_get URLs in one turn
-        val gets = agent.on(answer("o-2", """{"action":"get","urls":["https://shop.example/a","https://shop.example/b"]}"""))
+        // Parallel get fans out up to parallel_get links in one turn, each named by its ref
+        val gets = agent.on(answer("o-2", """{"action":"get","refs":["e4","e5"]}"""))
         assertEquals(listOf("status", "get", "get"), gets.map { it.kind })
+        assertEquals(listOf("e4", "e5"), gets.drop(1).map { it.str("ref") })
+        assertTrue(gets.drop(1).all { it.str("observation") == "o-2" && "url" !in it })
         val g1 = gets[1].str("id")
         val g2 = gets[2].str("id")
         assertEquals(emptyList(), agent.on(json("""{"type":"get_result","id":"$g1","url":"https://shop.example/a","outcome":"usable","title":"Plan A","text":"Plan A costs 12.","adjustments":[]}""")))
@@ -1152,14 +1156,15 @@ class AgentTest {
         assertEquals("finished", closed.kind)
         assertEquals("stopped", closed.str("outcome"))
 
-        // user_action resumes following when host opted into follow, and judge refusal emits status + not_sure
+        // A press on a page that the person holds does not take it from them. Judge refusal emits status + not_sure
         val follow = Agent()
         follow.on(fastHello())
         follow.on(task(steps = 10, text = "Check"))
         follow.on(fastPage("o-1"))
         follow.on(control("user"))
         val resumed = follow.on(json("""{"type":"user_action","surface":"s-1","action":"click","role":"button","name":"Next","submitted":false}"""))
-        assertEquals(listOf("status", "observe"), resumed.map { it.kind })
+        assertEquals(emptyList(), resumed)
+        assertEquals("observe", follow.on(control("agent")).single().kind)
         follow.on(fastPage("o-2"))
         follow.on(answer("o-2", """{"action":"finish","text":"Maybe 9."}"""))
         val unsure = follow.on(answer("o-2", "not valid json"))

@@ -60,6 +60,17 @@ export function collect(id) {
     return "unsure";
   }
 
+  // Fields that only the person fills in: passwords, card details and codes. The page's own word for a
+  // field comes first, and its name after that, because many shops leave the first one out.
+  function secret(el) {
+    if (!(el instanceof HTMLInputElement)) return false;
+    if (el.type === "password") return true;
+    if (/(^|\s)(current-password|new-password|one-time-code|cc-(number|csc|exp|exp-month|exp-year))(\s|$)/i.test(el.autocomplete)) return true;
+    return !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type) &&
+      /card.?(number|no\b)|credit.?card|security.?code|\bcv[cv]2?\b|one.?time.?(code|password)|\botp\b|verification.?code/i
+        .test([name(el), el.name, el.id].join(" "));
+  }
+
   // Whether something that can be ticked or chosen is: true, false, or undefined if it cannot be.
   function checked(el, kind) {
     if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
@@ -125,17 +136,19 @@ export function collect(id) {
       enabled: !el.disabled && el.getAttribute("aria-disabled") !== "true"};
     if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && item.submits === "no"))
       item.filled = el.value !== "";
-    if (el instanceof HTMLInputElement && el.type === "password") item.secret = true;
+    if (secret(el)) item.secret = true;
     if (el instanceof HTMLSelectElement) {
       const opts = [...el.options].map(o => clean(o.textContent || o.label || o.value, 200)).filter(Boolean).slice(0, 50);
       if (opts.length) item.options = opts;
-      const chosen = el.selectedOptions?.[0];
+      // What the page itself put there may be told. What a person chose there is theirs (rule 6).
+      const start = [...el.options].find(o => o.defaultSelected) ?? [...el.options].find(o => !o.disabled);
+      const chosen = el.selectedOptions?.[0] === start ? start : undefined;
       const chosenText = chosen ? clean(chosen.textContent || chosen.label || chosen.value, 200) : "";
       if (chosenText) item.selected = chosenText;
     }
     const ticked = checked(el, item.role);
     if (ticked !== undefined) item.checked = ticked;
-    if (item.submits === "yes" && searches(el.form)) search.push(ref);
+    if (el.form && searches(el.form) && (item.submits === "yes" || el instanceof HTMLInputElement)) search.push(ref);
     elements.push(item);
     nodes.set(ref, el);
     pressed.set(ref, where.shown);

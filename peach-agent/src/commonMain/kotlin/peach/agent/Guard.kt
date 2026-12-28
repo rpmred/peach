@@ -1,5 +1,8 @@
 package peach.agent
 
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +64,33 @@ fun needsThePerson(name: String, maySpend: Boolean): Boolean = when (grave(name)
     Grave.Account, Grave.Access -> true
 }
 
+/** Keys that press whatever has the focus, by every name a host or a model may use for them. */
+private val PRESSING = setOf("enter", "return", "numpadenter", "space", "spacebar", " ")
+
+/** Whether this step presses a control: a click, a choice, or a key that does the same as a click. */
+internal fun presses(action: String, key: String?): Boolean =
+    action == "click" || action == "select" || (action == "press" && key?.lowercase() in PRESSING)
+
+private val WRITTEN_IN = setOf("textbox", "searchbox", "combobox", "spinbutton")
+
+/**
+ * Whether a step may send data: yes, no or unsure. Enter in a field sends the form that the field is in,
+ * and a key with no control named goes to whatever has the focus, so both are unsure.
+ */
+internal fun maySubmit(action: String, key: String?, control: JsonObject?): String = when {
+    action == "click" -> control?.text("submits") ?: "unsure"
+    action != "press" || !presses(action, key) -> "no"
+    control == null -> "unsure"
+    control.text("role") in WRITTEN_IN -> if (key?.lowercase() in setOf(" ", "space", "spacebar")) "no" else "unsure"
+    else -> control.text("submits") ?: "unsure"
+}
+
+/** Whether a tool may send data. A site's word that its own tool is harmless proves nothing, a host's does. */
+internal fun toolSubmits(tool: JsonObject): String {
+    val said = tool.text("submits") ?: "unsure"
+    return if (said == "no" && tool.text("source") != "host") "unsure" else said
+}
+
 /** Policy decision returned by [HostGuard], matching section 7 of messages-v2.schema.json. */
 data class GuardDecision(val decision: String, val reason: String) {
     fun toJson(): JsonObject = buildJsonObject {
@@ -76,9 +106,13 @@ data class GuardDecision(val decision: String, val reason: String) {
  * incoming proposal through this guard before executing input, regardless of whether the proposal
  * came from peach-agent or an authorized external agent.
  */
-class HostGuard {
+@OptIn(ExperimentalTime::class)
+class HostGuard(private val nowInMilliseconds: () -> Long = { Clock.System.now().toEpochMilliseconds() }) {
     /** Sites where an ambiguous send (`outcome_unknown`) occurred in this job (section 7). */
     private val unclearSendSites = mutableSetOf<String>()
+
+    /** Sites where the person has agreed to clicks that may send something, in a job that may not send. */
+    private val agreedSites = mutableSetOf<String>()
 
     /** Specific control/action keys with ambiguous outcomes in this job. */
     private val unclearKeys = mutableSetOf<String>()
@@ -86,11 +120,21 @@ class HostGuard {
     fun reset() {
         unclearSendSites.clear()
         unclearKeys.clear()
+        agreedSites.clear()
     }
+
+    /** The person said yes to the `needs_approval` for an unsure click on this page's site (section 8a). */
+    fun recordApproval(observation: JsonObject) {
+        agreedSites += site(observation.text("url") ?: "")
+    }
+
+    /** Section 8a: with an account and no permission to send, the host asks once per site, not once per click. */
+    private fun asksFirst(submits: String, pageSite: String, allows: Set<String>, hasAccount: Boolean) =
+        submits == "unsure" && hasAccount && "submit" !in allows && pageSite !in agreedSites
 
     /**
      * Evaluate [proposal] against the host's current [observation], [supportedActions], optional
-     * [grant], and [searchRefs] (submit buttons that belong to plain search forms).
+     * [grant], and [searchRefs] (the fields and the submit buttons of plain search forms).
      */
     fun evaluate(
         proposal: JsonObject,
@@ -112,14 +156,19 @@ class HostGuard {
         val hasAccount = grant.flag("account")
         val hasSpend = grant != null && "spend" in grant
 
+        if (grant != null) {
+            // An end that cannot be read is an end that has passed.
+            val ends = grant.text("expires")?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+            if (ends == null || nowInMilliseconds() >= ends) return GuardDecision("needs_approval", "The permission for this job has run out.")
+            val wants = needed(action, proposal, obs)
+            if (wants.isNotEmpty() && wants.none { it in allows }) {
+                return GuardDecision("needs_approval", "This job does not allow \"$action\".")
+            }
+        }
+
         if (action == "navigate") {
             val target = proposal.text("url") ?: return GuardDecision("unavailable", "Navigate requires a URL.")
-            if (!target.startsWith("https://") && !target.startsWith("http://")) {
-                return GuardDecision("denied", "Only http and https URLs may open.")
-            }
-            if (!allowLocalNetwork && isLocalHost(site(target))) {
-                return GuardDecision("denied", "Local network addresses are denied.")
-            }
+            address(target, allowLocalNetwork).let { if (it.decision != "ready") return it }
             if (hasAccount && grantOrigins.isNotEmpty() && originOf(target) !in grantOrigins) {
                 return GuardDecision("needs_approval", "Leaving granted origins after reading an account page requires approval.")
             }
@@ -130,6 +179,7 @@ class HostGuard {
             val steps = objects(proposal["steps"])
             if (steps.isEmpty() || steps.size > 20) return GuardDecision("unavailable", "Batch must contain 1 to 20 steps.")
             var strictest: GuardDecision? = null
+            val forThePerson = mutableListOf<Int>()
             for ((idx, step) in steps.withIndex()) {
                 val subAction = step.text("action") ?: return GuardDecision("unavailable", "Batch step $idx missing action.")
                 if (subAction !in setOf("click", "type", "select", "press")) {
@@ -139,11 +189,21 @@ class HostGuard {
                 val sub = evaluateSingleStep(
                     synthetic, obs, pageSite, allows, grantOrigins, hasAccount, hasSpend, searchRefs,
                 )
+                if (sub.decision == "needs_presence" || sub.decision == "needs_approval") forThePerson += idx
+                // After a step that sends, the page is another one, so nothing may follow it in the same batch.
+                // This also keeps one form from being sent twice.
+                val sends = sending(subAction, step.text("key"), refOf(step, obs)?.let { findControl(obs, it) }, refOf(step, obs), searchRefs, allows, hasAccount, hasSpend)
+                if (sends && idx != steps.lastIndex) {
+                    return GuardDecision("unavailable", "Batch step $idx sends a form, so it has to be the last one.")
+                }
                 if (sub.decision != "ready") {
                     if (strictest == null || severity(sub.decision) > severity(strictest.decision)) {
                         strictest = GuardDecision(sub.decision, "Batch step $idx: ${sub.reason}")
                     }
                 }
+            }
+            if (forThePerson.size > 1) {
+                return GuardDecision("unavailable", "Batch steps ${forThePerson.joinToString(" and ")} each need the person. Propose them one at a time.")
             }
             return strictest ?: GuardDecision("ready", "ok")
         }
@@ -152,13 +212,19 @@ class HostGuard {
             val toolName = proposal.text("tool") ?: return GuardDecision("unavailable", "invoke_tool requires a tool name.")
             val tool = objects(obs["tools"]).firstOrNull { it.text("name") == toolName }
                 ?: return GuardDecision("unavailable", "Tool \"$toolName\" is not offered on this observation.")
-            val submits = tool.text("submits") ?: "unsure"
+            val submits = toolSubmits(tool)
+            if (grantOrigins.isNotEmpty() && originOf(pageUrl) !in grantOrigins) {
+                return GuardDecision("needs_approval", "Calling a tool outside granted origins requires approval.")
+            }
             val toolGrave = grave(toolName) ?: grave(tool.text("description") ?: "")
             if (toolGrave != null) {
                 return GuardDecision("needs_presence", "Tool \"$toolName\" is a grave ${toolGrave.name.lowercase()} operation.")
             }
             if (submits != "no" && pageSite in unclearSendSites) {
                 return GuardDecision("needs_presence", "An earlier send to $pageSite had an unknown outcome.")
+            }
+            if (asksFirst(submits, pageSite, allows, hasAccount)) {
+                return GuardDecision("needs_approval", "Tool \"$toolName\" may send something from the person's account.")
             }
             if (submits == "yes" && "submit" !in allows) {
                 return GuardDecision(if (grant == null) "denied" else "needs_approval", "Tool \"$toolName\" submits data outside the job grant.")
@@ -202,13 +268,27 @@ class HostGuard {
                 if (control.flag("secret")) return GuardDecision("denied", "Never press keys into a secret field.")
             }
             if (outsideGrantOrigin) return GuardDecision("needs_approval", "Interacting outside granted origins requires approval.")
-            if (key.equals("Enter", ignoreCase = true) && pageSite in unclearSendSites) {
-                return GuardDecision("needs_presence", "Enter may submit to $pageSite after an unclear send.")
+            if (!presses(action, key)) return GuardDecision("ready", "ok")
+            val control = ref?.let { findControl(obs, it) }
+            // A key on a button or a link is a click on it, and is judged as one.
+            if (control != null && control.text("role") !in WRITTEN_IN) {
+                return evaluateSingleStep(
+                    JsonObject(step - "key" + ("action" to JsonPrimitive("click"))),
+                    obs, pageSite, allows, grantOrigins, hasAccount, hasSpend, searchRefs,
+                )
+            }
+            if (maySubmit(action, key, control) == "no" || ref in searchRefs) return GuardDecision("ready", "ok")
+            if (pageSite in unclearSendSites) {
+                return GuardDecision("needs_presence", "\"$key\" may submit to $pageSite after an unclear send.")
+            }
+            // The host cannot tell what Enter will send, so the job has to allow sending.
+            if ("submit" !in allows) {
+                return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "\"$key\" may send a form, and this job does not allow that.")
             }
             return GuardDecision("ready", "ok")
         }
 
-        val ref = step.text("ref") ?: (step["at"] as? JsonArray)?.let { resolveBoxRef(obs, it) }
+        val ref = refOf(step, obs)
         val control = ref?.let { findControl(obs, it) }
         if (action in setOf("type", "select", "upload", "download")) {
             if (control == null) return GuardDecision("unavailable", "Control \"${ref ?: ""}\" not found.")
@@ -250,11 +330,11 @@ class HostGuard {
 
         val graveKind = if (name.isNotEmpty()) grave(name) else null
         if (graveKind == Grave.Account || graveKind == Grave.Access) {
-            return GuardDecision("needs_presence", "\"$name\" is a grave ${graveKind.name.lowercase()} action.")
+            return GuardDecision("needs_presence", "\"$name\" may be hard to take back, so only the person can confirm it.")
         }
         if (graveKind == Grave.Money) {
             if (!hasSpend) {
-                return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "\"$name\" requires a spending grant.")
+                return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "\"$name\" may cost money, and this job does not allow that.")
             }
             return GuardDecision("needs_presence", "Final payment \"$name\" always requires biometric confirmation.")
         }
@@ -264,11 +344,15 @@ class HostGuard {
                 return GuardDecision("needs_presence", "Another send to $pageSite after an unclear send requires confirmation.")
             }
             if ("submit" !in allows) {
-                return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "Submitting a form requires a submit grant.")
+                return GuardDecision(if (allows.isEmpty()) "denied" else "needs_approval", "It sends a form, and this job does not allow that.")
             }
         }
-        if (submits == "unsure" && (hasAccount || hasSpend) && pageSite in unclearSendSites) {
+        // Section 7: whatever the next button is called, and whatever kind of job this is.
+        if (submits == "unsure" && pageSite in unclearSendSites) {
             return GuardDecision("needs_presence", "An unsure click on $pageSite after an unclear send requires confirmation.")
+        }
+        if (asksFirst(submits, pageSite, allows, hasAccount)) {
+            return GuardDecision("needs_approval", "\"$name\" may send something from the person's account.")
         }
         if (outsideGrantOrigin && (action == "select" || submits != "no")) {
             return GuardDecision("needs_approval", "Interacting outside granted origins requires approval.")
@@ -288,19 +372,20 @@ class HostGuard {
         val maySend = grant.flag("account") || (grant != null && "spend" in grant) || "submit" in grantAllows(grant)
         val action = proposal.text("action") ?: return
 
-        fun checkOne(act: String, ref: String?, toolName: String?, res: String, eff: String) {
+        fun checkOne(act: String, ref: String?, toolName: String?, res: String, eff: String, pressed: String? = null) {
             val control = ref?.let { findControl(observation, it) }
             val tool = toolName?.let { n -> objects(observation["tools"]).firstOrNull { it.text("name") == n } }
             val submits = when {
-                tool != null -> tool.text("submits") ?: "unsure"
-                act == "click" -> control?.text("submits") ?: "unsure"
-                else -> "no"
+                tool != null -> toolSubmits(tool)
+                else -> maySubmit(act, pressed, control)
             }
             val sends = submits == "yes" || (submits == "unsure" && maySend)
             val unclear = res == "outcome_unknown" || (res == "applied" && eff == "none" && sends)
             if (unclear) {
                 val name = control?.text("name") ?: toolName ?: ""
-                unclearKeys += "$pageSite|$act|${control?.text("role") ?: ""}|${oneLine(name, 120)}"
+                // A key that pressed a control is remembered as a click on it, so neither way repeats it.
+                val how = if (act == "press" && presses(act, pressed)) "click" else act
+                unclearKeys += "$pageSite|$how|${control?.text("role") ?: ""}|${oneLine(name, 120)}"
                 if (sends || res == "outcome_unknown") unclearSendSites += pageSite
             }
         }
@@ -314,12 +399,54 @@ class HostGuard {
                 for (sr in stepReceipts) {
                     val idx = (sr["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: continue
                     val st = steps.getOrNull(idx) ?: continue
-                    checkOne(st.text("action") ?: "", st.text("ref"), null, sr.text("result") ?: result, sr.text("effect") ?: effect)
+                    checkOne(st.text("action") ?: "", refOf(st, observation), null, sr.text("result") ?: result, sr.text("effect") ?: effect, st.text("key"))
                 }
             }
         } else {
-            checkOne(action, proposal.text("ref"), proposal.text("tool"), result, effect)
+            checkOne(action, refOf(proposal, observation), proposal.text("tool"), result, effect, proposal.text("key"))
         }
+    }
+
+    /**
+     * Record what the person did themselves (`user_action`). What they sent counts as sent: the agent
+     * may not press the same control again without them.
+     */
+    fun recordUserAction(event: JsonObject, observation: JsonObject) {
+        if (!event.flag("submitted") && event.text("action") != "submit") return
+        val name = event.text("name")?.takeIf { it.isNotEmpty() } ?: return
+        unclearKeys += "${site(observation.text("url") ?: "")}|click|${event.text("role") ?: ""}|${oneLine(name, 120)}"
+    }
+
+    /**
+     * Whether an address may be opened at all, for `open` and `get`, which carry no observation.
+     * It goes by the name in the address. A name that points to this network is the host's to catch
+     * when it has looked the name up.
+     */
+    fun address(url: String, allowLocalNetwork: Boolean = false): GuardDecision = when {
+        !url.startsWith("https://") && !url.startsWith("http://") -> GuardDecision("denied", "Only http and https URLs may open.")
+        !allowLocalNetwork && isLocalHost(site(url)) -> GuardDecision("denied", "Local network addresses are denied.")
+        else -> GuardDecision("ready", "ok")
+    }
+
+    /** What a grant has to allow for this action. Any one of them is enough. Sending is checked apart. */
+    private fun needed(action: String, proposal: JsonObject, obs: JsonObject): Set<String> = when (action) {
+        "click", "type", "select", "press", "batch" -> setOf("interact")
+        "hover" -> setOf("read", "interact")
+        "navigate", "back" -> setOf("navigate")
+        "invoke_tool" -> {
+            val tool = objects(obs["tools"]).firstOrNull { it.text("name") == proposal.text("tool") }
+            if (tool != null && toolSubmits(tool) == "no") setOf("read", "interact") else setOf("interact")
+        }
+        else -> emptySet()
+    }
+
+    private fun sending(
+        action: String, key: String?, control: JsonObject?, ref: String?, searchRefs: Set<String>,
+        allows: Set<String>, hasAccount: Boolean, hasSpend: Boolean,
+    ): Boolean {
+        val submits = maySubmit(action, key, control)
+        val maySend = hasAccount || hasSpend || "submit" in allows
+        return (submits == "yes" && ref !in searchRefs) || (submits == "unsure" && maySend)
     }
 
     /** JSON string entry point for JavaScript/Swift hosts that cross a string boundary. */
@@ -376,16 +503,69 @@ private fun originOf(url: String): String {
     return "$scheme://$authority"
 }
 
+/** The control a step is about: the one it names, or the smallest one at the point it gives. */
+private fun refOf(step: JsonObject, obs: JsonObject): String? =
+    step.text("ref") ?: (step["at"] as? JsonArray)?.let { resolveBoxRef(obs, it) }
+
 private fun isLocalHost(host: String): Boolean {
-    val h = host.trim('[', ']').lowercase()
-    if (h.isEmpty() || h == "localhost" || h.endsWith(".local") || h == "::1") return true
-    if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.")) return true
-    if (h.startsWith("172.")) {
-        val second = h.removePrefix("172.").substringBefore('.').toIntOrNull()
-        if (second != null && second in 16..31) return true
+    val name = host.trim('[', ']').lowercase().trimEnd('.')
+    if (name.isEmpty()) return true
+    if (':' in name) return isLocalV6(name)
+    val number = v4(name)
+    if (number != null) return isLocalV4(number)
+    // A name without a dot is only known inside a network.
+    if ('.' !in name) return true
+    return listOf(".localhost", ".local", ".internal", ".home.arpa").any { name.endsWith(it) }
+}
+
+/** An IPv4 address in any spelling that browsers accept: 127.0.0.1, 127.1, 2130706433 or 0x7f000001. */
+private fun v4(name: String): Long? {
+    val parts = name.split('.')
+    if (parts.size > 4) return null
+    val numbers = parts.map { part ->
+        when {
+            part.startsWith("0x") -> if (part.length == 2) 0L else part.drop(2).toLongOrNull(16)
+            part.length > 1 && part.startsWith("0") -> part.toLongOrNull(8)
+            else -> part.toLongOrNull()
+        } ?: return null
     }
-    if (h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return true
-    return false
+    if (numbers.any { it < 0 } || numbers.dropLast(1).any { it > 255 }) return null
+    // The last number fills all the places that are left.
+    val room = 8 * (5 - numbers.size)
+    if (numbers.last() >= (1L shl room)) return null
+    return numbers.dropLast(1).foldIndexed(numbers.last()) { place, sum, part -> sum + (part shl (24 - 8 * place)) }
+}
+
+private fun isLocalV4(address: Long): Boolean {
+    fun within(a: Int, b: Int, c: Int, d: Int, bits: Int): Boolean {
+        val start = (a.toLong() shl 24) + (b.toLong() shl 16) + (c.toLong() shl 8) + d
+        return (address shr (32 - bits)) == (start shr (32 - bits))
+    }
+    return within(0, 0, 0, 0, 8) || within(10, 0, 0, 0, 8) || within(100, 64, 0, 0, 10) || within(127, 0, 0, 0, 8) ||
+        within(169, 254, 0, 0, 16) || within(172, 16, 0, 0, 12) || within(192, 168, 0, 0, 16) || within(224, 0, 0, 0, 3)
+}
+
+private fun isLocalV6(name: String): Boolean {
+    val plain = name.substringBefore('%')
+    val halves = plain.split("::")
+    if (halves.size > 2) return true
+    // The last part may be written as an IPv4 address.
+    fun groups(half: String): List<Int>? = if (half.isEmpty()) emptyList() else half.split(':').flatMap { part ->
+        if ('.' in part) v4(part)?.let { listOf((it shr 16).toInt(), (it and 0xffff).toInt()) } ?: return null
+        else listOf(part.toIntOrNull(16) ?: return null)
+    }
+    val front = groups(halves[0]) ?: return true
+    val back = if (halves.size == 2) groups(halves[1]) ?: return true else emptyList()
+    val gap = 8 - front.size - back.size
+    if (gap < 0 || (halves.size == 1 && gap != 0)) return true
+    val all = front + List(gap) { 0 } + back
+    val last = (all[6].toLong() shl 16) + all[7]
+    return when {
+        all.take(7).all { it == 0 } && all[7] <= 1 -> true
+        all.take(5).all { it == 0 } && all[5] in setOf(0, 0xffff) -> isLocalV4(last)
+        all[0] == 0x64 && all[1] == 0xff9b -> isLocalV4(last)
+        else -> (all[0] and 0xfe00) == 0xfc00 || (all[0] and 0xffc0) == 0xfe80 || (all[0] and 0xff00) == 0xff00
+    }
 }
 
 private fun severity(decision: String): Int = when (decision) {

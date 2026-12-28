@@ -74,5 +74,5 @@ by trading diverging branches or editing draft markdown files in isolation.
 - **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`
   / `PeachGuard`) on the host boundary.
 - **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)
-  (Chromium everywhere behind thin platform chrome; adapter seam stays intact so `peach-code` and
+  (open: no browser base is chosen yet, see issue #4; the adapter seam stays intact so `peach-code` and
   `peach-agent` remain decoupled from engine trials).

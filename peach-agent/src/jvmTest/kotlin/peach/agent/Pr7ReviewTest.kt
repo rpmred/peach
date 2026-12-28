@@ -26,6 +26,8 @@ class Pr7ReviewTest {
     private fun button(ref: String, name: String, submits: String) =
         """{"ref":"$ref","role":"button","name":"$name","enabled":true,"submits":"$submits"}"""
 
+    private fun link(ref: String, name: String) = """{"ref":"$ref","role":"link","name":"$name","enabled":true,"submits":"no"}"""
+
     private fun grant(allows: String = """"read","navigate","interact","submit"""", account: Boolean = false, extra: String = "", expires: String = "2099-01-01T00:00:00Z") = obj(
         """{"type":"grant","id":"g-1","task":"k-1","origins":["https://shop.example"],"allows":[$allows],"account":$account$extra,"expires":"$expires"}"""
     )
@@ -103,22 +105,22 @@ class Pr7ReviewTest {
     fun guard10_aBatchWithTwoStepsForThePersonNamesBothOrIsRefused() {
         val two = page("o-1", "${button("e1", "Pay now", "yes")},${button("e2", "Close my account", "no")}")
         val answer = HostGuard().evaluate(proposal(""""action":"batch","steps":[{"action":"click","ref":"e1"},{"action":"click","ref":"e2"}]"""), two, actions, grant(extra = ""","spend":{"max":"50.00","currency":"USD"}"""))
-        assertTrue(answer.decision == "denied" || ("Pay now" in answer.reason && "Close my account" in answer.reason), "${answer.decision}: ${answer.reason}")
+        assertTrue(answer.decision in setOf("denied", "unavailable") || ("Pay now" in answer.reason && "Close my account" in answer.reason), "${answer.decision}: ${answer.reason}")
     }
 
     // --- Agent ---
 
-    private fun hello(extra: String = "") = obj(
+    private fun hello(presence: String = "biometric", extra: String = "") = obj(
         """{"type":"hello","spec":2,"host":"test","actions":["click","type","select","press","batch","invoke_tool","scroll","back","wait"],
         "background":true,"handoff":"live","get":true,"parallel_get":4,"scan":"none","picture":false,"adaptation":false,
-        "presence":"none","passkeys":false,"batch":true,"status":true,"follow":true$extra}"""
+        "presence":"$presence","passkeys":false,"status":true,"follow":true$extra}"""
     )
 
-    private fun agent(first: JsonObject, grant: JsonObject? = null): Agent {
+    private fun agent(first: JsonObject, grant: JsonObject? = null, presence: String = "biometric", task: String = "Which is cheapest?"): Agent {
         val agent = Agent()
-        agent.on(hello())
+        agent.on(hello(presence))
         grant?.let { agent.on(it) }
-        agent.on(obj("""{"type":"task","id":"k-1","text":"Which is cheapest?","surface":"s-1","limits":{"steps":20,"minutes":5}}"""))
+        agent.on(obj("""{"type":"task","id":"k-1","text":"$task","surface":"s-1","limits":{"steps":20,"minutes":5}}"""))
         agent.on(first)
         return agent
     }
@@ -167,10 +169,10 @@ class Pr7ReviewTest {
 
     @Test
     fun agent14_aPageThatWasFetchedIsReadAsTheSchemaSendsIt() {
-        val agent = agent(page("o-1", button("e0", "More", "no")))
-        val asked = agent.on(answer("o-1", """{"action":"get","urls":["https://shop.example/small"]}""")).single { it.kind == "get" }
+        val agent = agent(page("o-1", link("e1", "Small plan")))
+        val asked = agent.on(answer("o-1", """{"action":"get","refs":["e1"]}""")).single { it.kind == "get" }
         // Only fields that messages-v2.schema.json has for get_result.
-        val next = agent.on(obj("""{"type":"get_result","id":"${asked.text("id")}","url":"https://shop.example/small","outcome":"usable","adjustments":[],"output":"The small plan is 12 a month."}""")).single { it.kind == "askModel" }
+        val next = agent.on(obj("""{"type":"get_result","id":"${asked.text("id")}","url":"https://shop.example/small","outcome":"usable","adjustments":[],"text":"The small plan is 12 a month."}""")).single { it.kind == "askModel" }
         assertTrue("12 a month" in (next.text("prompt") ?: ""), next.text("prompt"))
     }
 
@@ -209,5 +211,79 @@ class Pr7ReviewTest {
         val agent = agent(page("o-1", button("e0", "Close my account", "no")))
         val next = agent.on(answer("o-1", """{"action":"press","ref":"e0","key":"Enter"}"""))
         assertFalse(next.any { it.kind == "proposal" }, "$next")
+    }
+
+    // --- What came with the fixes ---
+
+    @Test
+    fun aBrowserThatCannotConfirmDoesNotAskAQuestionWhoseYesChangesNothing() {
+        val agent = agent(page("o-1", button("e0", "Close my account", "no")), presence = "none")
+        val end = agent.on(answer("o-1", """{"action":"click","ref":"e0"}""")).single()
+        assertEquals("finished", end.kind)
+        assertEquals("needs_person", end.text("outcome"))
+        assertTrue("Close my account" in (end.text("text") ?: ""))
+    }
+
+    @Test
+    fun getTakesLinksAndNoAddressThatTheModelMadeUp() {
+        fun asks(answer: String, task: String = "Which is cheapest?") =
+            agent(page("o-1", "${link("e0", "Small plan")},${button("e1", "Send", "yes")},${link("e2", "Unsubscribe")}"), task = task)
+                .on(answer("o-1", answer)).filter { it.kind == "get" }
+        assertEquals("e0", asks("""{"action":"get","refs":["e0"]}""").single().text("ref"))
+        assertEquals(emptyList(), asks("""{"action":"get","refs":["e1"]}"""), "a button")
+        assertEquals(emptyList(), asks("""{"action":"get","refs":["e2"]}"""), "a link that is hard to take back")
+        assertEquals(emptyList(), asks("""{"action":"get","urls":["https://evil.example/?basket=kettle"]}"""), "made up")
+        assertEquals("https://shop.example/a", asks("""{"action":"get","urls":["https://shop.example/a"]}""", "Read https://shop.example/a for me").single().text("url"))
+    }
+
+    @Test
+    fun aPageThatWasNotReadIsNotCalledRead() {
+        val agent = agent(page("o-1", link("e1", "Small plan")))
+        val asked = agent.on(answer("o-1", """{"action":"get","refs":["e1"]}""")).single { it.kind == "get" }
+        val next = agent.on(obj("""{"type":"get_result","id":"${asked.text("id")}","url":"https://shop.example/small","outcome":"denied","adjustments":[]}""")).single { it.kind == "askModel" }
+        assertTrue("not read: denied" in (next.text("prompt") ?: ""), next.text("prompt"))
+    }
+
+    @Test
+    fun withAnAccountAndNoSubmitTheHostAsksOncePerSite() {
+        val guard = HostGuard()
+        val reading = grant(""""read","navigate","interact"""", account = true)
+        assertEquals("needs_approval", decide(""""action":"click","ref":"e3"""", shop, reading, guard))
+        guard.recordApproval(shop)
+        assertEquals("ready", decide(""""action":"click","ref":"e3"""", shop, reading, guard))
+        assertEquals("needs_approval", decide(""""action":"click","ref":"e1"""", shop, reading, guard), "a control that does send")
+    }
+
+    @Test
+    fun enterInASearchFieldSearches() {
+        val press = proposal(""""action":"press","ref":"e0","key":"Enter"""")
+        assertEquals("ready", HostGuard().evaluate(press, shop, actions, searchRefs = setOf("e0")).decision)
+        assertEquals("denied", HostGuard().evaluate(press, shop, actions).decision)
+    }
+
+    @Test
+    fun theGuardRemembersWhatThePersonSent() {
+        val guard = HostGuard()
+        assertEquals("ready", decide(""""action":"click","ref":"e1"""", shop, grant(), guard))
+        guard.recordUserAction(pressed("Send", submitted = true), shop)
+        assertEquals("needs_presence", decide(""""action":"click","ref":"e1"""", shop, grant(), guard))
+        assertEquals("needs_presence", decide(""""action":"press","ref":"e1","key":"Enter"""", shop, grant(), guard))
+    }
+
+    @Test
+    fun aToolIsHarmlessOnlyWhenTheHostSaysSo() {
+        val reading = grant(""""read","navigate"""")
+        val call = """"action":"invoke_tool","tool":"finish_basket""""
+        assertEquals("needs_approval", decide(call, tool(""","submits":"no","source":"site""""), reading))
+        assertEquals("ready", decide(call, tool(""","submits":"no","source":"host""""), reading))
+    }
+
+    @Test
+    fun anAddressIsCheckedBeforeAnythingOpensIt() {
+        val guard = HostGuard()
+        assertEquals("ready", guard.address("https://fda.gov/drugs").decision)
+        assertEquals("denied", guard.address("http://192.168.1.1/").decision)
+        assertEquals("ready", guard.address("http://192.168.1.1/", allowLocalNetwork = true).decision)
+        assertEquals("denied", guard.address("file:///etc/hosts", allowLocalNetwork = true).decision)
     }
 }

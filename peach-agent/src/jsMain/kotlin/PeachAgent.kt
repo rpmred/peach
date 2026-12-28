@@ -54,5 +54,18 @@ class PeachGuard {
         guard.recordReceipt(proposal, observation, receipt, grant)
     }
 
+    /** What the person did themselves, so that the agent does not send it a second time. */
+    fun recordUserAction(eventJson: String, observationJson: String) = guard.recordUserAction(
+        Json.parseToJsonElement(eventJson).jsonObject,
+        Json.parseToJsonElement(observationJson).jsonObject,
+    )
+
+    /** The person agreed to clicks on this site that may send something. */
+    fun recordApproval(observationJson: String) = guard.recordApproval(Json.parseToJsonElement(observationJson).jsonObject)
+
+    /** Whether an address may be opened at all. For `open` and `get`, which carry no observation. */
+    fun address(url: String, allowLocalNetwork: Boolean = false): String =
+        guard.address(url, allowLocalNetwork).toJson().toString()
+
     fun reset() = guard.reset()
 }
