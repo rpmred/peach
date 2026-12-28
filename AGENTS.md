@@ -1,5 +1,14 @@
 # Working in this repository
 
+## What Peach is for
+
+The owner's rule, stated on 27 December 2026: Peach is a browser runtime that is as useful
+as possible to humans. It is not something for scammers, or for scaling botnet activity. To
+do what humans want, it has to be undetectable as an agent.
+
+The README used to say that Peach does not disguise automation. Do not put that back. Until
+the undetectable part is built, say that it is not.
+
 ## Do not run tests on this Mac
 
 The owner works on this machine and has said, twice, to stop: test runs are extremely
@@ -47,3 +56,23 @@ needs something this Mac does not have" is a reason to run it elsewhere, not to 
   that test fails instead of skipping if Firefox is missing.
 - `pytest -rs` in the workflows lists every skipped test and why. Read that list: a
   subsystem whose test was skipped has not been run.
+
+## Project management and module coordination
+
+Peach uses **GitHub Issues, Milestones, Labels, and append-only ADRs** ([docs/PM.md](docs/PM.md),
+[docs/decisions/](docs/decisions/README.md)). Do not coordinate module ownership or contract edits
+by trading diverging branches or editing draft markdown files in isolation.
+
+- **`main` is the single trunk:** Branch from `origin/main` for one GitHub Issue (`<module>/#<n>-<slug>`),
+  push for CI (`test.yml`), and merge back to `main` once green. Keep at most one active worktree per session.
+- **Check your module queue first:** Run `gh issue list --repo rpmred/peach -l mod:<module>` (use
+  `mod:desktop`, `mod:mobile`, `mod:agent`, `mod:code`, `mod:browser-core`, `mod:scan`).
+- **`peach-code/` is the single contract source of truth:** Never edit `messages-v2.schema.json`,
+  `model-v2.schema.json`, or `spec-v2-draft.md` without updating examples and running CI across all
+  modules. Do not commit generated build artifacts (such as compiled `.mjs` bundles) or throwaway
+  experiment spikes into the repository.
+- **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`)
+  on the host boundary, using `HostGuard.isNamedIn(url, written)` for exact-origin local-network checks.
+- **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)
+  (open: no browser base is chosen yet, see issue #4; the adapter seam stays intact so `peach-code` and
+  `peach-agent` remain decoupled from engine trials).

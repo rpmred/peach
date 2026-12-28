@@ -1,0 +1,25 @@
+name: Contract Change (peach-code)
+description: Propose a change to messages-v2.schema.json, model-v2.schema.json, or spec-v2-draft.md.
+title: "[contract] "
+labels: ["mod:code", "type:contract"]
+body:
+  - type: textarea
+    id: change
+    attributes:
+      label: Proposed Contract Change
+      placeholder: Message types, fields, or invariants being added or changed.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Contract Checklist
+      options:
+        - label: Updated `messages-v2.schema.json` / `model-v2.schema.json`
+          required: true
+        - label: Added valid and invalid examples in `messages-v2.examples.json`
+          required: true
+        - label: Updated `spec-v2-draft.md` so `tests/test_spec_messages.py` passes
+          required: true
+        - label: Identified impacted hosts (`peach-agent`, `peach-desktop`, `peach-mobile`)
+          required: true
