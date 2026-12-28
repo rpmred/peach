@@ -27,4 +27,4 @@ Branch CI uses Gradle 8.11.1 and JDK 17. It runs JVM tests, assembles a consumer
 
 ## Where future work belongs
 
-The plan for the agent runtime is a draft in [SPEC.md](SPEC.md). None of it is built yet. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
+The plan for the agent runtime is in the [Peach spec draft](../peach-code/spec-v2-draft.md), from section 16. None of it is built yet. Model access and browser effects should be supplied by the host. Browsing must remain functional when an agent stops or fails.
