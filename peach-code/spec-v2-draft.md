@@ -109,7 +109,7 @@ A surface is one page that the host controls.
 ```
 
 * `owner` is `user` (a page the user shared) or `agent` (a page the agent opened).
-* An agent surface starts signed out, with no grant beyond reading and navigating public pages.
+* An agent surface starts signed out. Without any grant, the agent may read, navigate, click and search there (section 8a).
 * The host tells the agent when a surface opens, changes owner, or closes.
 
 ## 5. Observation
@@ -228,7 +228,7 @@ Just before acting, the host checks the real element again. If it was removed, r
 ```
 
 * `result` is `applied`, `failed`, `interrupted` or `outcome_unknown`. `failed` and `interrupted` both promise that the action did not reach the page. If the host cannot promise that, it says `outcome_unknown`.
-* `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure. If `submits` was `yes` or `unsure`, it must treat it as `outcome_unknown` instead, because data may have gone out with nothing to see.
+* `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure. If the action needed `submit`, or was an `unsure` click on a page that uses an account, it must treat it as `outcome_unknown` instead, because data may have gone out with nothing to see.
 * A receipt for `type` carries `"matches": true` or `false`: whether the field now holds what was typed. Field contents are never sent, so this is how the agent checks its own typing.
 * `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user.
 * A receipt always carries the observation taken after the action, unless the surface is gone.
@@ -259,7 +259,7 @@ A grant is the person's approval of one job, held and enforced by the host.
 * `expires` is required. The host sets it from the job, and never later than 24 hours after the approval. A job still running at that time stops and asks the person.
 * **The limits come from the person's own words.** The agent may suggest them with `ask`, and the host shows them in its own words. Page text never sets or widens a limit.
 * Leaving the listed origins ends `interact` and `submit` there until the person widens the job. `read` on a shared user page follows the page.
-* **Once a job has read a shared or signed-in page, opening a site outside the grant needs the person's approval.** A web address can carry private text out, and a hostile page can ask for exactly that. The same goes for `get`.
+* **Once a job has read a shared or signed-in page, opening a site outside the grant, or typing into one, needs the person's approval.** A web address or a search box can carry private text out, and a hostile page can ask for exactly that. The same goes for `get`.
 * Only `http` and `https` addresses open. Addresses on the device or the local network are `denied`.
 * The person can withdraw a grant at any time. The host then revokes the current observation and sends `control` (section 9).
 * A grant ends with its job. It is never carried over to the next one.
@@ -286,7 +286,8 @@ A person who is asked too often stops reading the question. So the person approv
 | Approving an adjustment for a site (section 12) | Touch ID, one adjustment at a time |
 
 * **Giving another company access to an account, changing account or security settings, and closing or deleting an account are outside every job** unless the person's own words asked for it. In one test, a short note on a page got browser agents to approve such access in [73 of 73 tries](https://arxiv.org/abs/2610.15138).
-* `unsure` clicks do not stop a job that allows `submit`. In a job that does not, the host asks once per site, and not once per click.
+* **On signed-out pages, clicking and searching are free.** `unsure` clicks go ahead, and so does a search. The host treats a form as a search when the page marks it as one, or when it has a single text field and sends it in the address. Any other form needs `submit`, so it has to be part of the job.
+* **On pages that use an account,** `unsure` clicks do not stop a job that allows `submit`. In a job that does not, the host asks once per site, and not once per click.
 * A click is the final payment when the page has a card field or shows a payment sheet, or when the control's name says pay, buy or place order. The host quotes the total from the page, or says that it could not find one. It will miss some payments, which is why a job without `spend` refuses any click that looks like one.
 
 How a confirmation works:
@@ -634,6 +635,8 @@ A ten-step task goes right the whole way about 35% of the time at 90% per step, 
 
 **Models are named after both teams have signed this file.** The list should hold at least one that points at pictures, one that chooses from a list, and one general model. The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
 
+**Who builds what in step 1.** Desktop builds the schema, the shared examples and the state machine, and checks them on GitHub's machines. Mobile builds the saved pages with their right next actions, and the program that runs a model over them. Neither waits for the other. The saved pages are public and signed out. They stay out of the repository, because they are other people's pages.
+
 **The test page exists but is not merged.** It is `lab/seen.html` on branch `seen-page`, served by `peach lab` at `/lab/seen.html`. It records what a site's scripts and server can read, counts how the visitor moves, clicks and types, saves that as a file, and lists every difference from a saved file. Its test passes in Chrome on GitHub's Linux machine and on the owner's Apple Silicon Mac. On GitHub's Intel Mac the file is not saved, and the cause is not yet known.
 
 **In steps 2 to 5, a test page records what a site can see,** first with the person using the browser and then with the agent driving it. A difference that comes from the browser or from how input is sent fails the step. Two visits by the same person also differ, so record several by hand first.
@@ -678,7 +681,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -694,17 +697,11 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Point | desktop | mobile |
 |---|---|---|
-| Four additions to sections 8 and 8a, made on the desktop turn of 28 December: a job pays once unless `spend` says how many times; a grant lasts 24 hours at most; the payment prompt says when a charge repeats; closing or deleting an account is outside every job | Each closes a way for one approval to cover more than the person meant. Strike any that the owner's words on 28 December rule out | |
-| Who builds what in step 1, so neither team waits for the other | Desktop: the schema, the shared examples and the state machine, checked on GitHub's machines. Mobile: the saved pages with their right next actions, and the program that runs a model over them. Both start now. Naming the models is the only part that waits for signatures | |
-
-**Closed on the desktop turn of 28 December**
-
-* One approval per job, in place of one per risky action: agreed, with the four additions above.
-* The picture: agreed as the mobile team put it. If a host is in any doubt that it blanked every field it must, it sends no picture. Section 5 already says so.
+| None | | |
 
 **Signatures**
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | facb86b | 28 December 2026 |
+| desktop | | |
 | mobile | | |
