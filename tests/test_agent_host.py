@@ -13,6 +13,7 @@ import re
 import shutil
 import tempfile
 import threading
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -22,7 +23,11 @@ EXTENSION = Path(__file__).resolve().parents[1] / "src" / "peach" / "extension"
 
 REPORT = (
     "<script>addEventListener('click', e => navigator.sendBeacon("
-    "'/clicked?trusted=' + e.isTrusted + '&on=' + location.pathname), true)</script>"
+    "'/clicked?trusted=' + e.isTrusted + '&on=' + location.pathname), true);"
+    # What a page can measure of Chrome's debugging bar: its own height, at load and at each change.
+    "navigator.sendBeacon('/height?at=load&is=' + innerHeight + '&on=' + location.pathname);"
+    "addEventListener('resize', () => navigator.sendBeacon("
+    "'/height?at=resize&is=' + innerHeight + '&on=' + location.pathname))</script>"
 )
 PAGES = {
     "/": "<title>Parcel office</title><h1>Parcel office</h1><p>We keep your parcels safe.</p>"
@@ -295,6 +300,12 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 # When the task is over the host lets go of the page, and another can start.
                 await until(f"{attached}.then(n => n === 0)", "debugger detached")
                 assert await js("!begin.disabled && halt.disabled && agentState.textContent === ''")
+                # Not a pass or fail: a measurement for rule 11, shown in the test summary.
+                await asyncio.sleep(2)
+                heights = [line.split("?", 1)[1] for line in site.seen if "/height?" in line]
+                warnings.warn(
+                    f"Heights a page saw during and after a task: {heights}", stacklevel=1
+                )
 
                 # Stop works halfway through: the model is still thinking about the second page.
                 site.seen.clear()
