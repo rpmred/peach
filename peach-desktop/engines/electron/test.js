@@ -56,7 +56,12 @@ async function check() {
   page.press(spot.x, spot.y);
   for (let i = 0; i < 100 && !seen.includes("GET /hours"); i++) await sleep(100);
   await sleep(1000);
-  assert.ok(seen.includes("GET /hours"), seen.join(" | "));
+  const state = JSON.stringify({
+    spot, windowFocused: page.window.isFocused(), visible: page.window.isVisible(),
+    pageFocused: await page.asThePage("document.hasFocus()"),
+    under: await page.asThePage(`document.elementFromPoint(${spot.x}, ${spot.y})?.tagName ?? "nothing"`)
+  });
+  assert.ok(seen.includes("GET /hours"), seen.join(" | ") + " " + state);
   assert.ok(seen.includes("POST /clicked?trusted=true&on=/"), seen.join(" | "));
 
   // Rule 11: the page saw no change of its own height while it was read and pressed.

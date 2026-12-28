@@ -69,7 +69,9 @@ class JcefPage(reader: String) : AutoCloseable {
 
     /** One DevTools command, sent from inside the program. */
     fun command(method: String, parameters: JsonObject = JsonObject(emptyMap())): JsonObject {
-        val answer = browser.devToolsClient.executeDevToolsMethod(method, parameters.toString()).get(30, TimeUnit.SECONDS)
+        val client = browser.devToolsClient ?: error("This browser has no DevTools client yet")
+        val asked = if (parameters.isEmpty()) client.executeDevToolsMethod(method) else client.executeDevToolsMethod(method, parameters.toString())
+        val answer = asked.get(30, TimeUnit.SECONDS)
         return Json.parseToJsonElement(answer).jsonObject
     }
 
