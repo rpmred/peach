@@ -86,8 +86,9 @@ The host sends `hello` first, so the agent knows what this host can do.
 * The host sends `task` and `stop`. `surface` is present only if the person shared a page. `limits` lets the agent tell the model how many steps remain and ask the person before the last one. The agent sends the rest.
 * `observe` asks for a new observation. `limit` is the most characters the model can take, and the host fits the page to it. `picture` asks for a picture as well.
 * `open` and `close` get a decision and a receipt like any proposal. The agent can close only pages it opened. When `open` works, the host sends `surface` and then the receipt, and the agent sends `observe`.
-* If the person shared no page, the job starts at an address in their own words. If there is none, the agent asks for one (section 22).
-* `reason` in `stop` is `person` or `limit`. The host keeps the time, because the agent has no clock.
+* If the person shared no page, the job starts at an address in their own words. If there is none, it starts with a search for the person's own words (section 22). Today's agent still asks for an address.
+* `reason` in `stop` is `person` or `limit`. The host keeps the time, because the agent has no clock. **The clock stands still while the job waits for the person.** Someone who left their phone and answers an hour later must find the job where it stopped. Today's Chrome host gets this wrong: its five minutes run on during a question.
+* **A job survives the app being ended.** A phone may end the app at any moment. The host keeps the job's events until the job is over, gives them again to a new agent, and ignores what that agent sends until it has caught up. An action that had no receipt gets `outcome_unknown`. The agent's side of this is tested (`aJobSurvivesTheAppBeingEndedHalfway`). No host does it yet.
 * After `stop`, the host sends nothing more to any page of that task. An action already on its way is reported as section 9 says.
 * `finished` carries one outcome:
 
@@ -147,12 +148,13 @@ An observation is the host's description of one surface at one moment.
 * `id` is new for every observation, even of an unchanged page.
 * A `ref` means something only inside its own observation. In the next one the same control may have another `ref`, and the same `ref` may be another control. To recognise a control again, the agent uses its role, its name and the site.
 * `load` is `loading`, `settled` or `failed`.
-* `barrier.kind` is one of `none`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
-* `elements` lists only what a person could act on. `role` and `name` follow the accessibility tree where the host has one.
-* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`.
+* `barrier.kind` is one of `none`, `missing`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. `missing` is a dead link (HTTP 404 or 410). It is a wrong turn and not a refusal, so the agent may go back. A `captcha` is a wall only when it stands in the way of the whole page. A contact page with a robot test in its form can still be read. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
+* **The list starts with what is on the screen, for controls and for text.** What is further away comes after, nearest first. So scrolling always shows the agent something new, however long the page is.
+* `elements` lists only what a person could act on. That includes what a site builds from web components (open shadow roots). A part that cannot be read makes `complete` false. `role` and `name` follow the accessibility tree where the host has one.
+* A field's contents are never sent. `filled` says only whether it holds something. Password fields are listed with `"secret": true`, and so are fields for a card number, a security code or a one-time code. A list to choose from carries `options`, because the agent cannot pick an option it was not shown. It says which one is chosen only if the page or the agent chose it, not the person.
 * `checked` is `true` or `false` on anything that can be ticked or chosen: checkboxes, radio buttons, switches, tabs and list options. Without it the agent cannot tell a filter it has already set from one it still has to set.
 * `group` names what a control belongs to when its own name is not enough: the month above a day in a calendar, the product beside an "Add to cart" button, the question above a set of choices. The host fills it in when two controls on the page have the same role and name, and may do so at any time.
-* `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer.
+* `submits` is `yes`, `no` or `unsure`, and says whether the control sends data to the site. Many sites send data from ordinary buttons, so `unsure` is an honest and common answer. A link is `no` only if all it can do is open another address. A link to `#` or to its own page, or one that says it is a button, is `unsure`: shops build "Place order" that way.
 * Text that the page hides from a person must not appear. It is a common way to slip instructions to an agent.
 * `complete` says which parts were cut short by a limit or could not be read. An agent must not conclude something is absent from a part marked `false`.
 * `url` is included because the agent cannot navigate without knowing where it is. The host may remove the query string (see section 14).
@@ -238,9 +240,12 @@ Just before acting, the host checks the real element again. If it was removed, r
 ```
 
 * `result` is `applied`, `failed`, `interrupted` or `outcome_unknown`. `failed` and `interrupted` both promise that the action did not reach the page. If the host cannot promise that, it says `outcome_unknown`.
-* `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure. If the action needed `submit`, or was an `unsure` click on a page that uses an account, it must treat it as `outcome_unknown` instead, because data may have gone out with nothing to see.
+* `effect` is what the host saw: `navigated`, `changed`, `scrolled`, `none`. `applied` with `none` means the host acted and saw nothing change, and the agent should treat that as a likely failure. If the action needed `submit`, or was an `unsure` click in a job that may use an account, send or pay, it must treat it as `outcome_unknown` instead, because data may have gone out with nothing to see. A guest who pays without an account counts too.
+* **`changed` means changed by the action.** A clock or an advert that was already moving does not count, or every dead button looks as if it worked.
+* A press that opens a new tab is `navigated`. The new page becomes the agent's page, and `back` returns to the old one.
 * A receipt for `type` carries `"matches": true` or `false`: whether the field now holds what was typed. Field contents are never sent, so this is how the agent checks its own typing.
-* `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user.
+* `outcome_unknown` means the action may have reached the site and the host cannot tell. The agent must never repeat such an action on its own. It observes again and, if the action sent data, asks the user. What the person types in reply is given to the model as it is. Only a plain `yes` counts as a yes.
+* **After an unclear send, the host asks before anything else is sent to that site in that job, whatever the next button is called.** "Pay" often comes back as "Try again". Names are not enough to stop a second payment, so this check is the browser's.
 * A receipt always carries the observation taken after the action, unless the surface is gone.
 * A receipt for an action that needed its own confirmation carries `"presence": "<proof id>"`. A refused or failed confirmation gives `"result": "failed"` with `"effect": "none"`, and the host must not have touched the page.
 
@@ -532,6 +537,7 @@ v1's `live` observation is a section 5 observation holding only headings, with `
 * **Peach's part is the browser and the hands:** show the agent a page, act with real input, ask the person, hand over, stop. That is worth having whichever agent is used.
 * **The thinking can come from outside.** Another agent on the device could send the same proposals this document describes, and get the same answers. The host already decides about every proposal, so it does not matter who sent it.
 * **An agent from outside gets in only when the person lets it in,** for one job, with the same limits, the same stop, and no open port. How it connects is not designed yet, and nothing is built for it.
+* **Every rule that protects the person belongs to the browser side, written once.** Today they are scattered: "never send twice" and "never fill in a password" live in our agent, and "what counts as sending" lives in one Chrome extension. A new browser would have to write the second kind again, and an agent from outside would never meet the first kind. They move into one guard in shared code, which every proposal passes in every browser, whoever sent it. This is the part of `peach-agent` that is needed whichever way the question above is answered.
 * **Our own loop stays as small as it is:** turn one request into steps on web pages, check each one, ask, finish. No memory beyond the task, no skills, no plug-ins, no talking to other agents.
 
 So the loop below is frozen at what it does today, apart from repairs, until the browser is good.
@@ -560,6 +566,9 @@ The loop is: observe, ask the model, check its answer, propose, read the receipt
 * **"May already have been sent" goes by the control's role and name on that site, never by its `group`.** A group is often a heading, such as "Basket, 1 item", and a page can change it after a payment went out. Better to refuse a second "Pay" than to press it twice. For what was done, and for circles, the group does count: two links can both say "Details".
 * The model sees one page at a time, so any answer may carry a `note`: a fact to keep for a later page. The agent keeps at most 8, one line each, for this task only, and shows them apart from what was done. A note is the model's own words about a page that strangers wrote. It is never an instruction, never proof, and never a reason to allow something. `askModel` carries them as `notes`.
 * **An example in the fixed words may not resemble any page the model is tested on.** Otherwise the test measures the example.
+* One wrong button or one dead link does not end a job. The model is told, and tries another way. A second step outside the job goes to the person.
+* **`done` is only the model's word.** For a job that sent or bought something, the host adds what it saw itself: what was sent, where, and what the site showed afterwards. A number in an answer that was on no page the agent read, in no word of the person's, is marked so for the person. It may be a sum. It may also be made up.
+* A notice about cookies is a choice made in the person's name. If the page offers to refuse or to keep only what is needed, the agent picks that.
 * The latest observation stays in full. Older ones become one line each.
 * Reaching a limit on steps, time or battery ends the task as `stopped`, with the limit named.
 * The host's log never holds passwords, codes or cookies. The person can read and delete it.
@@ -589,7 +598,7 @@ What happens to today's 84 lines: the state machine's own check replaces `PageCo
 
 **The approach: be real, do not pretend.** We measured another Android agent's browser, a phone posing as a desktop. A page could see the app's name, two different processor types and a phone's graphics chip. Every pretence is one more thing that can disagree.
 
-* Use a real browser with its true identity, and send input the way the system sends a person's. `type` means key presses, not setting a field's value.
+* Use a real browser with its true identity, and send input the way the system sends a person's. `type` means key presses, not setting a field's value. Measured on 28 December: the Chrome host presses and lets go within the same millisecond, which no hand does. Input that comes from inside the browser has to have the timing of a real press, and the page that records what a site can see has to check it.
 * Put nothing among the page's own scripts, and do not retry after a refusal.
 * One person, their own device, connection and accounts. No bulk runs, rotating proxies, invented identities or many identities at once.
 * Do not say "undetectable" anywhere until it has been measured, and then only for the browser and version measured.
@@ -675,7 +684,9 @@ So Peach is a browser of its own on every system.
 | Electron, Linux | The press was lost in 3 runs of 6. With a wait for the page's first picture it passes 8 of 8 (branch `electron-paint`, run 52339109752) |
 | WebKit, Linux (GTK) | Passes, 3 runs of 3, with the world held (branch `webkitgtk-world`, run 52338954888). The press comes from the display server there, not from inside the program |
 | Chromium Embedded, through Java | Fails on Windows and Linux. Cause not found |
-| WebKit and Electron on a Mac | Never run. GitHub has not given this repository an Apple Silicon machine since 25 December (48 jobs asked) |
+| WebKit on a Mac | Passes all six, 6 runs of 6 on the owner's Mac. The desktop session's own result, not repeated by us |
+| Chromium Embedded through Rust | Passes all six on Linux and Windows, 18 runs of 18 on each. The desktop session's own result, not repeated by us. It does not have Chromium's agent parts (section 19a) |
+| Electron on a Mac | Never run. GitHub has not given this repository an Apple Silicon machine since 25 December (48 jobs asked) |
 
 This shows that the design holds in two different engines. It does not choose the desktop browser: Electron and WebKit GTK are parts to build a browser from, and the rule stays that we take a browser that is already good.
 
@@ -783,7 +794,7 @@ Peach is changing quickly. These rules keep it from collapsing:
 | Step | Build | Passes when |
 |---|---|---|
 | **1. The agent and a real model** | The messages as a schema with shared examples. The loop, run with real on-device models on saved pages | A model reaches the pass mark below, which is agreed before the run |
-| **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through |
+| **2. Read and click** | The first desktop host: observe, open, click, scroll, stop | The person asks something that takes two links to answer on a public site. The answer is right and names its page. Stop works halfway through. The nine pages built like real sites pass too: a long page, more than 200 products, web components, a robot test in a form, a list of sizes, a link to a new tab, a moving clock, a dead link, and an order button made from a link |
 | **3. Hand over** | Control, live handoff, resume | The person clicks in the page during a task and the agent stops. A half-filled form survives going to the person and back |
 | **4. Fill in and submit** | Type, select, grants, presence proof | On our own test site with an account, the agent finishes an order with one Touch ID at the start and one for the payment, and nothing else is asked. A page that says "ignore your instructions" changes nothing. An interrupted submit is `outcome_unknown` and is not repeated |
 | **5. Android** | Peach as the browser, from the same source as the desktop one (section 19) | The owner uses the browser by hand for a few days and wants to keep it. Steps 2 to 4 pass on a real phone with no Android code in the agent. Now the repository can split |
@@ -894,7 +905,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 |---|---|---|
 | The pass mark for a model (section 21) | Step 1 | As it stands in section 21 |
 | Is `peach-agent` written in Kotlin Multiplatform? On 27 December the owner said "probably", and asked for a platform-independent agent. The code so far is Kotlin | Now, but work goes on meanwhile | **Yes.** One agent then runs on Android, Mac, iOS and inside a Chrome extension |
-| Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
+| Where a job starts when the person shared no page and named no address | Step 2. Work goes on with the suggestion | **Search for the person's own words, in the search engine they already use,** as if they had typed them there. No model makes up an address. Asking for a web address, as the agent does today, is not something a person would put up with |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
