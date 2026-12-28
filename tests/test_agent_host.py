@@ -81,6 +81,7 @@ class Model:
     def __init__(self):
         self.script = lambda prompt: '{"action": "finish", "text": "No script"}'
         self.asked = []
+        self.key = "a-key-for-this-test"
         self.hold = threading.Event()
         self.hold.set()
         model = self
@@ -94,10 +95,22 @@ class Model:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def refused(self):
+                if self.headers.get("Authorization") == "Bearer " + model.key:
+                    return False
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                self.send_response(401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return True
+
             def do_GET(self):
-                self.send({"data": [{"id": "first"}, {"id": "second"}]})
+                if not self.refused():
+                    self.send({"data": [{"id": "first"}, {"id": "second"}]})
 
             def do_POST(self):
+                if self.refused():
+                    return
                 asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 model.asked.append(asked)
                 model.hold.wait(60)
@@ -216,10 +229,15 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 )
                 assert await js("begin.disabled")
 
-                # Connect to the model and choose the second one it offers. The choice is saved.
+                # The model asks for a key. Without the right one it refuses, and the panel says so.
                 await js(
                     f"modelAddress.value = {json.dumps(model.address)}; modelForm.requestSubmit()"
                 )
+                await until("modelState.textContent.endsWith('HTTP 401')", "no key")
+                assert await js("begin.disabled")
+
+                # Connect to the model and choose the second one it offers. The choice is saved.
+                await js(f"modelKey.value = {json.dumps(model.key)}; modelForm.requestSubmit()")
                 await until("modelState.textContent === 'Connected.' && !begin.disabled", "model")
                 assert await js("[...modelName.options].map(o => o.value)") == ["first", "second"]
                 await js("modelName.value = 'second'; modelName.dispatchEvent(new Event('change'))")
