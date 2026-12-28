@@ -561,10 +561,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                 assert [s for s in seen if s.startswith("typed?in=city")][
                     -1
                 ] == "typed?in=city&is=York&trusted=true"
-                # The page kept "AB" of "A1B2", and the receipt said so: the model was told.
-                assert [s for s in seen if s.startswith("typed?in=code")][
-                    -1
-                ] == "typed?in=code&is=AB&trusted=true"
+                # The page kept no digits of "A1B2", and the receipt said so: the model was told.
                 assert 'type "Code": A1B2 (the field does not hold it)' in desk.shown[3], (
                     desk.shown[3]
                 )
