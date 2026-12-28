@@ -625,8 +625,9 @@ So Peach is a browser of its own on every system.
 | **[Brave](https://github.com/brave/brave-core)** | Windows, Mac, Linux, Android and [iOS](https://github.com/brave/brave-browser/wiki/iOS-Development-Environment) from one repository | MPL 2.0: changes to its files stay open, and our own files may be ours | The only one here with all five systems. Its release of 22 December carries the same Chromium as Chrome's of 17 December. It holds much that would be in the way, and we would take that out. Its [name and logo are not ours to use](https://brave.com/terms-of-use/) |
 | [Helium](https://github.com/imputnet/helium) | Windows, Mac, Linux | GPL 3.0: the whole browser has to stay open | Quiet and clean, which is the feel we want. No phone, no sync |
 | [Cromite](https://github.com/uazo/cromite) | Android, Windows | GPL 3.0 | Its last release is from September, on Chromium 153. Too far behind on security |
-| [Titanium](https://github.com/jqssun/android-titanium-browser) | Android | GPL 2.0 | Up to date. Android only |
-| [DuckDuckGo](https://github.com/duckduckgo/apple-browsers) | [Android](https://github.com/duckduckgo/Android), iOS and Mac are open. We found no source for Windows | Apache 2.0 | Freest licence. Its pages do not say which engines it uses |
+| [Titanium](https://github.com/jqssun/android-titanium-browser) | Android | GPL 2.0: the whole browser has to stay open | Up to date, Android only. Its build turns on Chromium's desktop features on a phone, extensions among them |
+| [DuckDuckGo](https://github.com/duckduckgo/apple-browsers) | [Android](https://github.com/duckduckgo/Android), iOS and Mac are open. We found no source for Windows | Apache 2.0 | Freest licence. On Android it runs on the system's WebView, so it is the example to study for that choice (below) |
+| [Vivaldi](https://vivaldi.com/source) | Windows, Mac, Linux, Android, iOS | BSD for what is published | Not a whole browser we can build. The published part has its changes to Chromium and backends for sync, notes, sessions and ad blocking. Its interface is [not under an open licence](https://help.vivaldi.com/desktop/privacy/is-vivaldi-open-source/). We read the folder names in a [mirror](https://github.com/ric2b/Vivaldi-browser), not the code. Good for parts |
 | [Zen](https://github.com/zen-browser/desktop) | Windows, Mac, Linux | MPL 2.0 | Well liked. Firefox's engine, so behind on standards, and no phone |
 
 **The suggestion is to start from Brave and take out everything the person did not ask for,** with Helium as the model for how quiet it should feel. The owner has not confirmed this. It has a price:
@@ -636,6 +637,10 @@ So Peach is a browser of its own on every system.
 * Sites can [tell Brave from Chrome](https://github.com/brave/brave-browser/wiki/Detecting-Brave-(for-Websites)). Ours would say its own name in the same places, as rule 11 asks.
 * Android can [only be built on Linux](https://chromium.googlesource.com/chromium/src/+/main/docs/android_build_instructions.md), with at least 100 GB of free disk. The build of cefpack was written for a rented 96-core machine at Limrun, which would do. All its recent runs failed or were cancelled, and that account had no paid minutes left when we last tried it.
 * iPhone is built on a Mac with [Xcode 27.2](https://github.com/brave/brave-browser/wiki/iOS-Development-Environment), which the owner's Mac has. The disk is too full for it (40 GB free on 28 December).
+
+**Extensions on Android.** Brave [added them on 19 November](https://github.com/brave/brave-core/pull/40844), using Chromium's own support. They are off by default, behind a setting, so we would inherit this work and not do it ourselves.
+
+**What else was looked at on 28 December.** Servo publishes an Android build at version 0.9, and Ladybird calls itself alpha and has no Android version, so neither is ready to be somebody's daily browser. We found no other complete browser that is waiting to be moved to Android. The leaked Yandex code was not opened, because it is stolen and any use of it could sink the product.
 
 **How we keep a huge thing small.** A browser is a million details, so we own as few of them as we can. In the 30 days before 28 December, 54 people made 1,057 changes to Brave, and it carries 1,674 patches to Chromium. We inherit that work only while our copy stays close to theirs:
 
@@ -678,12 +683,44 @@ So the suggestion is a whole Chromium browser, as Brave and Edge are. That is no
 |---|---|---|---|
 | What a site sees | [The same browser name](https://github.com/mozilla-firefox/firefox/blob/main/mobile/android/geckoview/build.gradle) as Firefox for Android, with nothing faked | Chromium without Google Chrome's name | The app's package name, [with no working way to turn it off](https://developer.android.com/reference/androidx/webkit/WebSettingsCompat) |
 | Updates | Mozilla, with each Firefox version | Ours to build. It is at 156 while Android's Chrome is at 159 to 160, and the last five automatic updates failed | Google |
-| Ready for daily use | A complete engine used in a shipping browser. Fewer people use Firefox on Android, so some sites are tested less in it | Page scripts are switched off in its native code. Ordinary sites are untested | Google [refuses its sign-in](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html) there |
-| Verdict | Behind on standards | Not enough by itself | No |
+| Ready for daily use | A complete engine used in a shipping browser. Fewer people use Firefox on Android, so some sites are tested less in it | Page scripts are switched off in its native code. Ordinary sites are untested | Google [refuses its sign-in](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html) there. DuckDuckGo ships a full browser on it |
+| Web features that Chrome for Android has and it lacks | 3,525 | Not measured | 1,039. Among them web notifications, push, sharing, FedCM sign-in and Digital Credentials. It has Payment Request and passkeys, if the app turns them on |
+| Verdict | Behind on standards | Not enough by itself | Not ruled out |
+
+**WebView is not ruled out.** The owner, on 28 December: it is limited and people dislike it, but it provides a great deal. It is small, Google keeps it secure for us, and [its library](https://developer.android.com/jetpack/androidx/releases/webkit) can now run our script apart from the page's own. It is the quickest way to something on a phone. Two things stand against it as the finished browser: Google refuses its sign-in, and the machinery in section 19a is part of Chrome, not of WebView.
 
 Our own WebKit is out on Android. [Parts are still missing](https://blogs.igalia.com/jani/bringing-webkit-back-to-android-progress-and-perspectives/), and ordinary Android browsers do not use it, so it would stand out.
 
 **iOS: the approval for our own engine helps in some countries only.** Apple runs separate programs for the [EU](https://developer.apple.com/support/alternative-browser-engines/) and [Japan](https://developer.apple.com/support/alternative-browser-engines-jp/), and we found none for other countries. Elsewhere Peach would have to use WKWebView, and we found no public way for an app to send it real touches. There, the agent may only be able to read and advise.
+
+## 19a. With the person, and without them
+
+The owner, on 28 December: on a phone Peach has to browse with the person, and it also has to let the agent browse when the person is not there or is in another app. These are two different surfaces, and copying a browser does not give us either one.
+
+**Chromium already contains most of the machinery.** Google is building an agent into Chrome. Its name in the code is Glic, for Gemini in Chrome. The part that acts on pages is called the actor. Both are in the open Chromium source. We read the code on 28 December. We have not run any of it, and we do not know how much of it Brave's Android version keeps.
+
+| Need | What Chromium's source has |
+|---|---|
+| Hands | Tools to click, type, choose, scroll and drag from inside the browser, with no debugger. We expect no warning bar and real input. To be measured |
+| The page while the person is in another app | An [offscreen renderer for Android](https://github.com/chromium/chromium/blob/main/chrome/browser/offscreen_rendering/android/java/src/org/chromium/chrome/browser/offscreen_rendering/OffscreenRenderingManager.java) that keeps a hidden page drawing and tells it that it is visible |
+| Staying alive | An Android foreground service with a notification. A running task is paused after 30 minutes, and one that waits for the person gets a warning after 5 |
+| Staying in touch | A small floating window, a notification, and a button to take over |
+| No tab at all | Since September, pages that belong to no tab or window. One can become a normal tab when the person takes over |
+
+**With the person.** One live page, and one of the two has the wheel. The person sees what the agent does, and touching the page takes it back at once (sections 9 and 10).
+
+**Without the person.** The person starts the job in the app and leaves. The agent works on its own page, never on the one the person was reading. A notification says what it is doing and has a stop button. When it needs a payment, a sign-in or anything outside the job, it stops and asks, and the tap opens that page live. If nobody answers, it does nothing.
+
+What the systems allow:
+
+* **Android** lets this happen if the person started the job, with a visible notification. The type of service that Chrome uses gets [six hours in 24](https://developer.android.com/develop/background-work/services/fgs/timeout) while the app is in the background, and the count starts again when the person opens the app. Starting a job while the app is already in the background is [mostly refused](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
+* **iPhone** since iOS 26 has [a task that starts in the app and may go on after the person leaves](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask). We have not confirmed that a web page keeps running in one. Until that is tested, do not promise it.
+
+**Where Google is heading, as the source shows it:** tasks that start from outside the browser and run on the phone in the background, sign-in with saved passwords if the person allows it, payment details passed along with a task, and tools that a site offers to agents (WebMCP). The brain is not in the source. It is a page at `gemini.google.com` that Chrome loads and trusts. The only choice of assistant we found is between Gemini and Gemini Enterprise, so we found no door for another agent.
+
+**What this means for Peach.** The hands and the hidden page may come with the browser we take. The brain, the approvals and the promise to be on nobody's side but the person's are ours. The risk is that Google writes this code for itself and changes it nearly every day, so we touch it only through our adapter.
+
+**The first test** is on a real phone: start a job, leave the app, lock the screen, and see whether the page keeps working and what the page can notice.
 
 ## 20. Passkeys on Android
 
@@ -703,7 +740,7 @@ Peach is changing quickly. These rules keep it from collapsing:
 **What comes next, in this order.** Comparing models is not on the list. It answered its question: a small model on the device can already do single steps, and twice the size was no better.
 
 1. **The browser.** Pick the one to start from, build it unchanged, then take out what is in the way. It passes when the owner uses it by hand, on a computer and on a phone, and wants to keep it.
-2. **The hands, inside that browser:** look, act, hand over, stop. Then measure whether a site can notice.
+2. **The hands, inside that browser:** look, act, hand over, stop, with the person there and with the person away (section 19a). Then measure whether a site can notice.
 3. **The agent,** ours or another one that the person lets in. Ours is frozen until then, apart from repairs (section 16).
 
 **The agent**
@@ -807,6 +844,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | The person approves the job once, with limits, and not each step. After that, only the list in section 8a comes back to them (28 December) | Sections 8 and 8a |
 | The browser layer has to be cross-platform: Firefox, WebKit, Chromium or Edge, on phones and computers (28 December) | Section 19 |
 | On Android, Peach is the browser (28 December) | Section 19 |
+| On a phone, Peach browses with the person, and the agent can also browse when the person is not there or not in the app (28 December) | Section 19a |
 | **A really good browser comes first, made by us or taken from someone who has made one. Desktop and mobile. It does not get in the person's way** (28 December) | Sections 19 and 21 |
 | The mobile session owns this spec and does not wait for the desktop session (28 December) | Section 23 |
 | It has to work on every site the person uses, not most | Sections 11a and 18 |
@@ -826,7 +864,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? It would tell that site an agent is in use, which rule 11 now rules out unless the owner makes an exception | Step 4 | **Not by default.** Only to a site that has agreed, with the person's consent, and with a key used for that site alone (section 8a) |
 | A Mac or phone without a biometric (question 10) | Step 4 | Accept the device's own PIN or password |
-| Which browser to start from | Now | **Brave,** with everything in the way taken out (section 19) |
+| Which browser to start from | Now | **Brave,** with everything in the way switched off (section 19). On Android the owner has not ruled out WebView. We suggest it only for a quick trial, because what an agent needs while the person is away is part of Chrome, not of WebView (section 19a) |
 | How much agent Peach needs of its own, and whether other agents may use Peach's browser when the person lets them in | After the browser | **A small loop of our own, and a door for others** (section 16) |
 | Peach as its own browser on iPhone. The owner said "we probably should" | Step 6 | **Yes, where Apple allows our engine** |
 | Which countries the iOS approval covers. **Outside the EU and Japan, the agent on iOS may only be able to read and advise, not act** (section 19) | Step 6 | Check the approval now, because it decides what Peach on iOS can be |
