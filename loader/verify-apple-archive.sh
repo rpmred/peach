@@ -16,7 +16,9 @@ tar -xzf "$archive" -C "$work"
 cd "$work"
 test -x bin/python3
 lib=lib/python3.13
-for required in app/src/peach/{cli.py,companion.py,extension/manifest.json} \
+# The agent's JavaScript is built, not kept in the repository, so a build that skipped it must not ship.
+for required in app/src/peach/{cli.py,companion.py,extension/manifest.json,extension/host.js} \
+    app/src/peach/extension/{peach-agent,kotlin-kotlin-stdlib,kotlinx-serialization-kotlinx-serialization-json}.mjs \
     "$lib"/site-packages/{peach.pth,yaml/__init__.py,websockets/__init__.py} \
     "$lib"/lib-dynload/{_tkinter,_sqlite3}.*.so lib/tcl*/init.tcl lib/tk*/tk.tcl \
     lib/libtcl*.dylib; do
