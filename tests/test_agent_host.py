@@ -669,7 +669,7 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                     f" const s = new Session({{model: {{address: {json.dumps(model.address)},"
                     f" key: {json.dumps(model.key)}, name: 'second'}}, show: (kind, data) => shown.push(data.text)}});"
                     " const feed = s.feed.bind(s);"
-                    " s.feed = event => event.type === 'decision' || event.type === 'receipt' ? fed.push(event) : feed(event);"
+                    " s.feed = event => /^p-(smuggled|plain)$/.test(event.proposal) ? fed.push(event) : feed(event);"
                     " globalThis.direct = {s, fed, shown};"
                     f" s.start({json.dumps(f'Start at {site.address}/account and say what the page is for.')});"
                     " return true })"
