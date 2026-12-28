@@ -67,7 +67,11 @@ jobs:
       # Asked six times, because one pass proves little: three with CEF's own mouse calls
       # and three with Chromium's input command. See run.sh.
       - if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; sh run.sh --no-sandbox'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & sleep 2; sh run.sh --no-sandbox; a=$?; echo VARIANT ExecuteDevToolsMethod; PEACH_DEVTOOLS=method sh run.sh --no-sandbox; echo VARIANT chrome style; PEACH_CEF_STYLE=chrome sh run.sh --no-sandbox; exit $a'
       - if: runner.os != 'Linux'
-        run: sh run.sh
+        run: |
+          sh run.sh; a=$?
+          echo VARIANT ExecuteDevToolsMethod; PEACH_DEVTOOLS=method sh run.sh
+          echo VARIANT chrome style; PEACH_CEF_STYLE=chrome sh run.sh
+          exit $a
 
