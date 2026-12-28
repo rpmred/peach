@@ -228,15 +228,26 @@ async def test_the_person_asks_and_peach_reads_and_clicks_to_the_answer():
                     "chrome.developerPrivate.updateExtensionConfiguration("
                     f"{{extensionId: {json.dumps(extension)}, incognitoAccess: true}})"
                 )
+                # Wait until the reloaded extension is switched on again before opening its panel.
+                for _ in range(100):
+                    if await script(page)(
+                        f"chrome.developerPrivate.getExtensionInfo({json.dumps(extension)})"
+                        ".then(info => info.state === 'ENABLED' && info.incognitoAccess.isActive)"
+                    ):
+                        break
+                    await asyncio.sleep(0.2)
                 await page.dwell(2)
                 panel = await page.call(
                     "Target.createTarget", {"url": f"chrome-extension://{extension}/panel.html"}
                 )
-                await page.dwell(1)
+                await page.dwell(2)
 
             async with JSONSocket(base + panel["targetId"], {"Runtime.evaluate"}, 30) as channel:
                 js = script(channel)
                 until, ask = helpers(js)
+                await until(
+                    "!!globalThis.chrome?.extension || (location.reload(), false)", "panel loaded"
+                )
                 await until(
                     "chrome.extension.isAllowedIncognitoAccess()"
                     ".then(yes => yes && !begin.disabled && modelName.value === 'second')",

@@ -107,8 +107,8 @@ jobs:
       - name: The agent inside the extension is the one this source builds
         if: runner.os == 'Linux'
         run: |
-          gradle extensionAgent
-          git diff --exit-code -- ../src/peach/extension
+          gradle jsBrowserProductionLibraryDistribution
+          python3 same-build.py build/dist/js/productionLibrary ../src/peach/extension
       - name: Assemble Android consumer
         if: runner.os == 'Linux'
         run: gradle -p smoke/android assembleDebug
