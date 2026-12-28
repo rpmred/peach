@@ -116,11 +116,7 @@ class Main : Activity() {
             "ask" -> { question = text("id"); says.text = text("text") }
             "status" -> if (text("state") != "working" && text("reason").isNotEmpty() && question == null) says.text = text("reason")
             "holder" -> says.text = if (text("holder") == "user") "The page is yours. Peach waits." else "Peach goes on."
-            "finished" -> {
-                question = null
-                val from = (message["addresses"] as? JsonArray).orEmpty().joinToString("\n") { (it as JsonPrimitive).content }
-                says.text = listOf(text("text"), from).filter { it.isNotEmpty() }.joinToString("\n")
-            }
+            "finished" -> { question = null; says.text = told(message) }
         }
         refresh()
     }
@@ -156,18 +152,30 @@ class Main : Activity() {
                 says.text = "The phone ended this job before it was done, and nothing was carried on: $ended"
                 Job.settings(this).edit().remove("running").apply()
             }
+            // Or it ended while the person was elsewhere, and nobody has seen yet what came out of it.
+            Job.settings(this).getString("result", null)?.let { says.text = it }
         }
+        Job.settings(this).edit().remove("result").apply()
         refresh()
     }
 
     override fun onStop() {
-        if (Job.window === this) Job.window = null
-        val job = Job.now
-        if (job != null) if (job.finished) stopService(Intent(this, Job::class.java)) else job.back()
+        // A window that another has replaced already has no say over the job any more.
+        if (Job.window === this) {
+            Job.window = null
+            val job = Job.now
+            if (job != null) if (job.finished) stopService(Intent(this, Job::class.java)) else job.back()
+        }
         super.onStop()
     }
 
     companion object {
+        /** What came out of a job, and the pages it came from. */
+        fun told(message: JsonObject): String {
+            val pages = (message["addresses"] as? JsonArray).orEmpty().map { (it as JsonPrimitive).content }
+            return (listOf((message["text"] as? JsonPrimitive)?.content ?: "") + pages).filter { it.isNotEmpty() }.joinToString("\n")
+        }
+
         const val SAYS = 101
         const val YES = 102
         const val NO = 103

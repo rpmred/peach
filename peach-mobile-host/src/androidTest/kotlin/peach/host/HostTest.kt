@@ -42,6 +42,7 @@ class HostTest {
         }
         phone.uiAutomation.executeShellCommand("pm grant org.peach.host android.permission.POST_NOTIFICATIONS").close()
         app = phone.startActivitySync(Intent(phone.targetContext, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
+        until("the app is in front") { onMain { app.hasWindowFocus() } }
         onMain { app.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
@@ -193,8 +194,9 @@ class HostTest {
         until("the model is asked") { asked.isNotEmpty() }
         val spot = onMain {
             val page = Job.now!!.session!!.page!!.view
-            IntArray(2).also { page.getLocationOnScreen(it) }.let { it[0] + page.width / 2f to it[1] + page.height - 20f }
+            IntArray(2).also { page.getLocationOnScreen(it) }.let { it[0] + page.width / 2f to it[1] + page.height * 0.8f }
         }
+        SystemClock.sleep(700) // The window's opening movement is over, so it is where it says it is.
         val down = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             phone.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, spot.first, spot.second, 0))
@@ -227,6 +229,18 @@ class HostTest {
         phone.targetContext.startActivity(Intent(phone.targetContext, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("the answer") { "Counted to 4." in says() }
         assertTrue("the live page is in the app", onMain { Job.now?.session?.page?.view?.isShown == true })
+    }
+
+    @Test
+    fun aJobThatEndsWhileTheAppIsAwayIsToldWhenThePersonComesBack() {
+        script = { while (Job.window != null) delay(50); if ("closed on 6 January" in it) """{"action":"finish","text":"On 6 January."}""" else click(it, "link", "Opening hours") }
+        write("Start at ${site.address}/ and say when the parcel office is closed.")
+        until("the model is asked") { asked.isNotEmpty() }
+        onMain { app.moveTaskToBack(true) }
+        until("the job is over and gone") { asked.size > 1 && Job.now == null }
+        phone.targetContext.startActivity(Intent(phone.targetContext, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        until("it is told") { "On 6 January." in says() && "${site.address}/holiday" in says() }
+        assertEquals("Start", onMain { find<Button>(Main.GO).text.toString() })
     }
 
     @Test

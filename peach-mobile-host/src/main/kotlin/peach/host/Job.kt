@@ -103,13 +103,18 @@ class Job : Service() {
         write(message)
         val type = (message["type"] as? JsonPrimitive)?.content
         story += message
+        // Before the window hears of it: its button says Start again only once the job is over.
+        if (type == "finished" || type == "broken") finished = true
         window?.show(message)
         if (type == "ask" && window == null) {
             notes().notify(ASKS, note("Peach has a question", message.text("text") ?: "", stop = false))
         }
         if (type == "finished" || type == "broken") {
-            if (window == null) notes().notify(ENDED, note("Peach is done", message.text("text") ?: "", stop = false))
-            finished = true
+            if (window == null) {
+                // The page and this service go now, and the phone may end the app too. What came out of it is kept.
+                settings(this).edit().putString("result", Main.told(message)).commit()
+                notes().notify(ENDED, note("Peach is done", message.text("text") ?: "", stop = false))
+            }
             (model as? AutoCloseable)?.close()
             settings(this).edit().remove("running").commit()
             wake?.let { if (it.isHeld) it.release() }
