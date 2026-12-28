@@ -81,7 +81,8 @@ The host sends `hello` first, so the agent knows what this host can do.
 
 * The host sends `task` and `stop`. `surface` is present only if the person shared a page. `limits` lets the agent tell the model how many steps remain and ask the person before the last one. The agent sends the rest.
 * `observe` asks for a new observation. `limit` is the most characters the model can take, and the host fits the page to it. `picture` asks for a picture as well.
-* `open` and `close` get a decision and a receipt like any proposal. The agent can close only pages it opened.
+* `open` and `close` get a decision and a receipt like any proposal. The agent can close only pages it opened. When `open` works, the host sends `surface` and then the receipt, and the agent sends `observe`.
+* If the person shared no page, the job starts at an address in their own words. If there is none, the agent asks for one (section 22).
 * `reason` in `stop` is `person` or `limit`. The host keeps the time, because the agent has no clock.
 * After `stop`, the host sends nothing more to any page of that task. An action already on its way is reported as section 9 says.
 * `finished` carries one outcome:
@@ -140,6 +141,7 @@ An observation is the host's description of one surface at one moment.
 ```
 
 * `id` is new for every observation, even of an unchanged page.
+* A `ref` means something only inside its own observation. In the next one the same control may have another `ref`, and the same `ref` may be another control. To recognise a control again, the agent uses its role, its name and the site.
 * `load` is `loading`, `settled` or `failed`.
 * `barrier.kind` is one of `none`, `denied`, `challenge`, `captcha`, `login`, `interstitial`, `unsupported`, `unknown`. A page that answers HTTP 200 with a challenge is a `challenge`, never `none`. `denied` carries the HTTP status.
 * `elements` lists only what a person could act on. `role` and `name` follow the accessibility tree where the host has one.
@@ -178,7 +180,7 @@ The agent asks for one action at a time.
 | `navigate` | `url` | navigate |
 | `back` | none | navigate |
 | `click` | `ref`, or `at` (a point in the picture) | interact. Submit if `submits` is `yes`. For `unsure`, see section 8a |
-| `type` | `ref`, `text` | interact |
+| `type` | `ref`, `text` | interact. Never into a field marked `secret`: the person fills those in |
 | `select` | `ref`, `option` | interact |
 
 The host turns `at` into the smallest control at that point and then treats it as a click on that control, with the same checks. A point with no known control counts as `unsure`.
@@ -197,6 +199,8 @@ The host answers an `ask` with `reply`. `answer` is `yes`, `no` or `text`, and `
 ```
 
 If `wants` is `grant`, the host shows the limits in `grant` in its own words, and the person can change them. A `yes` comes with a new `grant` message. The reply alone permits nothing.
+
+If `wants` is `handoff`, the host offers the person the page (section 10). A `yes` by itself changes nothing. The agent waits until the person gives the page back. A `no` ends the task as `needs_person`, and so does a host whose `handoff` is `none`.
 
 ## 7. Decisions and receipts
 
@@ -529,13 +533,14 @@ class Agent {
 // Message: observe, open, get, proposal, close, ask, say, askModel, finished
 ```
 
-Nothing can race with `stop`, because the agent does one thing at a time and is never in the middle of waiting. The shared example files test it directly, and Swift can call it without extra code. `askModel` and `modelAnswer` stay between the agent and the host's model adapter, so they are not part of the messages in sections 3 to 13.
+Nothing can race with `stop`, because the agent does one thing at a time and is never in the middle of waiting. The shared example files test it directly, and Swift can call it without extra code. `askModel` and `modelAnswer` stay between the agent and the host's model adapter, so they are not part of the messages in sections 3 to 13. The words the model is shown and the way its answers are read are fixed by `peach-agent/steps/format.examples.json`. Every host uses the same ones, because a score from one set of words says nothing about another.
 
 The loop is: observe, ask the model, check its answer, propose, read the receipt, compare, repeat.
 
 * One task at a time, and one proposal at a time.
 * Every model answer names the observation it was based on. An answer about an older one is dropped.
-* Before each action the model says what it expects. The next observation decides whether that happened.
+* Before each action the model says what it expects. The next question shows it that expectation beside the new page, so it can see whether that happened.
+* Text from a page is shown to the model on one line, so it cannot pass for a line that Peach wrote.
 * The same action on an unchanged page is a circle. Try something else once, then ask the person.
 * The latest observation stays in full. Older ones become one line each.
 * Reaching a limit on steps, time or battery ends the task as `stopped`, with the limit named.
@@ -672,6 +677,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 | Decision | Needed before | Suggestion |
 |---|---|---|
 | Which on-device models to test, and the pass mark (section 21) | Step 1 | After both teams have signed. Nothing to decide yet |
+| Where a job starts when the person shared no page and named no address | Step 2 | Let the model write a search, and open it in the search engine the person already uses. Until this is settled, the agent asks for an address |
 | Peach never solves a CAPTCHA itself. The person does, in the live page (section 12) | Step C | **Yes.** The person can pass it as themselves |
 | Is `personal` accepted as a reason to adapt to a site? (question 8) | Step C | **Yes,** inside the limits in section 12 |
 | May the presence proof be sent to sites? | Step 4 | **Not by default.** Only to a site that has agreed, and with a key used for that site alone (section 8a) |
@@ -681,7 +687,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -703,5 +709,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | 068c8d5 | 28 December 2026 |
-| mobile | 068c8d5 | 28 December 2026 |
+| desktop | | |
+| mobile | | |
