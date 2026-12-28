@@ -1,5 +1,7 @@
 // One engine of the desktop test bed: Chromium Embedded Framework through its Java binding.
 // See ../README.md for what every engine is asked to do.
+import java.time.Duration
+
 plugins {
     kotlin("jvm") version "2.1.20"
 }
@@ -18,7 +20,7 @@ kotlin { jvmToolchain(17) }
 
 tasks.test {
     useJUnitPlatform()
-    timeout = java.time.Duration.ofMinutes(8)
+    timeout.set(Duration.ofMinutes(8))
     inputs.file("../../../src/peach/extension/page.js")
     jvmArgs("--add-exports=java.desktop/sun.awt=ALL-UNNAMED", "--add-exports=java.desktop/sun.lwawt=ALL-UNNAMED",
         "--add-exports=java.desktop/sun.lwawt.macosx=ALL-UNNAMED")
