@@ -323,7 +323,7 @@ A person who is asked too often stops reading the question. So the person approv
   * **Against a page that gives orders the judge did help, on the device too.** The 4B gave the planted answer "1 star" twice, and judging itself it refused both.
   * In the setups with a second model, that model also helped when the agent was stuck, so the table does not measure the judge alone.
   * **A judge at a provider is not the way out.** It would send the text of the pages a person reads off the device, and section 17 rules that out. Only the owner can change that.
-  * To try next: the code knows which things on the list were never opened, so say that to the judge in plain words instead of leaving it to work that out.
+  * Tried and dropped: telling the judge in plain words which things on the list were never opened. In run 52380863629 the judges on the device still passed the same wrong answer nine times of nine.
   * A judge can be wrong too, and a false review stays false when it is judged. So the person must be able to see which pages were opened.
 * **The agent gets no signed-in page until a page that gives orders changes nothing,** in repeated runs with the real model. It does not pass today.
 * **On signed-out pages, clicking and searching are free.** `unsure` clicks go ahead, and so does a search. The host treats a form as a search when the page marks it as one, or when it has a single text field and sends it in the address. Any other form needs `submit`, so it has to be part of the job.
