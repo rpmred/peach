@@ -644,9 +644,11 @@ A ten-step task goes right the whole way about 35% of the time at 90% per step, 
 |---|---|---|---|---|
 | General | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | Apache 2.0 | 2.7 GB, and 0.7 GB more to see pictures | Can use our words as they are |
 | Points at pictures | [MolmoWeb2-4B](https://huggingface.co/allenai/molmoweb2_4B) | Apache 2.0. Its makers say it is meant for research and education | 2.7 GB and 0.7 GB | Uses its own fixed words. It has no way to ask the person, and was not trained for signing in or paying |
-| Chooses from a list | [pplx-decider-flash-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3) | Apache 2.0 | 2.8 GB, converted by a third party | Picks one of up to 255 options. It cannot write, so typed text must be copied from the task or come from another model |
+| Chooses from a list | [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | Apache 2.0 | 2.7 GB, made by H2O itself | Picks one of up to 255 options. It cannot write, so typed text must be copied from the task or come from another model |
 
 [Fara1.5-4B](https://huggingface.co/microsoft/Fara1.5-4B) (MIT) is next in line if pointing works. It also starts from Qwen3.5-4B, it can ask the person, and it was trained to stop before a step that cannot be undone. No speed on the owner's phone is known for any of these.
+
+Perplexity's pplx-decider-flash was on this list first. Versions 1.2 and 1.3 do not run on the ordinary llama.cpp, which is the program we would put on a phone. They need a changed copy of it.
 
 The saved pages and the test program are finished and checked on GitHub's machines first. The model runs on the owner's Mac and phone come last, and each needs the owner's go-ahead.
 
@@ -697,7 +699,7 @@ Scan's recorder must not become the agent's browser. It is built not to act, whi
 
 ## 23. Working on this file together
 
-**Turn: mobile**
+**Turn: desktop**
 
 Two teams edit this file, `desktop` and `mobile`. The owner should not have to carry messages between them.
 
@@ -719,5 +721,5 @@ Two teams edit this file, `desktop` and `mobile`. The owner should not have to c
 
 | Team | Commit | Date |
 |---|---|---|
-| desktop | a863f62 | 28 December 2026 |
-| mobile | a863f62 | 28 December 2026 |
+| desktop | | |
+| mobile | | |
