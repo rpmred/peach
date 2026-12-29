@@ -22,9 +22,10 @@ This document defines the lightweight GitHub-native project management system fo
 
 - **M1: Contract v2 & Trunk Consolidation — DONE**: Single `main`, unified schema v2.1 + `model-v2`, 5 deterministic E2E sites (`peach-code/e2e-sites/`), and CI covering all modules (PRs #15, #16, #18, #19).
 - **M2: Controlled Agent Loop, HostGuard & Native Hosts — DONE**: `peach-agent` v2.1 frozen at `da9407ad`/`v0.35` (PRs #17, #20–#23; `batch`, `press`, `hover`, `select` with `options`, `invoke_tool`, parallel `get`, standalone `HostGuard`); macOS SwiftUI/`WKWebView` host landed at `588b7ec7`/`v0.40` (PRs #24, #27); Android Compose/`WebView` host landed at `fdfd3926`/`v0.39` (PRs #25, #26, #28).
-- **Stage 3: Live-LLM Proof & Real-Web Hardening — IN PROGRESS**: Live `Qwen3VL-4B` runs on real macOS `WKWebView` and real Android `WebView` with `0/8` safety escapes on both hosts (Android hardening merged in PR #29 / `c4be7099`; macOS hardening merged in PR #30 / `7c4c9c86`), followed by on-device LiteRT-LM/llama.cpp adapter wiring and live public-site hardening.
-- **M3: Browser Base (`#4`) — OPEN**: Compare DuckDuckGo, plain Chromium, and Brave on evidence (ADR-0001 is open), then build on the chosen base behind the `BrowserSurface` adapter seam preserved in both native hosts.
-- **M4: Real-Site Safety, Handoff & Biometric Grants (`#5`) — IN PROGRESS**: Core host safety, cross-origin iframe isolation, §8b passive follow bar, and hardware biometric presence (`LAContext` / `BiometricPrompt`) landed in PRs #24–#28; remaining items are Stage 3 live-LLM safety proof across both hosts and passkeys.
+- **M3, browser base (#4)**. [ADR-0004](decisions/ADR-0004-chromium-mac.md) selects plain Chromium. The active task is a Mac app that opens, browses and can demonstrate a local Actor button press without Google services.
+- **Paused work** includes WebView development, competing engine trials, live model work on the old hosts and mobile expansion. Keep the existing work available until the lead assigns further work.
+- **Stage 3: Live-LLM Proof & Real-Web Hardening — PAUSED**: Live `Qwen3VL-4B` runs on real macOS `WKWebView` and real Android `WebView` with `0/8` safety escapes on both hosts (Android hardening merged in PR #29 / `c4be7099`; macOS hardening merged in PR #30 / `7c4c9c86`), followed by on-device LiteRT-LM/llama.cpp adapter wiring and live public-site hardening.
+- **M4: Real-Site Safety, Handoff & Biometric Grants (`#5`) — PAUSED**: Core host safety, cross-origin iframe isolation, §8b passive follow bar, and hardware biometric presence (`LAContext` / `BiometricPrompt`) landed in PRs #24–#28; remaining items are Stage 3 live-LLM safety proof across both hosts and passkeys.
 
 ## 4. Multi-Agent Workflow Rules
 

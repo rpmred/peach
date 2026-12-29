@@ -6,7 +6,9 @@
 
 # Peach
 
-Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks, solve CAPTCHAs or disguise automation.
+We chose [plain Chromium for Peach on Mac](docs/decisions/ADR-0004-chromium-mac.md). The downloads below are for the existing tools. The browser build is still in development.
+
+Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach leaves access checks and CAPTCHAs to the person browsing. Whether a site can distinguish agent actions from manual input remains unverified.
 
 ## Repository layout (by responsibility)
 
@@ -189,7 +191,7 @@ python3 -m venv .venv
 
 Tests use loopback pages only. The ones that need Chrome or a display are skipped when there is none. Pushing a branch runs the suite on Linux and on an Intel Mac through [`test.yml`](.github/workflows/test.yml).
 
-Every push to `main` builds the next version, runs it on Linux and on an Intel Mac, and publishes it as the latest release through [`release.yml`](.github/workflows/release.yml). Before publishing, the Intel Mac verifies the Apple Silicon archive against the loader's checksum, checks the required files and uses `lipo` to verify the ARM64 architecture of the interpreter and native libraries.
+Pushes to `main` run CI without publishing. To publish an approved release of the existing tools, manually run [`release.yml`](.github/workflows/release.yml) on `main`. The workflow builds the next version and checks it on Linux and an Intel Mac before publication. Before publishing, the Intel Mac verifies the Apple Silicon archive against the loader's checksum, checks the required files and uses `lipo` to verify the ARM64 architecture of the interpreter and native libraries.
 
 After publication, [the native check](.github/workflows/check-apple-silicon.yml) runs the released loader and Chrome on an Apple Silicon Mac. If GitHub cancels the job before assigning a machine, the workflow retries up to four times, alternating between macOS 15 and 26. A newer commit on main stops retries for the older check. Only a successful native run adds “Checked on Apple Silicon” to release notes. If no runner becomes available, verification stays pending. Two failed native smoke attempts demote the release to a prerelease. A missing browser or failed asset download does not.
 

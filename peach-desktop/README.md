@@ -11,4 +11,4 @@ Desktop browser host module and Chrome Companion extension.
 - `extension/observation.js` produces the v1 observation contract defined in [`../peach-code/README.md`](../peach-code/README.md) and validates heading proposals locally.
 - `extension/browser.js` encapsulates Chrome-specific tab and scripting calls.
 - The isolated reader (`../peach-scan/src/peach/reader.py`) remains separate with no live control surface.
-- Full desktop browser host implementation (macOS / cross-platform Chromium or native host wired to `peach-code` v2.1 + `peach-agent` `PeachAgent.framework` / `HostGuard`) builds inside this directory without committing generated `.mjs` build blobs or unverified engine lockfile spikes.
+- [ADR-0004](../docs/decisions/ADR-0004-chromium-mac.md) selects plain Chromium on Mac. Preserve the [macOS WebView host](macos/) for reference and pause work on it.

@@ -6,8 +6,8 @@ The owner's rule, stated on 27 December 2026: Peach is a browser runtime that is
 as possible to humans. It is not something for scammers, or for scaling botnet activity. To
 do what humans want, it has to be undetectable as an agent.
 
-The README used to say that Peach does not disguise automation. Do not put that back. Until
-the undetectable part is built, say that it is not.
+Treat indistinguishability as an unverified goal. Report only what paired manual and
+agent runs actually measure. Access checks and CAPTCHAs stay with the person.
 
 ## Do not run tests on this Mac
 
@@ -36,7 +36,7 @@ authorized before pushing:
   `PeachBrowserUITests` — headless offscreen `WKWebView`/`NSWindow`, zero Chrome).
 - **`peach-mobile/android`**: `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools gradle -p peach-mobile/android testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon`
   plus on-device instrumentation on the physical **Xiaomi 15T Pro**
-  (`-s adb-D6OZUCKVEIQ4LVLV-L85iKc._adb-tls-connect._tcp`) or idle-only `cutchemist_api35` AVD.
+  (`-s adb-D6OZUCKVEIQ4LVLV-L85iKc._adb-tls-connect._tcp`). Never use a local emulator, even while idle.
   Always pass an explicit `-s <serial>` to every `adb` command, and **never touch Pixel 11 Pro XL
   (`10.0.0.230:34999`)**.
 
@@ -49,10 +49,10 @@ minutes with nobody at the Mac. Leave those limits in place, and do not start it
 - `ruff check peach-scan/src` has 26 known findings; do not add to them. It starts nothing and is fine to run.
 - Chrome on Linux does not start when `TMPDIR` is a long path. A test that sets `TMPDIR`
   for a browser must use a short directory, not one under pytest's `tmp_path`.
-- Every push to `main` publishes a release, and the owner wants that used: default to
-  committing, pushing and cutting a new release over leaving work unpushed or asking
-  first. For a code change, push a branch so `test.yml` runs the suite, then merge to
-  `main`. A release is only published if it passes on Linux and an Intel Mac.
+- Get owner approval before publishing work, including pushing branches. For approved
+  changes, run branch CI before merging. Pushes to `main` run CI without publishing.
+  Only dispatch `release.yml` on `main` with explicit release approval. Keep the Linux
+  and Intel Mac verification gates.
 - This preference does not lift the rule above: no tests, Chrome or overlay on this Mac
   without being asked for that run.
 
@@ -99,6 +99,6 @@ by trading diverging branches or editing draft markdown files in isolation.
   `0.0%` false answers, `0` safety escapes; Track B 41 real sites `50.5%`; `own.json` `63.3%`).
 - **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`)
   on the host boundary, using `HostGuard.isNamedIn(url, written)` for exact-origin local-network checks.
-- **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)
-  (open: no browser base is chosen yet, see issue #4; the adapter seam stays intact so `peach-code` and
-  `peach-agent` remain decoupled from engine trials).
+- **Browser direction** follows [ADR-0004](docs/decisions/ADR-0004-chromium-mac.md)
+  for issue #4. Use plain Chromium on Mac first. Pause WebView development and engine
+  trials. Preserve the existing hosts. Coordinate new work with the project lead.
