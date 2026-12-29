@@ -53,6 +53,7 @@ class Consumer : Application() {
         check(bridge.submitObservation(obs).first().askModel != null)
         check(bridge.currentModelRequest()?.messages?.first()?.cacheable == true)
         check(bridge.guardProposal(ProposalMessage("p-s", "o-1", action = "type", ref = "e0", text = "pw"), emptySet(), false).decision == "denied")
+        check(bridge.guardProposal(PeachHostBridge.typeProposal("p-s2", "o-1", "e0", "pw"), emptySet(), false).decision == "denied")
         val prop = bridge.submitModelAnswer("o-1", """{"action":"click","ref":"e1"}""").first().proposal!!
         check(bridge.guardProposal(prop, emptySet(), false).decision == "needs_presence")
 
