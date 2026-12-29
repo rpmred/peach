@@ -140,7 +140,13 @@ public final class PeachAgentSession {
                         queue.append(contentsOf: bridge.submitObservation(observation: so.message))
                     } catch { log("error", error.localizedDescription) }
                 } else if out.askModel != nil {
-                    queue.append(contentsOf: bridge.stepModel(router: router))
+                    guard let req = bridge.currentModelRequest(), let callTid = activeTaskId else { continue }
+                    let rtr = router
+                    let ctx = RouteContext(trigger: bridge.engine.lastRoute.reason, routerState: bridge.routerState, pageOrigin: originOf(lastSurfaceObservation?.message.url), hasAccount: activeGrant?.account == true)
+                    let res = await Task.detached(priority: .userInitiated) { rtr.route(request: req, context: ctx) }.value
+                    guard activeTaskId == callTid, !userHasControl else { break }
+                    if let ok = res as? ModelResult.Success { queue.append(contentsOf: bridge.submitModelAnswer(observationId: req.observationId, text: ok.response.text)) }
+                    else if let fail = res as? ModelResult.Failure { log("error", "\(fail.code.name.lowercased()): \(fail.reason)") }
                 } else if let prop = out.proposal {
                     let url = prop.url ?? lastSurfaceObservation?.message.url ?? ""
                     let dec = bridge.guardProposal(proposal: prop, searchRefs: lastSurfaceObservation?.searchRefs ?? [], allowLocalNetwork: bridge.isLocalOriginNamedIn(url: url))
@@ -206,6 +212,10 @@ public final class PeachAgentSession {
         return outs
     }
 
+    private func originOf(_ raw: String?) -> String {
+        guard let raw, let u = URL(string: raw), let sch = u.scheme?.lowercased(), let host = u.host?.lowercased() else { return "" }
+        return u.port.map { "\(sch)://\(host):\($0)" } ?? "\(sch)://\(host)"
+    }
     private func summarize(_ p: ProposalMessage) -> String {
         if let ref = p.ref, let el = lastSurfaceObservation?.message.findElement(ref: ref) { return "\(p.action) \"\(el.name)\"" }
         return p.tool.map { "invoke_tool \($0)" } ?? p.url.map { "\(p.action) \($0)" } ?? p.action

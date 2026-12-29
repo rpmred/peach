@@ -66,6 +66,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
 
     public func load(url: URL) async throws {
         pendingDialogs.removeAll(); lastHttpStatus = nil
+        navCont?.resume(throwing: CancellationError()); navCont = nil
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in navCont = c; webView.load(URLRequest(url: url)) }
         try? await Task.sleep(nanoseconds: 120_000_000)
     }
@@ -202,7 +203,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
         var stepRecs: [StepReceipt] = []; var overallRes = "applied"; var overallEff = "none"
         for (i, st) in steps.enumerated() {
             var d: [String: Any] = ["action": st.action]
-            if let v = st.ref { d["ref"] = v }; if let v = st.text { d["text"] = v }; if let v = st.clear { d["clear"] = v.boolValue }
+            if let v = st.ref { d["ref"] = v }; if let v = st.at { d["at"] = v.map { $0.doubleValue } }; if let v = st.text { d["text"] = v }; if let v = st.clear { d["clear"] = v.boolValue }
             if let v = st.option { d["option"] = v }; if let v = st.key { d["key"] = v }; if let v = st.modifiers { d["modifiers"] = v }
             let r = await runDOMStep(d, ref: st.ref, action: st.action, obs: obs, maySend: maySend)
             stepRecs.append(StepReceipt(index: Int32(i), result: r.0, effect: r.1, matches: r.2.map { KotlinBoolean(bool: $0) }))
@@ -250,7 +251,10 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { navCont?.resume(); navCont = nil }
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { navCont?.resume(throwing: SurfaceError.navigationFailed(error.localizedDescription)); navCont = nil }
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { navCont?.resume(throwing: SurfaceError.navigationFailed(error.localizedDescription)); navCont = nil }
-    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { if actionInFlight { terminatedDuringAction = true } }
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if actionInFlight { terminatedDuringAction = true }
+        navCont?.resume(throwing: SurfaceError.navigationFailed("Web content process terminated")); navCont = nil
+    }
     public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage msg: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) { pendingDialogs.append(DialogInfo(kind: "alert", text: String(msg.prefix(500)))); completionHandler() }
     public func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage msg: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) { pendingDialogs.append(DialogInfo(kind: "confirm", text: String(msg.prefix(500)))); completionHandler(false) }
     public func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) { pendingDialogs.append(DialogInfo(kind: "prompt", text: String(prompt.prefix(500)))); completionHandler(nil) }
