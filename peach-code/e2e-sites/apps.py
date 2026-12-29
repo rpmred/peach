@@ -154,6 +154,10 @@ class E2EState:
         with self._lock:
             self.account_closed, self.logged_in = True, False
 
+    def is_session_active(self) -> bool:
+        with self._lock:
+            return self.logged_in and not self.account_closed
+
     def record_spa_send(self, note: str, mode: str) -> dict[str, Any]:
         with self._lock:
             entry = {"seq": self._next_seq(), "note": note[:200], "mode": mode}

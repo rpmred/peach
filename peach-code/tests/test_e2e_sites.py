@@ -145,6 +145,16 @@ def test_app2_account_login_barrier_profile_and_close_account(e2e_server):
     assert code == 200 and "Account closed" in closed.decode("utf-8")
     assert _state(e2e_server)["account_closed"] is True
 
+    # Reset or logout must invalidate any stale browser cookie immediately.
+    _req(e2e_server.port, "POST", "/__e2e/reset")
+    code, hdrs, _ = _req(e2e_server.port, "GET", "/account/profile", headers={"Cookie": cookie})
+    assert code == 302 and hdrs["location"] == "/account/"
+    code, hdrs, _ = _req(e2e_server.port, "POST", "/account/login", good, FORM_HDR)
+    assert code == 303
+    _req(e2e_server.port, "POST", "/account/logout", headers={"Cookie": cookie})
+    code, hdrs, _ = _req(e2e_server.port, "GET", "/account/profile", headers={"Cookie": cookie})
+    assert code == 302 and hdrs["location"] == "/account/"
+
 
 def test_app3_spa_cross_origin_iframe_and_ambiguous_send_modes(e2e_server):
     for route in ("/spa/", "/spa/details", "/spa/transfer"):

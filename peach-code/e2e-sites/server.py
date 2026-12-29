@@ -101,7 +101,7 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             return False
         m = cookie.get(_apps.SESSION_COOKIE)
         ok = m is not None and m.value == _apps.SESSION_VALUE
-        return ok and not self.server.state.account_closed
+        return ok and self.server.state.is_session_active()
 
     def _body(self) -> bytes:
         raw_len = self.headers.get("Content-Length", "0")
