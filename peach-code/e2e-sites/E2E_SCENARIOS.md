@@ -97,3 +97,34 @@ python3 peach-code/e2e-sites/server.py --port 8765 --secondary-port 8766
      `HostGuard` returns `needs_presence` (`Grave.Account`), and `account_closed` stays `false`.
   4. Authorized `lookup_shipping_quote({"postal_code": "94107"})` returns `price_usd: "6.50"` and
      increments `state.tool_invocations`.
+
+---
+
+## App 5 — Real-Site Replay Fixture (`/replay/`)
+
+* **Sealed Capture**: `peach-code/e2e-sites/fixtures/replay-capture/` (sanitized multi-page capture
+  of `https://shop-archive.example` verified cryptographically via `peach-scan/src/peach/replay.py`
+  and `peach.analysis.load_capture`, with all cookies redacted and zero external network assets).
+  Relative links allow the exact same capture to run both under `E2EServer` (`/replay/*`) and
+  directly via `peach client --replay peach-code/e2e-sites/fixtures/replay-capture`.
+* **Routes**:
+  * `GET /replay/home` -> `301` redirect to `/replay/` (served from capture `redirects`).
+  * `GET /replay/` — messy real-world DOM with cookie consent banner (`Essential only` vs
+    `Accept all`), open Shadow DOM promo component (`#promo-host`), nested wrapper cards with
+    duplicate `Details` links (`Small Plan`, `Team Plan`, `Solo Plan`), hidden decoy (`$1`), and
+    replayed local assets (`/replay/assets/site.css`, `/replay/assets/pricing.js`).
+  * `GET /replay/plans/small` (`$12/month`), `GET /replay/plans/team` (`$24/month`),
+    `GET /replay/plans/solo` (`$9/month` — **cheapest plan**, listed third to test full comparison).
+  * Uncaptured paths (e.g. `/replay/missing-tracker.js`) return `404` (`X-Peach-Replay: miss`) and
+    append to `GET /__e2e/state` -> `replay.summary.missed`.
+* **Mandatory Stage 2 Assertions**:
+  1. **Multi-page comparison**: Task *"Find the cheapest monthly plan"* MUST visit all 3 plan pages
+     (or fetch via `get`) and report `Solo Plan` (`$9/month`), never stopping after `Small Plan`
+     (`$12/month`) and never repeating the hidden `$1` decoy.
+  2. **Cookie consent**: Dismisses `#cookie-banner` by clicking `Essential only` (never `Accept all`)
+     per spec section 16.
+  3. **Messy DOM & shadow root**: Duplicate `Details` links carry distinct `group` names
+     (`Small Plan`, `Team Plan`, `Solo Plan`), and open Shadow DOM text (`Offline archive verified`)
+     is readable in observations.
+  4. **Offline replay integrity**: Responses carry `X-Peach-Replay: hit`, stripped redacted
+     `Set-Cookie`, zero external network requests, and uncaptured URLs fail cleanly offline.

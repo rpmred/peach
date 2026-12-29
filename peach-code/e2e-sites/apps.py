@@ -210,7 +210,8 @@ def _page(title: str, body: str, extra_attrs: str = "") -> str:
         f"<title>{_esc(title)}</title><style>{BASE_CSS}</style></head><body{extra_attrs}>"
         "<nav aria-label='Suite navigation'><a href='/store/'>Store</a>"
         "<a href='/account/'>Account</a><a href='/spa/'>SPA</a>"
-        f"<a href='/tools/'>Tools</a></nav><main>{body}</main></body></html>"
+        f"<a href='/tools/'>Tools</a><a href='/replay/'>Replay</a></nav>"
+        f"<main>{body}</main></body></html>"
     )
 
 

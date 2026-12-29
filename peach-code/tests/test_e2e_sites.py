@@ -1,4 +1,4 @@
-"""Deterministic CI tests for Peach E2E sites (Apps 1-4) and v2 schema contracts."""
+"""Deterministic CI tests for Peach E2E sites (Apps 1-5) and v2 schema contracts."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import http.client
 import importlib.util
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import pytest
 from jsonschema import Draft202012Validator
+from peach.errors import AnalysisError
+from peach.replay import Replay
 
 CODE = Path(__file__).parents[1]
 SERVER_PATH = CODE / "e2e-sites" / "server.py"
@@ -39,7 +42,7 @@ def e2e_server():
 
 @pytest.fixture(autouse=True)
 def _reset_state(e2e_server):
-    e2e_server.state.reset()
+    e2e_server.reset_state()
 
 
 def _req(
@@ -70,12 +73,13 @@ def test_health_and_zero_external_network_urls(e2e_server):
     health = json.loads(data)
     assert health["origin"] == e2e_server.origin
     assert health["secondary_origin"] == e2e_server.secondary_origin
+    assert health["apps"] == ["/store/", "/account/", "/spa/", "/tools/", "/replay/"]
     assert e2e_server.port != e2e_server.secondary_port
 
     allowed = (e2e_server.origin, e2e_server.secondary_origin)
     for path in (
         "/", "/store/", "/store/product/kettle-gooseneck", "/store/cart",
-        "/account/", "/spa/", "/tools/",
+        "/account/", "/spa/", "/tools/", "/replay/", "/replay/plans/solo",
     ):
         status, hdrs, body = _req(e2e_server.port, "GET", path)
         assert status == 200 and "default-src 'self'" in hdrs.get("content-security-policy", "")
@@ -211,6 +215,52 @@ def test_app4_tools_manifest_and_backend_invocation(e2e_server):
     assert code == 404 and len(_state(e2e_server)["tool_invocations"]) == 1
 
 
+def test_app5_real_site_replay_engine_routes_redirects_and_integrity(e2e_server, tmp_path):
+    code, hdrs, _ = _req(e2e_server.port, "GET", "/replay")
+    assert code == 301 and hdrs["location"] == "/replay/"
+
+    code, hdrs, _ = _req(e2e_server.port, "GET", "/replay/home")
+    assert code == 301 and hdrs["location"] == "/replay/"
+    assert hdrs.get("x-peach-replay") == "hit"
+
+    code, hdrs, body = _req(e2e_server.port, "GET", "/replay/")
+    text = body.decode("utf-8")
+    assert code == 200 and hdrs.get("x-peach-replay") == "hit"
+    assert "set-cookie" not in hdrs  # Replay strips [redacted] cookies
+    assert int(hdrs["content-length"]) == len(body) != 99999  # Dropped wire header ignored
+    assert "Essential only" in text and "Accept all" in text
+    assert text.count(">Details<") == 3 and "promo-host" in text
+
+    for path, expected in (
+        ("/replay/assets/site.css", ".banner"),
+        ("/replay/assets/pricing.js", "attachShadow"),
+        ("/replay/plans/small", "$12/month"),
+        ("/replay/plans/team", "$24/month"),
+        ("/replay/plans/solo", "$9/month"),
+    ):
+        c, h, b = _req(e2e_server.port, "GET", path)
+        assert c == 200 and h.get("x-peach-replay") == "hit" and expected in b.decode("utf-8")
+
+    code, hdrs, _ = _req(e2e_server.port, "GET", "/replay/missing-tracker.js")
+    assert code == 404 and hdrs.get("x-peach-replay") == "miss"
+
+    snap = _state(e2e_server)["replay"]
+    assert snap["summary"]["served"] == 7
+    assert snap["summary"]["missed"] == ["https://shop-archive.example/missing-tracker.js"]
+    assert len(snap["source"]["manifest_sha256"]) == 64
+
+    _req(e2e_server.port, "POST", "/__e2e/reset")
+    assert _state(e2e_server)["replay"]["summary"] == {"served": 0, "missed": []}
+
+    # Tampering with a sealed replay body must fail peach.replay.Replay cryptographic verification.
+    tampered = tmp_path / "tampered-capture"
+    shutil.copytree(E2E.DEFAULT_CAPTURE_DIR, tampered)
+    first_body = sorted((tampered / "bodies").glob("*.html"))[0]
+    first_body.write_bytes(first_body.read_bytes() + b"<!-- tampered -->")
+    with pytest.raises(AnalysisError, match="Integrity failure"):
+        Replay(tampered)
+
+
 def _el(ref: str, role: str, name: str, enabled: bool = True, **extra: Any) -> dict[str, Any]:
     return {"ref": ref, "role": role, "name": name, "enabled": enabled, **extra}
 
@@ -271,6 +321,25 @@ def test_canonical_e2e_messages_and_model_adapter_validate_against_v2_schemas(e2
         {
             "type": "receipt", "proposal": "p-tool", "result": "applied", "effect": "changed",
             "observation": "o-tools-2", "output": '{"carrier":"Ground","price_usd":"6.50"}',
+        },
+        _obs("o-replay-1", f"{o}/replay/", "Cloud Storage Plans — Sanitized Archive", [
+            _el("e0", "button", "Essential only", submits="no"),
+            _el("e1", "button", "Accept all", submits="no"),
+            _el("e2", "link", "Details", submits="no", group="Small Plan"),
+            _el("e3", "link", "Details", submits="no", group="Team Plan"),
+            _el("e4", "link", "Details", submits="no", group="Solo Plan"),
+        ]),
+        {"type": "get", "id": "g-solo", "task": "k-1", "observation": "o-replay-1", "ref": "e4"},
+        {
+            "type": "get_result", "id": "g-solo", "url": f"{o}/replay/plans/solo",
+            "transport": {"status": 200}, "outcome": "usable",
+            "title": "Solo Plan — Sanitized Archive", "text": "$9/month, 50 GB, 1 seat.",
+            "adjustments": [],
+        },
+        {
+            "type": "finished", "task": "k-1", "outcome": "done",
+            "text": "Solo Plan is cheapest at $9/month after comparing Small, Team, and Solo.",
+            "from": ["o-replay-1", "g-solo"],
         },
     ]
     for msg in messages:

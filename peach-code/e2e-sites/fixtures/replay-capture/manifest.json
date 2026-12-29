@@ -1,0 +1,7 @@
+{
+  "mode": "client",
+  "sanitized": true,
+  "schema_version": 1,
+  "status": "captured",
+  "target": "https://shop-archive.example/"
+}

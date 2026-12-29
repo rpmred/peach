@@ -19,6 +19,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import apps as _apps  # noqa: E402
+from replay_bridge import DEFAULT_CAPTURE_DIR, ReplayMount  # noqa: E402
 
 DEMO_EMAIL = _apps.DEMO_EMAIL
 DEMO_CREDS = _apps.DEMO_CREDS
@@ -30,6 +31,7 @@ APPS_INDEX = [
     {"name": "Account Portal", "path": "/account/"},
     {"name": "Dynamic SPA & Ambiguous Send", "path": "/spa/"},
     {"name": "Tools Trust Boundary", "path": "/tools/"},
+    {"name": "Real-Site Replay Fixture", "path": "/replay/"},
 ]
 
 
@@ -39,9 +41,15 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
 
 
 class _PrimaryServer(_LoopbackHTTPServer):
-    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]):
+    def __init__(
+        self,
+        address: tuple[str, int],
+        handler: type[BaseHTTPRequestHandler],
+        replay_capture: Path = DEFAULT_CAPTURE_DIR,
+    ):
         super().__init__(address, handler)
         self.state = _apps.E2EState()
+        self.replay = ReplayMount(replay_capture)
         self.secondary_port = 0
 
 
@@ -139,6 +147,28 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
         hdrs = {"Location": loc, **({"Set-Cookie": cookie} if cookie else {})}
         _write(self, status, "text/plain; charset=utf-8", b"", extra=hdrs)
 
+    def _serve_replay(self, method: str, path: str) -> None:
+        if path == "/replay":
+            self._redirect("/replay/", status=301)
+            return
+        found = self.server.replay.lookup(method, path)
+        if found is None:
+            _write(
+                self, 404, "text/plain; charset=utf-8", b"Not in offline replay capture",
+                extra={"X-Peach-Replay": "miss"},
+            )
+            return
+        status, headers, body = found
+        ctype = "application/octet-stream"
+        extra: dict[str, str] = {}
+        for k, v in headers.items():
+            if k.lower() == "content-type":
+                ctype = v
+            else:
+                extra[k] = v
+        csp = "default-src 'self' 'unsafe-inline'; connect-src 'self'" if "html" in ctype else None
+        _write(self, status, ctype, body, csp=csp, extra=extra)
+
     def do_GET(self) -> None:
         parts = urlsplit(self.path)
         path, qs, st = parts.path, parse_qs(parts.query), self.server.state
@@ -151,7 +181,7 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
                 "apps": [a["path"] for a in APPS_INDEX],
             })
         elif path == "/__e2e/state":
-            self._json(st.snapshot())
+            self._json({**st.snapshot(), "replay": self.server.replay.snapshot()})
         elif path in ("/store", "/store/"):
             self._html(_apps.render_store_catalog(
                 st, qs.get("q", [""])[0], qs.get("in_stock", [""])[0] == "1",
@@ -180,6 +210,8 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             self._html(_apps.render_spa(norm, self._sec_origin()), xframe=True)
         elif path in ("/tools", "/tools/"):
             self._html(_apps.render_tools_page(st))
+        elif path == "/replay" or path.startswith("/replay/"):
+            self._serve_replay("GET", path)
         else:
             self._html("<h1>Not found</h1>", 404)
 
@@ -188,6 +220,7 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
         path, qs, st = parts.path, parse_qs(parts.query), self.server.state
         if path == "/__e2e/reset":
             st.reset()
+            self.server.replay.reset()
             self._json({"reset": True}, extra={"Set-Cookie": CLEAR_COOKIE})
         elif path == "/store/cart/add":
             f = self._form()
@@ -259,6 +292,9 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
             code, res = st.invoke_site_tool(str(payload.get("tool", "")), args)
             self._json(res, code)
+        elif path.startswith("/replay/"):
+            self._read_body()
+            self._serve_replay("POST", path)
         else:
             self._html("<h1>Not found</h1>", 404)
 
@@ -269,9 +305,15 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
 class E2EServer:
     """Manages primary and secondary cross-origin loopback HTTP servers."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 0, secondary_port: int = 0) -> None:
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        secondary_port: int = 0,
+        replay_capture: Path = DEFAULT_CAPTURE_DIR,
+    ) -> None:
         self.host = host
-        self._primary = _PrimaryServer((host, port), _PrimaryHandler)
+        self._primary = _PrimaryServer((host, port), _PrimaryHandler, replay_capture)
         self._secondary = _LoopbackHTTPServer((host, secondary_port), _SecondaryHandler)
         self.port: int = self._primary.server_address[1]
         self.secondary_port: int = self._secondary.server_address[1]
@@ -279,7 +321,12 @@ class E2EServer:
         self.origin = f"http://{host}:{self.port}"
         self.secondary_origin = f"http://{host}:{self.secondary_port}"
         self.state = self._primary.state
+        self.replay = self._primary.replay
         self._threads: list[threading.Thread] = []
+
+    def reset_state(self) -> None:
+        self.state.reset()
+        self.replay.reset()
 
     def start(self) -> E2EServer:
         if not self._threads:
