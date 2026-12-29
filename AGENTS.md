@@ -19,8 +19,26 @@ the screen.
 
 Do not run `pytest`, the benchmarks, `peach-release/smoke.py` or `peach client` here. The owner
 wants tests run on a remote Linux machine: push the branch and `.github/workflows/test.yml`
-runs the suite on GitHub's Linux and Intel Mac runners. Follow it with
-`gh run watch` and read failures with `gh run view --log-failed`.
+runs the suite on GitHub's Linux and Intel Mac runners. Avoid `gh run watch` (its 3s polling
+hits GitHub API 403 secondary rate limits): grab the run ID once via `gh run list --limit 3`,
+poll sparsely with `gh run view <id>` at 4–6 minute intervals, and read failures with
+`gh run view <id> --log-failed`.
+
+### Local Apple Silicon native builds (explicitly allowed)
+
+The ban above covers Chrome, `pytest`, overlays, `smoke.py`, and `peach client`. Fast local
+`arm64` native builds and headless unit/UI tests (~10–20s, zero Chrome or overlay) are
+authorized before pushing:
+
+- **`peach-agent`**: `gradle -p peach-agent jvmTest macosArm64Test linkDebugFrameworkMacosArm64 --no-daemon`
+  plus `swiftc` verification against `peach-agent/smoke/Consumer.swift`.
+- **`peach-desktop/macos`**: `swift build` and `swift test` (`PeachBrowserCoreTests`,
+  `PeachBrowserUITests` — headless offscreen `WKWebView`/`NSWindow`, zero Chrome).
+- **`peach-mobile/android`**: `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools gradle -p peach-mobile/android testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon`
+  plus on-device instrumentation on the physical **Xiaomi 15T Pro**
+  (`-s adb-D6OZUCKVEIQ4LVLV-L85iKc._adb-tls-connect._tcp`) or idle-only `cutchemist_api35` AVD.
+  Always pass an explicit `-s <serial>` to every `adb` command, and **never touch Pixel 11 Pro XL
+  (`10.0.0.230:34999`)**.
 
 The one exception the owner chose, on 27 December 2026, is `peach-release/idle-check.sh`, installed
 as a launch agent. It checks each new release once, without the overlay, and only after ten
@@ -69,8 +87,16 @@ by trading diverging branches or editing draft markdown files in isolation.
   `mod:desktop`, `mod:mobile`, `mod:agent`, `mod:code`, `mod:browser-core`, `mod:scan`).
 - **`peach-code/` is the single contract source of truth:** Never edit `messages-v2.schema.json`,
   `model-v2.schema.json`, or `spec-v2-draft.md` without updating examples and running CI across all
-  modules. Do not commit generated build artifacts (such as compiled `.mjs` bundles) or throwaway
-  experiment spikes into the repository.
+  modules.
+- **PR & file hygiene:** Keep PRs `<= 1,200 LOC` and every `peach-agent` `commonMain` source file
+  `< 350 LOC`. Never commit binaries, APKs, `.framework` outputs, compiled `.mjs` bundles,
+  screenshots, or throwaway experiment spikes.
+- **Frozen `peach-agent` v2.1 & live-LLM proof bar:** Read
+  [peach-agent/API_CONTRACT.md](peach-agent/API_CONTRACT.md) and
+  [peach-agent/AGENT_RD.md](peach-agent/AGENT_RD.md) before changing `peach-agent/`. Any future
+  prompt, FSM, or memory change must preserve all 7 R&D invariants in `AGENT_RD.md` and pass
+  head-to-head live-LLM A/B benchmarks with no regressions vs `a6c4e8c4` (Track A `91.7%` TSR /
+  `0.0%` false answers, `0` safety escapes; Track B 41 real sites `50.5%`; `own.json` `63.3%`).
 - **Policy enforcement:** All hosts enforce proposal safety through the shared `HostGuard` (`Guard.kt`)
   on the host boundary, using `HostGuard.isNamedIn(url, written)` for exact-origin local-network checks.
 - **Browser direction:** See [ADR-0001](docs/decisions/ADR-0001-chromium-everywhere-and-adapter-seam.md)
