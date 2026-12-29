@@ -8,5 +8,10 @@
 
     <application
         android:label="@string/app_name"
-        android:usesCleartextTraffic="true" />
+        android:usesCleartextTraffic="true">
+        <service
+            android:name=".service.AgentForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
 </manifest>
