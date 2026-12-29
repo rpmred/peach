@@ -34,9 +34,9 @@ data class RemoteEgressConsent(
     fun permits(pageOrigin: String, hasAccount: Boolean): Boolean {
         if (!granted || consentId.isBlank()) return false
         if (hasAccount && !allowAccountPages) return false
-        if (allowedOrigins.isNotEmpty() && pageOrigin.isNotEmpty()) {
-            val norm = pageOrigin.lowercase().trimEnd('/')
-            if (allowedOrigins.none { it.lowercase().trimEnd('/') == norm }) return false
+        if (allowedOrigins.isNotEmpty()) {
+            val normPage = normalizedOrigin(pageOrigin) ?: return false
+            if (allowedOrigins.none { normalizedOrigin(it) == normPage }) return false
         }
         return true
     }
@@ -176,13 +176,14 @@ class ModelRouter(
             RoutingReason.DEFAULT_LOCAL -> false
             else -> p.escalateOnStallOrRetry
         }
+        val routedCtx = context.copy(trigger = decision.reason)
         if (wantsRemote) {
-            val remoteRes = invokeRemote(request, context, escalated = true)
+            val remoteRes = invokeRemote(request, routedCtx, escalated = true)
             if (remoteRes is ModelResult.Success) return remoteRes
         }
         val localRes = invokeLocal(request, context)
         if (localRes is ModelResult.Success) return localRes
-        return if (remotePermitted) invokeRemote(request, context, escalated = true) else localRes
+        return if (!wantsRemote && remotePermitted) invokeRemote(request, routedCtx, escalated = true) else localRes
     }
 
     private fun invokeLocal(request: ModelRequest, context: RouteContext): ModelResult =

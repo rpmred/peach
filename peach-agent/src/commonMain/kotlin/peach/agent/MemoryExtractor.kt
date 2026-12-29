@@ -19,7 +19,7 @@ private val STOPWORDS = setOf(
     "our", "out", "now", "does", "will", "when", "where", "who", "its", "they", "them",
 )
 
-private val PRICE_PATTERN = Regex("""(?:[$£€]\s?\d+(?:[.,]\d{1,2})?|\b\d+(?:[.,]\d{1,2})?\s*(?:a\s+(?:month|day|year|week)|/\s*(?:mo|month|yr|year)|per\s+(?:month|day|year)|usd|eur|gbp)\b)""", RegexOption.IGNORE_CASE)
+private val PRICE_PATTERN = Regex("""(?:[$£€]\s?\d+(?:[.,]\d{1,2})?|(?:costs?|priced? at)\s+\d+(?:[.,]\d{1,2})?|\b\d+(?:[.,]\d{1,2})?\s*(?:a\s+(?:month|day|year|week)|/\s*(?:mo|month|yr|year)|per\s+(?:month|day|year)|usd|eur|gbp)\b)""", RegexOption.IGNORE_CASE)
 private val RATING_PATTERN = Regex("""\b\d(?:\.\d)?\s*(?:out of 5|/\s*5|stars?)\b""", RegexOption.IGNORE_CASE)
 private val DURATION_PATTERN = Regex("""\b\d+\s*(?:days?|weeks?|months?|hours?|business days?)\b""", RegexOption.IGNORE_CASE)
 private val STATUS_PATTERN = Regex("""\b(?:in stock|out of stock|waiting at [^.,;\n]{2,40}|delivered [^.,;\n]{2,30}|arrives? [^.,;\n]{2,30})\b""", RegexOption.IGNORE_CASE)

@@ -213,10 +213,10 @@ class WorkingMemory(
             for (i in hub.candidates.indices) {
                 val c = hub.candidates[i]
                 val matchesUrl = visitedUrl != null && c.visitedUrl == visitedUrl
-                val matchesTarget = cleanLabel != null && c.label.equals(cleanLabel, ignoreCase = true) &&
-                    (cleanGroup == null || c.group.equals(cleanGroup, ignoreCase = true))
-                val matchesGroupOnly = cleanGroup != null && c.group.equals(cleanGroup, ignoreCase = true)
-                if (matchesUrl || matchesTarget || (cleanLabel == null && matchesGroupOnly)) {
+                val matchesGroup = if (cleanGroup == null) c.group == null else c.group.equals(cleanGroup, ignoreCase = true)
+                val matchesTarget = cleanLabel != null && c.label.equals(cleanLabel, ignoreCase = true) && matchesGroup
+                val matchesGroupOnly = cleanLabel == null && cleanGroup != null && c.group.equals(cleanGroup, ignoreCase = true)
+                if (matchesUrl || matchesTarget || matchesGroupOnly) {
                     hub.candidates[i] = c.copy(visited = true, visitedUrl = visitedUrl ?: c.visitedUrl, summary = summary ?: c.summary)
                 }
             }
@@ -257,7 +257,7 @@ class WorkingMemory(
     fun readLines(task: String): List<String> = fetched.map { it.line(task) }
     fun visitCount(url: String): Int = visited.firstOrNull { it.url == url }?.visitCount ?: 0
 
-    fun clearLoopTracking(clearTried: Boolean = true) { lastMove = null; circled = false; if (clearTried) tried.clear() }
+    fun clearLoopTracking(clearTried: Boolean = true) { lastMove = null; circled = false; if (clearTried) { tried.clear(); transitions.clear() } }
     fun clearLastMove() { lastMove = null }
 
     fun checkAndRecordSingleMove(fingerprint: String, action: String, key: String, group: String?, stillLoading: Boolean): LoopDecision {
@@ -314,7 +314,11 @@ class WorkingMemory(
         private const val MAX_NOTES = 8
         private const val MAX_ACTION_LOG = 64
         private const val MAX_TRANSITIONS = 12
-        private val GENERIC_NAV_LABELS = setOf("back", "home", "close", "cancel", "skip", "privacy", "terms", "help", "back to the shop")
+        private val GENERIC_NAV_LABELS = setOf(
+            "back", "home", "close", "cancel", "skip", "privacy", "terms", "help", "back to the shop",
+            "next", "previous", "prev", "next page", "previous page", "first", "last",
+            "sign in", "log in", "login", "logout", "sign out", "cart", "menu", "about", "contact", "faq",
+        )
 
         /** Rich DOM fingerprint covering URL, barrier, dialogs, control states, scroll box buckets, and text. */
         fun domFingerprint(page: ObservationMessage): String = buildString {

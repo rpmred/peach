@@ -2,68 +2,47 @@ package peach.agent
 
 import kotlinx.serialization.Serializable
 
-/** One control state change detected between consecutive observations on the same URL. */
 @Serializable
 data class ControlChange(val ref: String, val role: String, val name: String, val detail: String)
 
-/** Compact structural diff between two consecutive v2 observations. */
 @Serializable
 data class ObservationDelta(
-    val sameUrl: Boolean,
-    val urlChanged: Boolean,
-    val titleChanged: Boolean,
-    val scrolled: Boolean,
-    val addedControls: List<String> = emptyList(),
-    val removedControls: List<String> = emptyList(),
-    val changedControls: List<ControlChange> = emptyList(),
-    val newTextCount: Int = 0,
-    val summaryLine: String = "",
+    val sameUrl: Boolean, val urlChanged: Boolean, val titleChanged: Boolean, val scrolled: Boolean,
+    val addedControls: List<String> = emptyList(), val removedControls: List<String> = emptyList(),
+    val changedControls: List<ControlChange> = emptyList(), val newTextCount: Int = 0, val summaryLine: String = "",
 )
 
-/**
- * Computes compact observation diffs, post-action outcome classifications, and concrete recovery hints
- * so both small local 4B models and remote models recognize no-op clicks, mismatches, and 404s.
- */
+/** Computes compact observation diffs, post-action outcome classifications, and concrete recovery hints. */
 object ObservationDiff {
     fun compute(prev: ObservationMessage?, curr: ObservationMessage, receipt: ReceiptMessage? = null): ObservationDelta {
-        if (prev == null) {
-            return ObservationDelta(sameUrl = false, urlChanged = true, titleChanged = true, scrolled = false, summaryLine = "Initial page loaded.")
-        }
+        if (prev == null) return ObservationDelta(false, true, true, false, summaryLine = "Initial page loaded.")
         val sameUrl = prev.url == curr.url
         val titleChanged = prev.title != curr.title
-        if (!sameUrl) {
-            return ObservationDelta(
-                sameUrl = false, urlChanged = true, titleChanged = titleChanged, scrolled = false,
-                summaryLine = "Navigated from ${quoted(oneLine(prev.title, 60))} to ${quoted(oneLine(curr.title, 60))}.",
-            )
-        }
+        if (!sameUrl) return ObservationDelta(false, true, titleChanged, false, summaryLine = "Navigated from ${quoted(oneLine(prev.title, 60))} to ${quoted(oneLine(curr.title, 60))}.")
         val prevBySig = prev.elements.associateBy { "${it.role}|${it.name}|${it.group ?: ""}" }
         val currBySig = curr.elements.associateBy { "${it.role}|${it.name}|${it.group ?: ""}" }
         val added = currBySig.filterKeys { it !in prevBySig }.values.map { "${it.ref} ${it.role} ${quoted(it.name)}" }
         val removed = prevBySig.filterKeys { it !in currBySig }.values.map { "${it.role} ${quoted(it.name)}" }
-        val changed = mutableListOf<ControlChange>()
-        for ((sig, c) in currBySig) {
-            val p = prevBySig[sig] ?: continue
+        val changed = currBySig.mapNotNull { (sig, c) ->
+            val p = prevBySig[sig] ?: return@mapNotNull null
             val diffs = listOfNotNull(
-                "enabled=${c.enabled}".takeIf { p.enabled != c.enabled },
-                "filled=${c.filled}".takeIf { p.filled != c.filled },
-                "checked=${c.checked}".takeIf { p.checked != c.checked },
-                "selected=${c.selected}".takeIf { p.selected != c.selected },
+                "enabled=${c.enabled}".takeIf { p.enabled != c.enabled }, "filled=${c.filled}".takeIf { p.filled != c.filled },
+                "checked=${c.checked}".takeIf { p.checked != c.checked }, "selected=${c.selected}".takeIf { p.selected != c.selected },
             )
-            if (diffs.isNotEmpty()) changed += ControlChange(c.ref, c.role, c.name, diffs.joinToString(", "))
+            if (diffs.isEmpty()) null else ControlChange(c.ref, c.role, c.name, diffs.joinToString(", "))
         }
         val prevTexts = prev.text.map { it.text }.toSet()
         val newTextCount = curr.text.count { it.text !in prevTexts }
         val scrolled = receipt?.effect == "scrolled" || scrollBucketsChanged(prev.boxes, curr.boxes)
-        val parts = mutableListOf<String>()
-        if (titleChanged) parts += "title changed to ${quoted(oneLine(curr.title, 60))}"
-        if (scrolled) parts += "viewport scrolled"
-        if (added.isNotEmpty()) parts += "+${added.size} control(s): ${added.take(4).joinToString(", ")}"
-        if (removed.isNotEmpty()) parts += "-${removed.size} control(s)"
-        if (changed.isNotEmpty()) parts += changed.take(4).joinToString("; ") { "${it.ref} ${quoted(it.name)} (${it.detail})" }
-        if (newTextCount > 0) parts += "+$newTextCount new text block(s)"
-        val summary = if (parts.isEmpty()) "No visible page change." else parts.joinToString("; ")
-        return ObservationDelta(true, false, titleChanged, scrolled, added, removed, changed, newTextCount, summary)
+        val parts = listOfNotNull(
+            "title changed to ${quoted(oneLine(curr.title, 60))}".takeIf { titleChanged },
+            "viewport scrolled".takeIf { scrolled },
+            "+${added.size} control(s): ${added.take(4).joinToString(", ")}".takeIf { added.isNotEmpty() },
+            "-${removed.size} control(s)".takeIf { removed.isNotEmpty() },
+            changed.take(4).joinToString("; ") { "${it.ref} ${quoted(it.name)} (${it.detail})" }.takeIf { changed.isNotEmpty() },
+            "+$newTextCount new text block(s)".takeIf { newTextCount > 0 },
+        )
+        return ObservationDelta(true, false, titleChanged, scrolled, added, removed, changed, newTextCount, parts.joinToString("; ").ifEmpty { "No visible page change." })
     }
 
     fun classifyOutcome(prev: ObservationMessage?, curr: ObservationMessage, receipt: ReceiptMessage?): String {

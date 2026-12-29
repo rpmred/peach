@@ -190,11 +190,10 @@ fun readAnswer(text: String, key: String = "action"): JsonObject? {
         val end = closing(words, start)
         if (end > start) {
             val candidate = words.substring(start, end + 1)
-            val cleaned = Regex(",\\s*([}\\]])").replace(candidate, "$1")
             val value = try {
-                Json.parseToJsonElement(cleaned)
+                Json.parseToJsonElement(candidate)
             } catch (_: IllegalArgumentException) {
-                null
+                try { Json.parseToJsonElement(Regex(",\\s*([}\\]])").replace(candidate, "$1")) } catch (_: IllegalArgumentException) { null }
             }
             if (value is JsonObject && key in value) {
                 lastValid = value

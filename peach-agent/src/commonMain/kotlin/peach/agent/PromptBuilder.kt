@@ -64,31 +64,31 @@ object PromptBuilder {
     }
 
     /** Machine-readable JSON Schema for constrained decoding (LiteRT-LM / llama.cpp / remote structured output). */
-    fun actionJsonSchema(profile: HostProfile, hasTools: Boolean = false, maySend: Boolean = false): JsonObject {
+    fun actionJsonSchema(profile: HostProfile, hasTools: Boolean = false, maySend: Boolean = false, picture: Boolean = false): JsonObject {
         val allowed = buildList {
-            for (a in listOf("click", "type", "select", "scroll", "back", "wait", "press", "hover", "navigate", "batch")) {
-                if (a in profile.actions) add(a)
-            }
+            for (a in listOf("click", "type", "select", "scroll", "back", "wait", "press", "hover", "navigate", "batch")) if (a in profile.actions) add(a)
             if (hasTools && "invoke_tool" in profile.actions) add("invoke_tool")
             if (profile.canGet && !maySend) add("get")
             add("ask"); add("finish")
         }
         return buildJsonObject {
-            put("type", "object")
-            putJsonArray("required") { add("action") }
+            put("type", "object"); putJsonArray("required") { add("action") }
             putJsonObject("properties") {
                 putJsonObject("state") { put("type", "string"); put("maxLength", 200) }
                 putJsonObject("action") { putJsonArray("enum") { allowed.forEach { add(it) } } }
                 putJsonObject("ref") { put("type", "string") }
                 putJsonObject("text") { put("type", "string") }
+                if ("type" in allowed) putJsonObject("clear") { put("type", "boolean") }
                 if ("select" in allowed) putJsonObject("option") { put("type", "string") }
                 if ("scroll" in allowed) putJsonObject("by") { putJsonArray("enum") { add("page"); add("-page") } }
-                if ("press" in allowed) putJsonObject("key") { put("type", "string") }
-                if ("navigate" in allowed) putJsonObject("url") { put("type", "string") }
-                if ("invoke_tool" in allowed) {
-                    putJsonObject("tool") { put("type", "string") }
-                    putJsonObject("arguments") { put("type", "object") }
+                if ("wait" in allowed) putJsonObject("for") { putJsonArray("oneOf") { add(buildJsonObject { put("const", "settled") }); add(buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 10000) }) } }
+                if ("press" in allowed) {
+                    putJsonObject("key") { put("type", "string") }
+                    putJsonObject("modifiers") { put("type", "array"); putJsonObject("items") { put("type", "string") } }
                 }
+                if (picture) putJsonObject("at") { put("type", "array"); put("minItems", 2); put("maxItems", 2); putJsonObject("items") { put("type", "number") } }
+                if ("navigate" in allowed) putJsonObject("url") { put("type", "string") }
+                if ("invoke_tool" in allowed) { putJsonObject("tool") { put("type", "string") }; putJsonObject("arguments") { put("type", "object") } }
                 if ("batch" in allowed) putJsonObject("steps") { put("type", "array") }
                 if ("get" in allowed) putJsonObject("refs") { put("type", "array"); putJsonObject("items") { put("type", "string") } }
                 putJsonObject("note") { put("type", "string"); put("maxLength", 200) }
@@ -98,8 +98,8 @@ object PromptBuilder {
     }
 
     /** Structured tool/action definitions for multi-turn function-calling backends. */
-    fun actionToolSchemas(profile: HostProfile, obs: ObservationMessage?, maySend: Boolean): List<ActionToolSchema> {
-        val schema = actionJsonSchema(profile, hasTools = !obs?.tools.isNullOrEmpty(), maySend = maySend)
+    fun actionToolSchemas(profile: HostProfile, obs: ObservationMessage?, maySend: Boolean, picture: Boolean = false): List<ActionToolSchema> {
+        val schema = actionJsonSchema(profile, hasTools = !obs?.tools.isNullOrEmpty(), maySend = maySend, picture = picture)
         val list = mutableListOf(ActionToolSchema("peach_action", "Execute one validated browser action or finish/ask.", schema.toString()))
         obs?.tools.orEmpty().forEach { t ->
             val params = t.parameters?.toString() ?: """{"type":"object","properties":{}}"""
@@ -135,7 +135,7 @@ object PromptBuilder {
         val headings = obs.text.filter { it.role == "heading" }.map { "${it.ref} # ${oneLine(it.text, 120)}" }
         val wantedTokens = taskTokens(task)
         val allTextLines = obs.text.map { it to ((if (it.role == "heading") "# " else "") + oneLine(it.text)) }
-        val dedupedViewport = deduplicateBoilerplate(allTextLines)
+        val dedupedViewport = deduplicateBoilerplate(allTextLines, wantedTokens)
         val shownRefs = mutableSetOf<String>()
 
         val out = mutableListOf<String>()
@@ -168,17 +168,25 @@ object PromptBuilder {
         }
         appendSection("Headings outline:", headings, headBudget)
 
-        // Prioritize task-matched off-screen snippets alongside viewport text so Turn 0 finds deep answers
-        val matchedSnippets = if (wantedTokens.isNotEmpty()) {
-            obs.text.mapNotNull { item ->
-                val overlap = taskTokens(item.text).count { it in wantedTokens }
-                if (overlap > 0) overlap to "${item.ref}: ${oneLine(item.text, 220)}" else null
-            }.sortedByDescending { it.first }.take(8).map { it.second }
-        } else emptyList()
-
-        val viewportBudget = if (matchedSnippets.isNotEmpty()) (textBudget * 0.65).toInt() else textBudget
+        val hasOffScreenCandidate = wantedTokens.isNotEmpty() && obs.text.size > 6
+        val viewportBudget = if (hasOffScreenCandidate) (textBudget * 0.65).toInt() else textBudget
         appendSection("Text:", dedupedViewport.map { it.second }, viewportBudget) { i -> shownRefs += dedupedViewport[i].first.ref }
-        val unshownMatches = matchedSnippets.filter { line -> line.substringBefore(':') !in shownRefs }
+        val unshownMatches = if (wantedTokens.isNotEmpty()) {
+            val scored = mutableListOf<Pair<Int, String>>()
+            val pickedRefs = mutableSetOf<String>()
+            for ((idx, item) in obs.text.withIndex()) {
+                if (item.ref in shownRefs) continue
+                val overlap = taskTokens(item.text).count { it in wantedTokens }
+                if (overlap > 0 && pickedRefs.add(item.ref)) {
+                    scored += overlap to "${item.ref}: ${oneLine(item.text, 220)}"
+                    val next = obs.text.getOrNull(idx + 1)
+                    if (item.role == "heading" && next != null && next.ref !in shownRefs && pickedRefs.add(next.ref)) {
+                        scored += overlap to "${next.ref}: ${oneLine(next.text, 220)}"
+                    }
+                }
+            }
+            scored.sortedByDescending { it.first }.take(8).map { it.second }
+        } else emptyList()
         appendSection("Matching text further down:", unshownMatches, (textBudget * 0.35).toInt().coerceAtLeast(250))
         appendSection("Controls further down or up:", offCtrls, (limit - used).coerceAtLeast(0))
         return sanitizeTag(out.joinToString("\n"))
@@ -289,15 +297,13 @@ object PromptBuilder {
         return "${el.ref} ${el.role} ${quoted(el.name)}$group$frame" + if (notes.isEmpty()) "" else " (${notes.joinToString(", ")})"
     }
 
-    private fun deduplicateBoilerplate(items: List<Pair<TextItem, String>>): List<Pair<TextItem, String>> {
+    private fun deduplicateBoilerplate(items: List<Pair<TextItem, String>>, wantedTokens: Set<String>): List<Pair<TextItem, String>> {
         val seenPatterns = mutableMapOf<String, Int>()
-        val out = mutableListOf<Pair<TextItem, String>>()
-        for (pair in items) {
-            val pattern = pair.second.replace(Regex("\\d+"), "#").take(60)
-            val count = (seenPatterns[pattern] ?: 0) + 1
-            seenPatterns[pattern] = count
-            if (pair.first.role == "heading" || count <= 3) out += pair
+        return items.filter { (item, line) ->
+            if (item.role == "heading" || line.length < 80 || (wantedTokens.isNotEmpty() && taskTokens(line).any { it in wantedTokens })) return@filter true
+            val pattern = line.replace(Regex("\\d+"), "#").take(60)
+            val count = (seenPatterns[pattern] ?: 0) + 1; seenPatterns[pattern] = count
+            count <= 3
         }
-        return out
     }
 }

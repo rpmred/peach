@@ -24,11 +24,12 @@ class IntelligenceComponentsTest {
         assertTrue("Never invent personal info" in r, r)
         assertTrue("cookie notice" in r, r)
 
-        val schema = PromptBuilder.actionJsonSchema(readOnlyProfile).toString()
+        val schema = PromptBuilder.actionJsonSchema(readOnlyProfile, picture = true).toString()
         val actionEnum = schema.substringAfter("\"enum\":[").substringBefore("]")
         assertFalse(""""type"""" in actionEnum, actionEnum)
         assertFalse(""""select"""" in actionEnum, actionEnum)
         assertFalse(""""option"""" in schema, schema)
+        assertTrue(""""for"""" in schema && """"at"""" in schema, schema)
         assertTrue(""""click"""" in actionEnum && """"finish"""" in actionEnum, actionEnum)
     }
 
@@ -83,68 +84,78 @@ class IntelligenceComponentsTest {
             id = "o-1", surface = "s-1", url = "https://shop.example/small", title = "Small plan",
             text = listOf(TextItem("t0", "paragraph", "Price: \$12 a month")),
             elements = listOf(ElementItem("e0", "checkbox", "Annual", enabled = true, checked = false)),
-            boxes = mapOf("e0" to listOf(10.0, 50.0, 80.0, 20.0)),
-            complete = CompleteInfo(true, true, true),
+            boxes = mapOf("e0" to listOf(10.0, 50.0, 80.0, 20.0)), complete = CompleteInfo(true, true, true),
         )
         val medium = ObservationMessage(
             id = "o-2", surface = "s-1", url = "https://shop.example/medium", title = "Medium plan",
             text = listOf(TextItem("t0", "paragraph", "Price: \$24 a month")),
             elements = listOf(ElementItem("e0", "checkbox", "Annual", enabled = true, checked = true)),
-            boxes = mapOf("e0" to listOf(10.0, 450.0, 80.0, 20.0)),
-            complete = CompleteInfo(true, true, true),
+            boxes = mapOf("e0" to listOf(10.0, 450.0, 80.0, 20.0)), complete = CompleteInfo(true, true, true),
         )
-        mem.recordLeftPage(small)
-        mem.recordLeftPage(medium)
+        mem.recordLeftPage(small); mem.recordLeftPage(medium)
         assertEquals(2, mem.provenancedFacts().count { it.key == "Price" })
         assertTrue(mem.provenancedFacts().any { it.sourceUrl.endsWith("/small") && "\$12" in it.value })
         assertTrue(mem.provenancedFacts().any { it.sourceUrl.endsWith("/medium") && "\$24" in it.value })
-
         val fp1 = WorkingMemory.domFingerprint(small)
-        val fpChecked = WorkingMemory.domFingerprint(small.copy(elements = listOf(ElementItem("e0", "checkbox", "Annual", enabled = true, checked = true))))
-        val fpScrolled = WorkingMemory.domFingerprint(small.copy(boxes = mapOf("e0" to listOf(10.0, 450.0, 80.0, 20.0))))
-        assertNotEquals(fp1, fpChecked)
-        assertNotEquals(fp1, fpScrolled)
-
-        val delta = ObservationDiff.compute(small, small.copy(elements = listOf(ElementItem("e0", "checkbox", "Annual", enabled = true, checked = true))))
+        val checkedSmall = small.copy(elements = listOf(ElementItem("e0", "checkbox", "Annual", enabled = true, checked = true)))
+        assertNotEquals(fp1, WorkingMemory.domFingerprint(checkedSmall))
+        assertNotEquals(fp1, WorkingMemory.domFingerprint(small.copy(boxes = mapOf("e0" to listOf(10.0, 450.0, 80.0, 20.0)))))
+        val delta = ObservationDiff.compute(small, checkedSmall)
         assertTrue(delta.sameUrl && delta.changedControls.size == 1 && "checked=true" in delta.changedControls[0].detail)
     }
 
     @Test
     fun modelRouterEnforcesConsentAndStickyEscalation() {
         val local = LocalModelBackend(object : LocalModelAdapter {
-            override val modelName = "qwen-4b-local"
-            override val supportsVision = false
-            override fun isAvailable() = true
-            override fun complete(request: ModelRequest) = """{"action":"back"}"""
+            override val modelName = "qwen-4b-local"; override val supportsVision = false
+            override fun isAvailable() = true; override fun complete(request: ModelRequest) = """{"action":"back"}"""
         })
         val remote = object : ModelBackend {
-            override val kind = BackendKind.REMOTE
-            override val name = "remote-helper"
-            override fun isAvailable() = true
-            override fun invoke(request: ModelRequest, context: RouteContext) =
-                ModelResult.Success(ModelResponse(request.observationId, """{"action":"finish","text":"ok"}""", BackendKind.REMOTE, name))
+            override val kind = BackendKind.REMOTE; override val name = "remote-helper"; override fun isAvailable() = true
+            override fun invoke(request: ModelRequest, context: RouteContext) = ModelResult.Success(ModelResponse(request.observationId, """{"action":"finish","text":"ok"}""", BackendKind.REMOTE, name))
         }
         val req = ModelRequest("o-1", "test", listOf(ChatMessage(ModelRole.USER, "hi")))
-
-        // RemoteOnly without consent MUST fail closed
-        val deniedRouter = ModelRouter(RoutingPolicy.RemoteOnly, local, remote, RemoteEgressConsent(granted = false))
-        val denied = assertIs<ModelResult.Failure>(deniedRouter.route(req))
-        assertEquals(FailureCode.EGRESS_NOT_AUTHORIZED, denied.code)
-
-        // Hybrid escalates on LOOP_OR_OSCILLATION and stays sticky for 3 turns when consent granted
-        val consent = RemoteEgressConsent(granted = true, consentId = "c-1", allowAccountPages = false)
-        val hybrid = ModelRouter(RoutingPolicy.Hybrid(), local, remote, consent)
+        assertEquals(FailureCode.EGRESS_NOT_AUTHORIZED, assertIs<ModelResult.Failure>(ModelRouter(RoutingPolicy.RemoteOnly, local, remote, RemoteEgressConsent(granted = false)).route(req)).code)
+        val hybrid = ModelRouter(RoutingPolicy.Hybrid(), local, remote, RemoteEgressConsent(granted = true, consentId = "c-1", allowAccountPages = false))
         val sticky = RouterState().onTrigger(RoutingReason.LOOP_OR_OSCILLATION)
         val r1 = assertIs<ModelResult.Success>(hybrid.route(req, RouteContext(RoutingReason.DEFAULT_LOCAL, sticky, "https://shop.example", hasAccount = false)))
         assertEquals(BackendKind.REMOTE, r1.response.backendKind)
-        // Account page with allowAccountPages=false falls back to local instead of leaking off-device
-        val rAcct = assertIs<ModelResult.Success>(hybrid.route(req, RouteContext(RoutingReason.LOOP_OR_OSCILLATION, sticky, "https://shop.example", hasAccount = true)))
-        assertEquals(BackendKind.LOCAL, rAcct.response.backendKind)
-
-        // Tolerant readAnswer strips unclosed think, handles trailing commas, and preserves outer batch objects
+        assertEquals(RoutingReason.LOOP_OR_OSCILLATION, r1.response.routeReason)
+        assertFalse(RemoteEgressConsent(granted = true, consentId = "c-2", allowedOrigins = listOf("https://shop.example")).permits("", false))
+        assertEquals(BackendKind.LOCAL, assertIs<ModelResult.Success>(hybrid.route(req, RouteContext(RoutingReason.LOOP_OR_OSCILLATION, sticky, "https://shop.example", hasAccount = true))).response.backendKind)
+        assertEquals("a, }", readAnswer("""{"action":"finish","text":"a, }"}""")?.text("text"))
         assertNull(readAnswer("""<think>unclosed reasoning {"action":"back"}"""))
-        assertEquals("click", readAnswer("""{"action":"click","ref":"e0",}<think>trailing truncated""")?.text("action"))
         assertEquals("batch", readAnswer("""{"action":"batch","steps":[{"action":"click","ref":"e0"},{"action":"click","ref":"e1"}]}""")?.text("action"))
         assertEquals("e2", readAnswer("""{"action":"click","ref":"e1"} actually {"action":"click","ref":"e2",}""")?.text("ref"))
+    }
+
+    @Test
+    fun paginationIsNotAHubAndGroupedCandidatesMatchExactGroupAndShortRowsStay() {
+        val mem = WorkingMemory()
+        val orders = ObservationMessage(
+            id = "o-ord", surface = "s-1", url = "https://shop.example/orders2", title = "Orders page 2",
+            text = (1001..1006).map { TextItem("t$it", "paragraph", "Order $it: delivered.") },
+            elements = listOf(ElementItem("e0", "link", "Previous page", enabled = true), ElementItem("e1", "link", "Next page", enabled = true)),
+            complete = CompleteInfo(true, true, true),
+        )
+        mem.registerHub(orders)
+        assertTrue(mem.hubRecords().isEmpty())
+        val renderedOrders = PromptBuilder.writeSmartPage(orders, null, "Status of Order 1006", 6000)
+        assertTrue("Order 1006: delivered." in renderedOrders, renderedOrders)
+
+        val plans = ObservationMessage(
+            id = "o-pl", surface = "s-1", url = "https://shop.example/plans", title = "Plans",
+            elements = listOf(
+                ElementItem("e0", "link", "See price", group = "Small", enabled = true),
+                ElementItem("e1", "link", "See price", group = "Large", enabled = true),
+            ),
+            complete = CompleteInfo(true, true, true),
+        )
+        mem.registerHub(plans)
+        mem.markCandidateVisited("See price", group = null, visitedUrl = "https://shop.example/small")
+        assertEquals(2, mem.hubRecords().single().unvisited().size)
+        mem.markCandidateVisited("See price", group = "Small", visitedUrl = "https://shop.example/small")
+        assertEquals(listOf("See price (Large)"), mem.hubRecords().single().unvisited().map { it.displayName })
+        assertTrue(MemoryExtractor.extract("The blue kettle costs 20.", "https://shop.example/b", "Blue").any { it.key == "Price" && "20" in it.value })
     }
 }
