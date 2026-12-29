@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "/",
+    "/plans/small",
+    "/plans/team",
+    "/plans/solo"
+  ],
+  "sanitized": true,
+  "title": "Cloud Storage Plans \u2014 Sanitized Archive",
+  "url": "https://shop-archive.example/"
+}

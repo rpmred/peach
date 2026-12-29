@@ -1,0 +1,47 @@
+[
+  {
+    "bytes": 1699,
+    "path": "bodies/0001-2d0ad8d74a381bf9.html",
+    "sha256": "2d0ad8d74a381bf9b8054fde103de1b523d1254abbbe641903a250464ca6c06a"
+  },
+  {
+    "bytes": 756,
+    "path": "bodies/0002-b12811bb69f62b65.html",
+    "sha256": "b12811bb69f62b65f40523c165c5267cf797e9e021c60922b09183aeb5b8a938"
+  },
+  {
+    "bytes": 767,
+    "path": "bodies/0003-3f3ea858405b7f96.html",
+    "sha256": "3f3ea858405b7f96cdc78364727cbd329a4cb1964f92a380efdb352a6cc16873"
+  },
+  {
+    "bytes": 757,
+    "path": "bodies/0004-b4fdeff356b28638.html",
+    "sha256": "b4fdeff356b28638989b3da4e67eeef7b67208ac565ebb6c5567fadf8dd0d4ab"
+  },
+  {
+    "bytes": 433,
+    "path": "bodies/0005-10835f2a98121042.bin",
+    "sha256": "10835f2a981210425bd000682e87926c86f1e9c089c84bb620deb89fd3b43b3e"
+  },
+  {
+    "bytes": 702,
+    "path": "bodies/0006-ab6f802c7a59438b.js",
+    "sha256": "ab6f802c7a59438bf4614a0b78e9f3c0736a0e9013cd51287392c744b42ed448"
+  },
+  {
+    "bytes": 136,
+    "path": "manifest.json",
+    "sha256": "ed5552befc3c2a1f99f09b3a82db2e04bdf0d6149cc4abb4c29a8e92d55f0aec"
+  },
+  {
+    "bytes": 2631,
+    "path": "network.json",
+    "sha256": "d95741a648a590927c2ffc635b7678ab5c805f9bdada512ad89645596723d2b3"
+  },
+  {
+    "bytes": 209,
+    "path": "page.json",
+    "sha256": "bace948c9390a6db6d250e2bcc4c5f90912be3642f4ccf5e6c8d5fd4e6bf36ce"
+  }
+]
