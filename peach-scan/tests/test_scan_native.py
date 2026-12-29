@@ -1,6 +1,6 @@
 """A real scan: VisibleV8 Chromium in Docker, visiting the lab, traced by the engine itself.
 
-Runs only where PEACH_VV8_IMAGE names an image built from docker/Dockerfile and pulled by
+Runs only where PEACH_VV8_IMAGE names an image built from peach-scan/docker/Dockerfile and pulled by
 digest, on a native x86_64 Linux Docker daemon. test.yml builds one on GitHub's runner.
 """
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-LOADER = Path(__file__).parents[1] / "loader"
+LOADER = Path(__file__).parents[2] / "peach-release"
 
 
 @pytest.mark.parametrize(

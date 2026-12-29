@@ -16,7 +16,8 @@ tar -xzf "$archive" -C "$work"
 cd "$work"
 test -x bin/python3
 lib=lib/python3.13
-for required in app/src/peach/{cli.py,companion.py,extension/manifest.json} \
+for required in app/peach-scan/src/peach/{cli.py,companion.py} \
+    app/peach-desktop/extension/manifest.json \
     "$lib"/site-packages/{peach.pth,yaml/__init__.py,websockets/__init__.py} \
     "$lib"/lib-dynload/{_tkinter,_sqlite3}.*.so lib/tcl*/init.tcl lib/tk*/tk.tcl \
     lib/libtcl*.dylib; do

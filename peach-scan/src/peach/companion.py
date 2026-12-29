@@ -24,8 +24,15 @@ def home():
     return Path.home() / ".local/share/peach"
 
 
+def _extension_dir():
+    desktop = Path(__file__).resolve().parents[3] / "peach-desktop" / "extension"
+    if (desktop / "manifest.json").is_file():
+        return desktop
+    return Path(__file__).resolve().parent / "extension"
+
+
 def install(extension_id=None):
-    extension = Path(__file__).parent / "extension"
+    extension = _extension_dir()
     directory = home()
     info = {"load_unpacked": str(extension), "data": str(directory)}
     if not extension_id:

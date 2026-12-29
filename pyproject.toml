@@ -19,11 +19,11 @@ test = ["pytest==9.0.2", "pytest-asyncio==1.3.0", "jsonschema==4.25.1"]
 peach = "peach.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["peach-scan/src"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = ["peach-code/tests", "peach-scan/tests"]
 addopts = "-q"
 
 [tool.ruff]
@@ -35,4 +35,4 @@ select = ["E", "F", "I", "B", "ASYNC", "S"]
 ignore = ["S404", "S603"]
 
 [tool.setuptools.package-data]
-peach = ["extension/*", "icon.png"]
+peach = ["icon.png"]

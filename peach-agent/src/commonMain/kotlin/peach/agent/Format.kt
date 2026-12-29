@@ -8,8 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 // What a model is shown and how its answer is read. Every host uses this, so every model sees
-// the same words. The words and the reading are fixed by peach-agent/steps/format.examples.json,
-// and the tests hold this file to it. The Python in peach-agent/steps/run.py does the same job.
+// the same words; FormatTest.kt holds prompt formatting, sanitization, and parsing to it.
 
 const val RULES: String =
     "You browse the web for one person. You see one page at a time and choose the next step.\n" +

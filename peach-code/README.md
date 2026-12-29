@@ -5,7 +5,7 @@ This directory is the **single source of truth** for Peach's cross-module data c
 ## Contracts
 
 * **[messages-v2.schema.json](messages-v2.schema.json)** — Active v2 host ↔ agent JSON contract (`hello`, `task`, `observation`, `proposal` including `batch` / `press` / `hover` / `invoke_tool` / `upload` / `download`, `decision`, `receipt`, `grant`, `presence`, `control`, `handoff`, `status`, `user_action`, `get`, `scan`, `wall`, `adjustment`, `approval`, `error`).
-* **[messages-v2.examples.json](messages-v2.examples.json)** — Shared valid and invalid examples validated by both Python (`tests/test_spec_messages.py`) and Kotlin (`peach-agent`).
+* **[messages-v2.examples.json](messages-v2.examples.json)** — Shared valid and invalid examples validated by both Python (`peach-code/tests/test_spec_messages.py`) and Kotlin (`peach-agent`).
 * **[model-v2.schema.json](model-v2.schema.json)** — Internal agent ↔ host model-adapter contract (`askModel` and `modelAnswer`).
 * **[spec-v2-draft.md](spec-v2-draft.md)** — Full protocol semantics, safety rules, and owner decisions (every JSON block in the spec is validated against `messages-v2.schema.json` in CI).
 * **[observation-v1.schema.json](observation-v1.schema.json)** & **[examples.json](examples.json)** — Legacy v1 heading-only observation contract kept for `PageContext` compatibility.

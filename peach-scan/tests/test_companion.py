@@ -15,7 +15,7 @@ from peach.errors import CDPError, ConfigurationError
 from peach.lab import serve
 
 
-CONTRACT = Path(__file__).resolve().parents[1] / "peach-code"
+CONTRACT = Path(__file__).resolve().parents[2] / "peach-code"
 SCHEMA = json.loads((CONTRACT / "observation-v1.schema.json").read_text())
 EXAMPLES = json.loads((CONTRACT / "examples.json").read_text())
 
