@@ -197,9 +197,23 @@ class WebViewSurface(
     }
 
     override suspend fun typeText(text: String, clear: Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
-        val ic = webView.onCreateInputConnection(EditorInfo()) ?: return@withContext false
-        if (clear) ic.performContextMenuAction(android.R.id.selectAll)
-        ic.commitText(text, 1)
+        webView.requestFocus()
+        if (clear) {
+            val now = SystemClock.uptimeMillis()
+            webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, KeyEvent.META_CTRL_ON))
+            webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A, 0, KeyEvent.META_CTRL_ON))
+            webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
+            webView.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
+        }
+        val ic = webView.onCreateInputConnection(EditorInfo())
+        if (ic != null) {
+            if (clear) ic.performContextMenuAction(android.R.id.selectAll)
+            if (ic.commitText(text, 1)) return@withContext true
+        }
+        val events = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
+            ?: return@withContext false
+        events.forEach { webView.dispatchKeyEvent(it) }
+        true
     }
 
     override suspend fun readFieldValue(observationId: String, ref: String): String? =

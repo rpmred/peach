@@ -203,6 +203,36 @@ class HostSessionBugFixesTest {
             val ok = ModelRouterFactory.build(null, File("/tmp"), cfg, RemoteEgressConsent(granted = true, consentId = "c-1"), HttpRemoteTransport()).route(req, RouteContext(pageOrigin = "https://example.test"))
             assertTrue(ok is ModelResult.Success && "finish" in ok.response.text)
         } finally { server.close(); worker.join(2_000) }
+
+        // Verify llama.cpp HTTP 400 retry strips `tools` while preserving `response_format`
+        val stripped = HttpRemoteTransport.stripToolsField("""{"model":"q","response_format":{"type":"json_schema"},"tools":[{"type":"function"}]}""")
+        assertNotNull(stripped)
+        assertTrue("response_format" in stripped!! && "tools" !in stripped)
+
+        val retryServer = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        val retryWorker = thread(isDaemon = true) {
+            repeat(2) { attempt ->
+                retryServer.accept().use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    while (reader.readLine()?.isNotEmpty() == true) Unit
+                    val (status, body) = if (attempt == 0) {
+                        "400 Bad Request" to """{"error":{"message":"Cannot use response_format or json_schema with tools."}}"""
+                    } else {
+                        "200 OK" to """{"choices":[{"message":{"content":"{\"action\":\"finish\",\"text\":\"retried\"}"}}]}"""
+                    }
+                    val http = "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                    sock.getOutputStream().use { it.write(http.toByteArray()); it.flush() }
+                }
+            }
+        }
+        try {
+            val out = HttpRemoteTransport().postJson(
+                "http://127.0.0.1:${retryServer.localPort}/v1/chat/completions",
+                mapOf("Content-Type" to "application/json"),
+                """{"model":"q","response_format":{"type":"json_schema"},"tools":[{"type":"function"}]}""",
+            )
+            assertTrue("retried" in out)
+        } finally { retryServer.close(); retryWorker.join(2_000) }
     }
 
     /** Verifies approveGate fails closed when needs_presence lacks biometric verification. */

@@ -5,6 +5,9 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import peach.agent.*
 
 /**
@@ -50,8 +53,28 @@ class LiteRtLmAdapter(private val modelFile: File, private val cacheDir: File) :
 }
 
 /** Standard JDK [HttpURLConnection] transport powering frozen [RemoteModelBackend] (OpenAI, Gemini, Anthropic). */
-class HttpRemoteTransport(private val connectTimeoutMs: Int = 10_000, private val readTimeoutMs: Int = 60_000) : RemoteModelTransport {
+class HttpRemoteTransport(
+    private val connectTimeoutMs: Int = 10_000,
+    private val readTimeoutMs: Int = 120_000,
+    private val onRawResponse: ((String) -> Unit)? = null,
+) : RemoteModelTransport {
     override fun postJson(endpointUrl: String, headers: Map<String, String>, bodyJson: String): String {
+        val (code, body) = executePost(endpointUrl, headers, bodyJson)
+        if (code == 400 && "response_format" in body && "tools" in body) {
+            val stripped = stripToolsField(bodyJson)
+            if (stripped != null) {
+                val (retryCode, retryBody) = executePost(endpointUrl, headers, stripped)
+                if (retryCode !in 200..299) throw IOException("Remote provider HTTP $retryCode: ${retryBody.take(300)}")
+                onRawResponse?.invoke(retryBody)
+                return retryBody
+            }
+        }
+        if (code !in 200..299) throw IOException("Remote provider HTTP $code: ${body.take(300)}")
+        onRawResponse?.invoke(body)
+        return body
+    }
+
+    private fun executePost(endpointUrl: String, headers: Map<String, String>, bodyJson: String): Pair<Int, String> {
         val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = connectTimeoutMs; readTimeout = readTimeoutMs; requestMethod = "POST"; doOutput = true
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
@@ -60,9 +83,16 @@ class HttpRemoteTransport(private val connectTimeoutMs: Int = 10_000, private va
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IOException("Remote provider HTTP $code: ${body.take(300)}")
-            body
+            code to body
         } finally { conn.disconnect() }
+    }
+
+    companion object {
+        internal fun stripToolsField(bodyJson: String): String? = runCatching {
+            val obj = Json.parseToJsonElement(bodyJson).jsonObject
+            if ("tools" !in obj || "response_format" !in obj) null
+            else JsonObject(obj.filterKeys { it != "tools" }).toString()
+        }.getOrNull()
     }
 }
 
