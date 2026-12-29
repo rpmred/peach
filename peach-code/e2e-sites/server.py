@@ -293,7 +293,7 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             code, res = st.invoke_site_tool(str(payload.get("tool", "")), args)
             self._json(res, code)
         elif path.startswith("/replay/"):
-            self._read_body()
+            self._body()
             self._serve_replay("POST", path)
         else:
             self._html("<h1>Not found</h1>", 404)

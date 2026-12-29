@@ -252,6 +252,12 @@ def test_app5_real_site_replay_engine_routes_redirects_and_integrity(e2e_server,
     _req(e2e_server.port, "POST", "/__e2e/reset")
     assert _state(e2e_server)["replay"]["summary"] == {"served": 0, "missed": []}
 
+    code, hdrs, _ = _req(e2e_server.port, "POST", "/replay/plans/solo", b"x=1", FORM_HDR)
+    assert code == 404 and hdrs.get("x-peach-replay") == "miss"
+    assert _state(e2e_server)["replay"]["summary"]["missed"] == [
+        "https://shop-archive.example/plans/solo"
+    ]
+
     # Tampering with a sealed replay body must fail peach.replay.Replay cryptographic verification.
     tampered = tmp_path / "tampered-capture"
     shutil.copytree(E2E.DEFAULT_CAPTURE_DIR, tampered)
