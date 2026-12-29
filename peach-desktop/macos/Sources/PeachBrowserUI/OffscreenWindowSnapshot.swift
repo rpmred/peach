@@ -1,4 +1,5 @@
 import AppKit
+import PeachBrowserCore
 import SwiftUI
 import WebKit
 
@@ -19,8 +20,7 @@ public final class OffscreenBrowserWindow {
 
     public init(controller: BrowserWorkspaceController, size: CGSize = CGSize(width: 1280, height: 800)) {
         self.controller = controller
-        let app = NSApplication.shared
-        if app.activationPolicy() != .regular { app.setActivationPolicy(.prohibited) }
+        WKWebViewSurface.ensureHeadlessAppLaunched()
         self.hostingView = NSHostingView(rootView: BrowserWindowView(controller: controller))
         self.hostingView.frame = NSRect(origin: .zero, size: size)
         let win = NSWindow(
@@ -34,24 +34,28 @@ public final class OffscreenBrowserWindow {
         win.contentView = hostingView
         win.orderBack(nil)
         self.window = win
-        pumpLayout()
+        pumpLayoutSync()
     }
 
     public func close() { window.close() }
 
-    public func pumpLayout() {
+    public func pumpLayoutSync() {
         hostingView.needsLayout = true
         hostingView.layoutSubtreeIfNeeded()
         window.layoutIfNeeded()
         if let rep = hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds) {
             hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
-        hostingView.layoutSubtreeIfNeeded()
     }
 
-    public func measureViewport() -> ViewportLayoutMetrics? {
-        pumpLayout()
+    public func pumpLayout() async {
+        pumpLayoutSync()
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        pumpLayoutSync()
+    }
+
+    public func measureViewport() async -> ViewportLayoutMetrics? {
+        await pumpLayout()
         guard let wv = findSubview(ofType: WKWebView.self, in: hostingView) else { return nil }
         let frame = wv.convert(wv.bounds, to: hostingView)
         let ws = hostingView.bounds.size
@@ -67,8 +71,8 @@ public final class OffscreenBrowserWindow {
 
     /// Sends real AppKit `.leftMouseDown` + `.leftMouseUp` events to a rendered SwiftUI control's center pixel.
     @discardableResult
-    public func clickControl(_ identifier: String) -> Bool {
-        pumpLayout()
+    public func clickControl(_ identifier: String) async -> Bool {
+        await pumpLayout()
         guard let rect = controller.controlFrames[identifier], rect.width > 0, rect.height > 0 else { return false }
         let pt = NSPoint(x: rect.midX, y: hostingView.isFlipped ? rect.midY : (hostingView.bounds.height - rect.midY))
         let winPt = hostingView.convert(pt, to: nil)
@@ -80,13 +84,13 @@ public final class OffscreenBrowserWindow {
         }
         window.sendEvent(down)
         window.sendEvent(up)
-        pumpLayout()
+        await pumpLayout()
         return true
     }
 
     /// Renders full SwiftUI chrome + composited live `WKWebView` pixels to PNG without stealing focus.
     public func captureFullWindowPNG() async throws -> Data {
-        pumpLayout()
+        await pumpLayout()
         let bounds = hostingView.bounds
         let scale: CGFloat = 2.0
         guard let rep = NSBitmapImageRep(

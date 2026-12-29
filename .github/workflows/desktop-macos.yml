@@ -45,7 +45,12 @@ jobs:
           else
             gradle -p peach-agent linkDebugFrameworkMacosX64
           fi
-      - name: Build and test native macOS Peach browser
+      - name: Build native macOS Peach browser
+        run: swift build --package-path peach-desktop/macos
+      - name: Run WKWebView E2E and SwiftUI tap-through tests
+        timeout-minutes: 8
+        env:
+          NSUnbufferedIO: 'YES'
         run: |
-          swift build --package-path peach-desktop/macos
-          swift test --package-path peach-desktop/macos
+          swift test --package-path peach-desktop/macos --filter PeachBrowserCoreTests --verbose
+          swift test --package-path peach-desktop/macos --filter PeachBrowserUITests --verbose

@@ -2,6 +2,7 @@ import Foundation
 import PeachAgent
 import PeachBrowserCore
 import PeachBrowserUI
+import WebKit
 import XCTest
 
 @MainActor
@@ -17,9 +18,12 @@ private final class UITestE2EServer {
     init() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let venvPy = root.appendingPathComponent(".venv/bin/python").path
+        let useVenv = FileManager.default.isExecutableFile(atPath: venvPy)
+        let serverPy = root.appendingPathComponent("peach-code/e2e-sites/server.py").path
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        proc.arguments = ["python3", root.appendingPathComponent("peach-code/e2e-sites/server.py").path, "--port", "0", "--secondary-port", "0"]
+        proc.executableURL = URL(fileURLWithPath: useVenv ? venvPy : "/usr/bin/env")
+        proc.arguments = useVenv ? [serverPy, "--port", "0", "--secondary-port", "0"] : ["python3", serverPy, "--port", "0", "--secondary-port", "0"]
         let outPipe = Pipe(); proc.standardOutput = outPipe; proc.standardError = FileHandle.nullDevice
         try proc.run(); self.process = proc
         var data = Data(); let fh = outPipe.fileHandleForReading
@@ -60,33 +64,35 @@ final class BrowserUITests: XCTestCase {
     }
 
     func testViewportDominanceLayoutAndTabNavControls() async throws {
-        let controller = BrowserWorkspaceController()
+        let controller = BrowserWorkspaceController(websiteDataStore: .nonPersistent())
         let win = OffscreenBrowserWindow(controller: controller, size: CGSize(width: 1280, height: 800))
         defer { win.close() }
 
         controller.addressDraft = "\(Self.server.origin)/store/"
         await controller.navigateToAddressDraft()
-        win.pumpLayout()
+        await win.pumpLayout()
 
         // 1. Collapsed Agent Rail: dominant >= 70% window area and >= 300px height.
-        let collapsed = try XCTUnwrap(win.measureViewport())
+        let collapsedRaw = await win.measureViewport()
+        let collapsed = try XCTUnwrap(collapsedRaw)
         XCTAssertGreaterThanOrEqual(collapsed.webViewFrame.height, 300)
         XCTAssertGreaterThanOrEqual(collapsed.areaRatio, 0.70, "Collapsed viewport area ratio \(collapsed.areaRatio) < 0.70")
         XCTAssertFalse(win.allButtonTitles().contains("Hide Rail"))
         try await saveScreenshotIfConfigured(win, name: "macos_normal_browsing.png")
 
         // 2. Toggle Agent Rail via real mouse click on icon button and assert STILL >= 70% area and >= 300px height.
-        XCTAssertTrue(win.clickControl("toggle-agent-rail"))
-        XCTAssertTrue(controller.isRailVisible)
-        let expanded = try XCTUnwrap(win.measureViewport())
+        let toggled = await win.clickControl("toggle-agent-rail")
+        XCTAssertTrue(toggled); XCTAssertTrue(controller.isRailVisible)
+        let expandedRaw = await win.measureViewport()
+        let expanded = try XCTUnwrap(expandedRaw)
         XCTAssertGreaterThanOrEqual(expanded.webViewFrame.height, 300)
         XCTAssertGreaterThanOrEqual(expanded.areaRatio, 0.70, "Expanded viewport area ratio \(expanded.areaRatio) < 0.70")
         XCTAssertFalse(win.allButtonTitles().contains("Hide Rail"))
 
         // 3. Real tap-through multi-tab & navigation buttons (New Tab, Switch, Close, Back, Forward, Reload).
         let firstTabId = controller.activeTabId
-        XCTAssertTrue(win.clickControl("new-tab-button"))
-        XCTAssertEqual(controller.tabs.count, 2)
+        let openedTab = await win.clickControl("new-tab-button")
+        XCTAssertTrue(openedTab); XCTAssertEqual(controller.tabs.count, 2)
         let secondTabId = controller.activeTabId
         XCTAssertNotEqual(firstTabId, secondTabId)
 
@@ -97,27 +103,30 @@ final class BrowserUITests: XCTestCase {
         await controller.navigateToAddressDraft()
         XCTAssertTrue(controller.activeTab.urlString.hasSuffix("/replay/plans/solo"))
 
-        XCTAssertTrue(win.clickControl("nav-back"))
+        let clickedBack = await win.clickControl("nav-back")
+        XCTAssertTrue(clickedBack)
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(controller.activeTab.urlString.hasSuffix("/replay/"))
 
-        XCTAssertTrue(win.clickControl("nav-forward"))
+        let clickedForward = await win.clickControl("nav-forward")
+        XCTAssertTrue(clickedForward)
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertTrue(controller.activeTab.urlString.hasSuffix("/replay/plans/solo"))
 
-        XCTAssertTrue(win.clickControl("nav-reload"))
+        let clickedReload = await win.clickControl("nav-reload")
+        XCTAssertTrue(clickedReload)
         try? await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertTrue(win.clickControl("select-tab-\(firstTabId)"))
-        XCTAssertEqual(controller.activeTabId, firstTabId)
-        XCTAssertTrue(win.clickControl("close-tab-\(secondTabId)"))
-        XCTAssertEqual(controller.tabs.count, 1)
+        let selectedFirst = await win.clickControl("select-tab-\(firstTabId)")
+        XCTAssertTrue(selectedFirst); XCTAssertEqual(controller.activeTabId, firstTabId)
+        let closedSecond = await win.clickControl("close-tab-\(secondTabId)")
+        XCTAssertTrue(closedSecond); XCTAssertEqual(controller.tabs.count, 1)
     }
 
     func testAgentRailLiveTapThroughRunStopTakeOverApproveDenyAndPresence() async throws {
         let auth = VerifiedTestPresenceAuth()
         var step = 0
         weak var controllerRef: BrowserWorkspaceController?
-        let controller = BrowserWorkspaceController(presenceAuthenticator: auth) { _ in
+        let controller = BrowserWorkspaceController(presenceAuthenticator: auth, websiteDataStore: .nonPersistent()) { _ in
             self.makeRouter { req in
                 if req.isJudge { return Self.judgePass }
                 step += 1
@@ -139,11 +148,12 @@ final class BrowserUITests: XCTestCase {
         await controller.navigateToAddressDraft()
         controller.isRailVisible = true
         controller.taskDraft = "Find the cheapest monthly plan on \(Self.server.origin)/replay/"
-        XCTAssertTrue(win.clickControl("agent-run-button"))
+        let clickedRun = await win.clickControl("agent-run-button")
+        XCTAssertTrue(clickedRun)
         for _ in 0..<25 where controller.activeTab.session.finishedOutcome == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        win.pumpLayout()
+        await win.pumpLayout()
         XCTAssertEqual(controller.activeTab.session.finishedOutcome, "done")
         XCTAssertTrue(controller.activeTab.session.finishedText?.contains("Solo Plan") == true)
         try await saveScreenshotIfConfigured(win, name: "macos_agent_rail_active.png")
@@ -164,12 +174,13 @@ final class BrowserUITests: XCTestCase {
         let spendGrant = PeachHostBridge.companion.grant(id: "g-ui-pay", task: "k-2", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: "50.00", spendCurrency: "USD")
         controller.taskDraft = "Pay for kettle on \(Self.server.origin)/store/cart"
         await controller.runTask(maxSteps: 8, maxMinutes: 5, grant: spendGrant)
-        win.pumpLayout()
+        await win.pumpLayout()
         XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingPresence)
         XCTAssertEqual(controller.activeTab.session.pendingGate?.kind, "presence")
         try await saveScreenshotIfConfigured(win, name: "macos_approval_takeover.png")
 
-        XCTAssertTrue(win.clickControl("agent-confirm-presence-button"))
+        let clickedPresence = await win.clickControl("agent-confirm-presence-button")
+        XCTAssertTrue(clickedPresence)
         for _ in 0..<20 where controller.activeTab.session.finishedOutcome == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -186,10 +197,11 @@ final class BrowserUITests: XCTestCase {
         let acctRead3 = PeachHostBridge.companion.grant(id: "g-ui-t3", task: "k-3", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
         controller.taskDraft = "Look up shipping quote on \(Self.server.origin)/tools/"
         await controller.runTask(maxSteps: 8, maxMinutes: 5, grant: acctRead3)
-        win.pumpLayout()
+        await win.pumpLayout()
         XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingApproval)
         XCTAssertEqual(controller.activeTab.session.pendingGate?.kind, "approval")
-        XCTAssertTrue(win.clickControl("agent-deny-button"))
+        let clickedDeny = await win.clickControl("agent-deny-button")
+        XCTAssertTrue(clickedDeny)
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertNil(controller.activeTab.session.pendingGate)
         if controller.activeTab.session.activeTaskId != nil { await controller.stopTask() }
@@ -202,26 +214,29 @@ final class BrowserUITests: XCTestCase {
             return t4Step == 1 ? "{\"action\":\"invoke_tool\",\"tool\":\"lookup_shipping_quote\",\"arguments\":{\"postal_code\":\"94107\"}}" : "{\"action\":\"ask\",\"text\":\"Need anything else?\"}"
         }
         await controller.runTask(maxSteps: 8, maxMinutes: 5, grant: acctRead4)
-        win.pumpLayout()
+        await win.pumpLayout()
         XCTAssertEqual(controller.activeTab.session.pendingGate?.kind, "approval")
-        XCTAssertTrue(win.clickControl("agent-approve-button"))
+        let clickedApprove = await win.clickControl("agent-approve-button")
+        XCTAssertTrue(clickedApprove)
         for _ in 0..<20 where controller.activeTab.session.pendingQuestion == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         let stTools = try await Self.server.state()
         XCTAssertGreaterThanOrEqual((stTools["tool_invocations"] as? [Any])?.count ?? 0, 1)
 
-        // Take Over -> Return to Agent -> Stop while task k-4 is active.
-        XCTAssertTrue(win.clickControl("agent-takeover-button"))
+        let clickedTakeOver = await win.clickControl("agent-takeover-button")
+        XCTAssertTrue(clickedTakeOver)
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(controller.activeTab.session.userHasControl)
         XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingPerson)
 
-        XCTAssertTrue(win.clickControl("agent-takeover-button"))
+        let clickedReturn = await win.clickControl("agent-takeover-button")
+        XCTAssertTrue(clickedReturn)
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(controller.activeTab.session.userHasControl)
 
-        XCTAssertTrue(win.clickControl("agent-stop-button"))
+        let clickedStop = await win.clickControl("agent-stop-button")
+        XCTAssertTrue(clickedStop)
         for _ in 0..<20 where controller.activeTab.session.finishedOutcome == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }

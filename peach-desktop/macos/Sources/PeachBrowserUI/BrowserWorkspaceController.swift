@@ -93,6 +93,7 @@ public final class BrowserWorkspaceController: ObservableObject {
 
     public var presenceAuthenticator: PresenceAuthenticator
     public var controlFrames: [String: CGRect] = [:]
+    private let websiteDataStore: WKWebsiteDataStore
     private let makeRouterForTab: (PeachModelConfiguration) -> ModelRouter
     private var tabSeq = 0
 
@@ -103,11 +104,13 @@ public final class BrowserWorkspaceController: ObservableObject {
     public init(
         modelConfig: PeachModelConfiguration = .fromEnvironment(),
         presenceAuthenticator: PresenceAuthenticator? = nil,
+        websiteDataStore: WKWebsiteDataStore? = nil,
         routerFactory: ((PeachModelConfiguration) -> ModelRouter)? = nil,
         initialURL: URL? = nil
     ) {
         self.modelConfig = modelConfig
         self.presenceAuthenticator = presenceAuthenticator ?? BiometricPresenceAuthenticator()
+        self.websiteDataStore = websiteDataStore ?? .default()
         self.makeRouterForTab = routerFactory ?? { $0.makeRouter() }
         let first = createTab()
         tabs = [first]
@@ -121,7 +124,7 @@ public final class BrowserWorkspaceController: ObservableObject {
     private func createTab() -> BrowserTabState {
         tabSeq += 1
         let sid = "s-\(tabSeq)"
-        let surf = WKWebViewSurface(surfaceId: sid, websiteDataStore: .default(), attachOffscreenWindow: false)
+        let surf = WKWebViewSurface(surfaceId: sid, websiteDataStore: websiteDataStore, attachOffscreenWindow: false)
         return BrowserTabState(id: sid, surface: surf, router: makeRouterForTab(modelConfig))
     }
 
