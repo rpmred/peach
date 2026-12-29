@@ -131,4 +131,21 @@ class FoundationTest {
         mem.recordLeftPage(sampleObs.copy(url = "https://shop.example/next"))
         assertEquals(6, mem.recentPagesRead().size)
     }
+
+    @Test
+    fun typedHostGuardEnforcesSecretGraveAndUnclearSendPolicies() {
+        val guard = HostGuard()
+        val actions = setOf("click", "type", "navigate")
+        assertEquals("denied", guard.evaluate(ProposalMessage("p-1", "o-1", action = "type", ref = "e1", text = "pw"), sampleObs, actions).decision)
+        assertEquals("denied", guard.evaluate(ProposalMessage("p-2", "o-1", action = "click", ref = "e0"), sampleObs, actions).decision)
+        val spendGrant = GrantMessage(
+            id = "g-1", task = "k-1", origins = listOf("https://shop.example"),
+            allows = listOf("read", "navigate", "interact", "submit"), account = true,
+            expires = "2099-01-01T00:00:00Z", spend = SpendLimit("50.00", "USD"),
+        )
+        assertEquals("needs_presence", guard.evaluate(ProposalMessage("p-3", "o-1", action = "click", ref = "e0"), sampleObs, actions, spendGrant).decision)
+        assertEquals("ready", guard.evaluate(ProposalMessage("p-4", "o-1", action = "click", ref = "e2"), sampleObs, actions, spendGrant).decision)
+        guard.recordReceipt(ProposalMessage("p-3", "o-1", action = "click", ref = "e0"), sampleObs, ReceiptMessage("p-3", "outcome_unknown", "none"), spendGrant)
+        assertEquals("needs_presence", guard.evaluate(ProposalMessage("p-5", "o-1", action = "click", ref = "e0"), sampleObs, actions, spendGrant).decision)
+    }
 }
