@@ -215,17 +215,27 @@ private val FIELDS = setOf("textbox", "searchbox", "spinbutton")
  * what the model said and what the control is. It never adds a word or a choice.
  */
 fun settle(answer: JsonObject, page: JsonObject): JsonObject {
-    val ref = answer.text("ref") ?: return answer
-    val role = objects(page["elements"]).firstOrNull { it.text("ref") == ref }?.text("role") ?: return answer
-    val action = answer.text("action")
+    val rawRef = answer.text("ref") ?: return answer
+    val elements = objects(page["elements"])
+    val textRefs = objects(page["text"]).mapNotNull { it.text("ref") }.toSet()
+    val elemRefs = elements.mapNotNull { it.text("ref") }.toSet()
+    val ref = when {
+        rawRef in elemRefs || rawRef in textRefs -> rawRef
+        rawRef.substringBefore(' ').let { it != rawRef && (it in elemRefs || it in textRefs) } -> rawRef.substringBefore(' ')
+        else -> elements.filter { it.text("name")?.equals(rawRef.trim(), ignoreCase = true) == true }
+            .singleOrNull()?.text("ref") ?: rawRef
+    }
+    val base = if (ref == rawRef) answer else JsonObject(answer + ("ref" to JsonPrimitive(ref)))
+    val role = elements.firstOrNull { it.text("ref") == ref }?.text("role") ?: return base
+    val action = base.text("action")
     return when {
-        action == "select" && role == "option" -> JsonObject(answer - "option" + ("action" to JsonPrimitive("click")))
-        action != "click" -> answer
+        action == "select" && role == "option" -> JsonObject(base - "option" + ("action" to JsonPrimitive("click")))
+        action != "click" -> base
         // An empty text is not something to type, nor an empty option one to choose.
-        !answer.text("option").isNullOrBlank() && role !in CLICKED && role !in FIELDS ->
-            JsonObject(answer + ("action" to JsonPrimitive("select")))
-        !answer.text("text").isNullOrBlank() && role in FIELDS -> JsonObject(answer + ("action" to JsonPrimitive("type")))
-        else -> answer
+        !base.text("option").isNullOrBlank() && role !in CLICKED && role !in FIELDS ->
+            JsonObject(base + ("action" to JsonPrimitive("select")))
+        !base.text("text").isNullOrBlank() && role in FIELDS -> JsonObject(base + ("action" to JsonPrimitive("type")))
+        else -> base
     }
 }
 
