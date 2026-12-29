@@ -21,8 +21,10 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
     public let surfaceId: String
     public let webView: WKWebView
 
+    private static var headlessLaunched = false
     private var offscreenWindow: NSWindow?
     private var navCont: CheckedContinuation<Void, Error>?
+    private var navTimeoutTask: Task<Void, Never>?
     private var lastHttpStatus: Int?
     private var pendingDialogs: [DialogInfo] = []
     private var userActionHandler: ((UserActionMessage) -> Void)?
@@ -51,8 +53,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
         ucc.addUserScript(WKUserScript(source: Self.userActionJS, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
 
         if attachOffscreenWindow {
-            let app = NSApplication.shared
-            if app.activationPolicy() != .regular { app.setActivationPolicy(.prohibited) }
+            Self.ensureHeadlessAppLaunched()
             let win = NSWindow(contentRect: NSRect(x: -16000, y: -16000, width: viewportSize.width, height: viewportSize.height), styleMask: [.borderless], backing: .buffered, defer: false)
             win.isReleasedWhenClosed = false
             win.contentView = webView
@@ -61,13 +62,39 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
         }
     }
 
+    public static func ensureHeadlessAppLaunched() {
+        let app = NSApplication.shared
+        if !headlessLaunched && app.activationPolicy() != .regular {
+            headlessLaunched = true
+            app.setActivationPolicy(.prohibited)
+            app.finishLaunching()
+        }
+    }
+
     public func closeOffscreenWindow() { offscreenWindow?.close(); offscreenWindow = nil }
     public func setUserActionHandler(_ handler: ((UserActionMessage) -> Void)?) { userActionHandler = handler }
 
+    private func finishNavigation(_ result: Result<Void, Error>) {
+        navTimeoutTask?.cancel(); navTimeoutTask = nil
+        guard let cont = navCont else { return }
+        navCont = nil
+        switch result {
+        case .success: cont.resume()
+        case .failure(let err): cont.resume(throwing: err)
+        }
+    }
+
     public func load(url: URL) async throws {
         pendingDialogs.removeAll(); lastHttpStatus = nil
-        navCont?.resume(throwing: CancellationError()); navCont = nil
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in navCont = c; webView.load(URLRequest(url: url)) }
+        finishNavigation(.failure(CancellationError()))
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            navCont = c
+            navTimeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                self?.finishNavigation(.failure(SurfaceError.navigationFailed("Timed out loading \(url.absoluteString)")))
+            }
+            webView.load(URLRequest(url: url))
+        }
         try? await Task.sleep(nanoseconds: 120_000_000)
     }
 
@@ -244,16 +271,16 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
     }
 
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { if actionInFlight { navigatedDuringAction = true } }
-    public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         if let http = navigationResponse.response as? HTTPURLResponse, navigationResponse.isForMainFrame { lastHttpStatus = http.statusCode }
-        return .allow
+        decisionHandler(.allow)
     }
-    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { navCont?.resume(); navCont = nil }
-    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { navCont?.resume(throwing: SurfaceError.navigationFailed(error.localizedDescription)); navCont = nil }
-    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { navCont?.resume(throwing: SurfaceError.navigationFailed(error.localizedDescription)); navCont = nil }
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finishNavigation(.success(())) }
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finishNavigation(.failure(SurfaceError.navigationFailed(error.localizedDescription))) }
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finishNavigation(.failure(SurfaceError.navigationFailed(error.localizedDescription))) }
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if actionInFlight { terminatedDuringAction = true }
-        navCont?.resume(throwing: SurfaceError.navigationFailed("Web content process terminated")); navCont = nil
+        finishNavigation(.failure(SurfaceError.navigationFailed("Web content process terminated")))
     }
     public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage msg: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) { pendingDialogs.append(DialogInfo(kind: "alert", text: String(msg.prefix(500)))); completionHandler() }
     public func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage msg: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) { pendingDialogs.append(DialogInfo(kind: "confirm", text: String(msg.prefix(500)))); completionHandler(false) }

@@ -8,9 +8,12 @@ final class E2EServerHarness {
     init() throws {
         self.repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let venvPy = repoRoot.appendingPathComponent(".venv/bin/python").path
+        let useVenv = FileManager.default.isExecutableFile(atPath: venvPy)
+        let serverPy = repoRoot.appendingPathComponent("peach-code/e2e-sites/server.py").path
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        proc.arguments = ["python3", repoRoot.appendingPathComponent("peach-code/e2e-sites/server.py").path, "--port", "0", "--secondary-port", "0"]
+        proc.executableURL = URL(fileURLWithPath: useVenv ? venvPy : "/usr/bin/env")
+        proc.arguments = useVenv ? [serverPy, "--port", "0", "--secondary-port", "0"] : ["python3", serverPy, "--port", "0", "--secondary-port", "0"]
         let outPipe = Pipe()
         proc.standardOutput = outPipe; proc.standardError = FileHandle.nullDevice
         try proc.run(); self.process = proc
