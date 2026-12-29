@@ -13,6 +13,8 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.*
 import androidx.webkit.*
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -50,6 +52,7 @@ class WebViewSurface(
     private var loading = CompletableDeferred<Unit>().apply { complete(Unit) }
     private var injectingTouch = false
     private val pendingDialogs = CopyOnWriteArrayList<DialogInfo>()
+    private val pendingToolCalls = ConcurrentHashMap<String, CancellableContinuation<String>>()
 
     init {
         check(WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)) {
@@ -66,6 +69,12 @@ class WebViewSurface(
         val allOrigins = setOf("*")
         WebViewCompat.addWebMessageListener(webView, "peachPort", allOrigins, world) { _, _: WebMessageCompat, _: Uri, isMainFrame, reply ->
             if (isMainFrame) { documentProxy = reply; proxyReady.complete(Unit) }
+        }
+        WebViewCompat.addWebMessageListener(webView, "peachToolBridge", allOrigins) { _, msg: WebMessageCompat, _: Uri, isMainFrame, _ ->
+            if (!isMainFrame) return@addWebMessageListener
+            val obj = runCatching { Json.parseToJsonElement(msg.data.orEmpty()).jsonObject }.getOrNull() ?: return@addWebMessageListener
+            val id = obj.str("id") ?: return@addWebMessageListener
+            pendingToolCalls.remove(id)?.let { cont -> if (cont.isActive) cont.resume(obj.str("res").orEmpty()) }
         }
         WebViewCompat.addJavaScriptOnEvent(
             webView, "$script\npeachPort.postMessage('ready');",
@@ -85,6 +94,7 @@ class WebViewSurface(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             httpStatus = 0; challenge = false; loadError = null; pendingDialogs.clear()
+            failPendingToolCalls("Page navigated during site tool call.")
             documentProxy = null
             if (proxyReady.isCompleted) proxyReady = CompletableDeferred()
             if (loading.isCompleted) loading = CompletableDeferred()
@@ -108,6 +118,7 @@ class WebViewSurface(
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             documentProxy = null; loadError = "Render process ended."
+            failPendingToolCalls("Render process ended.")
             proxyReady.complete(Unit); loading.complete(Unit); return true
         }
     }
@@ -214,18 +225,14 @@ class WebViewSurface(
     override suspend fun reload() = withContext(Dispatchers.Main.immediate) { webView.reload() }
 
     override suspend fun invokeSiteTool(name: String, argumentsJson: String): String = withContext(Dispatchers.Main.immediate) {
-        val body = """JSON.stringify({tool:${quote(name)},arguments:$argumentsJson})"""
+        val safeArgs = runCatching { Json.parseToJsonElement(argumentsJson).toString() }.getOrElse { "{}" }
+        val callId = UUID.randomUUID().toString()
         withTimeout(10_000) {
             suspendCancellableCoroutine { cont ->
-                val xhr = """(() => {try{const x=new XMLHttpRequest();x.open('POST','/tools/api/invoke',false);x.setRequestHeader('Content-Type','application/json');x.send($body);const el=document.getElementById('tool-output');if(el)el.textContent=x.responseText;return x.responseText;}catch(e){return JSON.stringify({error:String(e)});}})()"""
-                webView.evaluateJavascript(xhr) { raw ->
-                    if (!cont.isActive) return@evaluateJavascript
-                    val parsed = runCatching {
-                        val el = Json.parseToJsonElement(raw ?: "\"\"")
-                        if (el is JsonPrimitive && el.isString) el.content else el.toString()
-                    }.getOrDefault(raw.orEmpty())
-                    cont.resume(parsed)
-                }
+                pendingToolCalls[callId] = cont
+                cont.invokeOnCancellation { pendingToolCalls.remove(callId) }
+                val js = """(async()=>{const id=${quote(callId)};try{if(typeof window.peachInvokeSiteTool!=='function'){peachToolBridge.postMessage(JSON.stringify({id,res:JSON.stringify({error:'site tool handler unavailable'})}));return;}const out=await window.peachInvokeSiteTool(${quote(name)},JSON.parse(${quote(safeArgs)}));peachToolBridge.postMessage(JSON.stringify({id,res:typeof out==='string'?out:JSON.stringify(out)}));}catch(e){peachToolBridge.postMessage(JSON.stringify({id,res:JSON.stringify({error:String(e)})}));}})()"""
+                webView.evaluateJavascript(js, null)
             }
         }
     }
@@ -247,8 +254,14 @@ class WebViewSurface(
         if (el is JsonPrimitive && el.isString) Json.parseToJsonElement(el.content) else el
     }
 
+    private fun failPendingToolCalls(reason: String) {
+        pendingToolCalls.values.forEach { if (it.isActive) it.resumeWithException(PageGoneException(reason)) }
+        pendingToolCalls.clear()
+    }
+
     override fun close() {
         onUserTouch = {}; documentProxy = null
+        pendingToolCalls.values.forEach { if (it.isActive) it.cancel() }; pendingToolCalls.clear()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
     }

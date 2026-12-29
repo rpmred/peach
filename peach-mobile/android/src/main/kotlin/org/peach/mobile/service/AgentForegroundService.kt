@@ -101,6 +101,7 @@ class AgentForegroundService : Service() {
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_ACTIVE = "active"
         private const val NOTIF_ID = 1001
+        private const val NOTIF_STATUS_ID = 1002
         private const val PREFS = "peach_agent_checkpoint"
         private const val KEY_CHECKPOINT = "checkpoint_json"
 
@@ -127,9 +128,24 @@ class AgentForegroundService : Service() {
                 is SessionUpdate.Finished -> Triple("Peach finished", update.message.text, false)
                 is SessionUpdate.Failed -> Triple("Peach stopped", update.text, false)
             }
-            val intent = Intent(context, AgentForegroundService::class.java).setAction(ACTION_UPDATE)
-                .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_DETAIL, detail.take(200)).putExtra(EXTRA_ACTIVE, active)
-            if (active) context.startForegroundService(intent) else context.stopService(Intent(context, AgentForegroundService::class.java))
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Peach Agent", NotificationManager.IMPORTANCE_LOW))
+            if (active) {
+                nm.cancel(NOTIF_STATUS_ID)
+                val intent = Intent(context, AgentForegroundService::class.java).setAction(ACTION_UPDATE)
+                    .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_DETAIL, detail.take(200)).putExtra(EXTRA_ACTIVE, true)
+                context.startForegroundService(intent)
+            } else {
+                context.stopService(Intent(context, AgentForegroundService::class.java))
+                val notice = Notification.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_menu_compass)
+                    .setContentTitle(title)
+                    .setContentText(detail.take(200))
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(NOTIF_STATUS_ID, notice)
+            }
         }
     }
 }
