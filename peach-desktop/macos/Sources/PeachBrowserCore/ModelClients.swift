@@ -51,7 +51,7 @@ public final class URLSessionRemoteTransport: NSObject, RemoteModelTransport {
     private let session: URLSession
     private let timeoutSeconds: TimeInterval
 
-    public init(session: URLSession = .shared, timeoutSeconds: TimeInterval = 30) {
+    public init(session: URLSession = .shared, timeoutSeconds: TimeInterval = 60) {
         self.session = session; self.timeoutSeconds = timeoutSeconds
     }
 
@@ -82,9 +82,39 @@ public final class LocalHTTPModelAdapter: NSObject, LocalModelAdapter {
         self.endpointURL = endpointURL; self.modelName = modelName; self.transport = transport
     }
     public func isAvailable() -> Bool { !endpointURL.isEmpty && !modelName.isEmpty }
+
+    private static let judgeJsonSchema = """
+    {"type":"object","required":["key_points","success","failure_reason"],"properties":{"key_points":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object","required":["point","shown"],"properties":{"point":{"type":"string"},"shown":{"type":"boolean"}}}},"success":{"type":"boolean"},"failure_reason":{"type":["string","null"]}}}
+    """
+
+    /// Build a local OpenAI-compatible chat-completions payload that never combines
+    /// `response_format` (`json_schema`) with `tools` (rejected with HTTP 400 by `llama-server`).
+    public static func buildRequestBody(modelName: String, request: ModelRequest) -> String {
+        let cfg = RemoteBackendConfig(provider: .openaiCompatible, endpointUrl: "", model: modelName, apiKey: "", extraHeaders: [:])
+        let schema = request.structuredOutputJsonSchema ?? (request.isJudge ? Self.judgeJsonSchema : nil)
+        let localReq = (schema != nil && (!request.actionSchemas.isEmpty || request.structuredOutputJsonSchema == nil))
+            ? ModelRequest(
+                observationId: request.observationId,
+                task: request.task,
+                messages: request.messages,
+                actionSchemas: [],
+                isJudge: request.isJudge,
+                isRetry: request.isRetry,
+                pictureId: request.pictureId,
+                maxOutputTokens: request.maxOutputTokens,
+                structuredOutputJsonSchema: schema
+            )
+            : request
+        return RemoteCodecs.shared.buildRequestBody(config: cfg, request: localReq)
+    }
+
     public func complete(request: ModelRequest) -> String {
         let cfg = RemoteBackendConfig(provider: .openaiCompatible, endpointUrl: endpointURL, model: modelName, apiKey: "", extraHeaders: [:])
-        let raw = transport.postJson(endpointUrl: endpointURL, headers: RemoteCodecs.shared.buildHeaders(config: cfg), bodyJson: RemoteCodecs.shared.buildRequestBody(config: cfg, request: request))
+        let raw = transport.postJson(
+            endpointUrl: endpointURL,
+            headers: RemoteCodecs.shared.buildHeaders(config: cfg),
+            bodyJson: Self.buildRequestBody(modelName: modelName, request: request)
+        )
         return RemoteCodecs.shared.extractResponseText(provider: .openaiCompatible, rawJson: raw) ?? ""
     }
 }

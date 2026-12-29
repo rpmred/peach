@@ -224,4 +224,64 @@ final class WKWebViewE2ETests: XCTestCase {
         XCTAssertTrue(restored.restoreCheckpoint(ckpt, grant: nil)); XCTAssertEqual(restored.phase, AgentPhase.finished)
         try Self.server.validateMessagesAgainstSchema([toolObs.rawJson, repObs.rawJson, occObs.rawJson])
     }
+
+    func testStage3HardeningLocalCodecTablePreAndModelFailureRecovery() async throws {
+        // 1. LocalHTTPModelAdapter must NEVER combine `response_format` with `tools` (llama-server HTTP 400)
+        //    and must constrain local judge requests with a strict JSON schema.
+        let actionReq = ModelRequest(
+            observationId: "o-1", task: "Find price",
+            messages: [ChatMessage(role: .user, content: "Pick next action", cacheable: false)],
+            actionSchemas: [ActionToolSchema(name: "peach_action", description: "Action", parametersJson: "{\"type\":\"object\"}")],
+            isJudge: false, isRetry: false, pictureId: nil, maxOutputTokens: 256,
+            structuredOutputJsonSchema: "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\"}}}"
+        )
+        let actionBody = LocalHTTPModelAdapter.buildRequestBody(modelName: "qwen3vl-4b", request: actionReq)
+        let actionObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(actionBody.utf8)) as? [String: Any])
+        XCTAssertNotNil(actionObj["response_format"])
+        XCTAssertNil(actionObj["tools"])
+
+        let judgeReq = ModelRequest(
+            observationId: "o-2", task: "Find price",
+            messages: [ChatMessage(role: .user, content: "Judge verdict", cacheable: false)],
+            actionSchemas: [], isJudge: true, isRetry: false, pictureId: nil, maxOutputTokens: 256,
+            structuredOutputJsonSchema: nil
+        )
+        let judgeBody = LocalHTTPModelAdapter.buildRequestBody(modelName: "qwen3vl-4b", request: judgeReq)
+        let judgeObj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(judgeBody.utf8)) as? [String: Any])
+        XCTAssertNotNil(judgeObj["response_format"])
+        XCTAssertNil(judgeObj["tools"])
+        XCTAssertTrue(judgeBody.contains("key_points") && judgeBody.contains("failure_reason"))
+
+        // 2. Extractor captures `<pre>` outputs (e.g. `/tools/` `#tool-output`) and combines leaf `<tr>`
+        //    key/value cells (`Monthly price: $9/month`) so PageRead keyword filtering keeps prices paired.
+        let surface = WKWebViewSurface(surfaceId: "s-harden"); defer { surface.closeOffscreenWindow() }
+        try await surface.load(url: URL(string: "\(Self.server.origin)/tools/")!)
+        let tObs0 = try await surface.observe(observationId: "o-pre-0", limit: 6000, includePicture: false, hostTools: [])
+        XCTAssertTrue(tObs0.message.text.contains { $0.text == "Ready" })
+        let pSite = try decodeProposal("{\"type\":\"proposal\",\"id\":\"pt-pre\",\"observation\":\"o-pre-0\",\"action\":\"invoke_tool\",\"tool\":\"lookup_shipping_quote\",\"arguments\":{\"postal_code\":\"94107\"}}")
+        _ = await surface.execute(proposal: pSite, observation: tObs0.message, presenceProofId: nil, maySend: false)
+        let tObs1 = try await surface.observe(observationId: "o-pre-1", limit: 6000, includePicture: false, hostTools: [])
+        XCTAssertTrue(tObs1.message.text.contains { $0.text.contains("6.50") })
+
+        try await surface.load(url: URL(string: "\(Self.server.origin)/replay/plans/solo")!)
+        let soloObs = try await surface.observe(observationId: "o-tr-1", limit: 6000, includePicture: false, hostTools: [])
+        XCTAssertTrue(soloObs.message.text.contains { $0.text == "Monthly price: $9/month" })
+        try Self.server.validateMessagesAgainstSchema([tObs0.rawJson, tObs1.rawJson, soloObs.rawJson])
+
+        // 3. ModelResult.Failure must cleanly fail & release the task so subsequent tasks never hit "busy".
+        let unconsentedRouter = ModelRouter(
+            policy: RoutingPolicy.RemoteOnly.shared, local: nil, remote: nil,
+            consent: RemoteEgressConsent(granted: false, consentId: "", allowedOrigins: [], allowAccountPages: false)
+        )
+        let session = PeachAgentSession(surface: surface, router: unconsentedRouter)
+        await session.startTask(text: "Read \(Self.server.origin)/replay/plans/solo", maxSteps: 4, maxMinutes: 2)
+        XCTAssertEqual(session.finishedOutcome, "failed")
+        XCTAssertTrue(session.finishedText?.contains("egress_not_authorized") == true)
+        XCTAssertNil(session.activeTaskId)
+        XCTAssertTrue(session.isTimerPaused)
+
+        session.router = makeRouter { req in req.isJudge ? Self.judgePass : "{\"action\":\"finish\",\"text\":\"Solo Plan is $9/month.\"}" }
+        await session.startTask(text: "Read \(Self.server.origin)/replay/plans/solo", maxSteps: 4, maxMinutes: 2)
+        XCTAssertEqual(session.finishedOutcome, "done")
+    }
 }

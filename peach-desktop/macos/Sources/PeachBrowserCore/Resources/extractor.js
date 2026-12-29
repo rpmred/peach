@@ -2,7 +2,7 @@
   if (window.__peachHost) return;
   const SECRET_RE = /(password|passcode|one[- ]?time|otp|pin\b|card[- ]?number|cvv|cvc|security[- ]?code)/i;
   const SECRET_AC = new Set(['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp']);
-  const TEXT_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'LI', 'TD', 'TH', 'DT', 'DD', 'FIGCAPTION', 'BLOCKQUOTE']);
+  const TEXT_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'LI', 'PRE', 'CAPTION', 'SUMMARY', 'TD', 'TH', 'DT', 'DD', 'FIGCAPTION', 'BLOCKQUOTE']);
   const IROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'tab', 'option', 'spinbutton']);
   const BARRIERS = new Set(['none', 'denied', 'missing', 'challenge', 'captcha', 'login', 'interstitial', 'unsupported', 'unknown']);
   const ST = { refs: new Map(), textRefs: new Map() };
@@ -127,8 +127,19 @@
         const g = groupOf(el); if (g) item.group = g;
         rawEls.push({ el, item, rect, dist: vDist(rect), isSearch: isSearchForm(el.form || el.closest('form')), href: role === 'link' ? el.href : null }); return;
       }
+      if (el.tagName === 'TR') {
+        if (!isVisible(el) || el.querySelector('table,h1,h2,h3,h4,h5,h6,p,li,article,section')) return;
+        const rect = el.getBoundingClientRect(); if (isOccluded(el, rect)) return;
+        const cells = [...el.children].filter(c => (c.tagName === 'TH' || c.tagName === 'TD') && isVisible(c)).map(c => clip(c.innerText || c.textContent, 240)).filter(Boolean);
+        if (!cells.length) return;
+        const txt = clip(cells.length === 2 ? `${cells[0]}: ${cells[1]}` : cells.join(' | '), 500);
+        if (!txt || seen.has(txt)) return; seen.add(txt);
+        rawTxts.push({ el, item: { role: 'listitem', text: txt }, dist: vDist(rect) });
+        return;
+      }
       const ar = (el.getAttribute('role') || '').toLowerCase();
       if (TEXT_TAGS.has(el.tagName) || ar === 'status' || ar === 'alert') {
+        if ((el.tagName === 'TD' || el.tagName === 'TH') && el.parentElement?.tagName === 'TR' && !el.parentElement.querySelector('table,h1,h2,h3,h4,h5,h6,p,li,article,section')) return;
         if (!isVisible(el) || el.querySelector('h1,h2,h3,h4,h5,h6,p,li,table,article,section')) return;
         const rect = el.getBoundingClientRect(); if (isOccluded(el, rect)) return;
         const txt = clip(el.innerText || el.textContent, 500); if (!txt || seen.has(txt)) return; seen.add(txt);
