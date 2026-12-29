@@ -147,5 +147,7 @@ class FoundationTest {
         assertEquals("ready", guard.evaluate(ProposalMessage("p-4", "o-1", action = "click", ref = "e2"), sampleObs, actions, spendGrant).decision)
         guard.recordReceipt(ProposalMessage("p-3", "o-1", action = "click", ref = "e0"), sampleObs, ReceiptMessage("p-3", "outcome_unknown", "none"), spendGrant)
         assertEquals("needs_presence", guard.evaluate(ProposalMessage("p-5", "o-1", action = "click", ref = "e0"), sampleObs, actions, spendGrant).decision)
+        val badGrant = guard.evaluateJson(ProtocolCodec.encodeJson(ProposalMessage("p-6", "o-1", action = "click", ref = "e2")), ProtocolCodec.encodeJson(sampleObs), actions, grantJson = "{broken")
+        assertTrue(""""decision":"needs_approval"""" in badGrant, badGrant)
     }
 }

@@ -295,7 +295,9 @@ class HostGuard(private val nowInMilliseconds: () -> Long = { Clock.System.now()
         grantJson: String? = null, searchRefs: Set<String> = emptySet(), allowLocalNetwork: Boolean = false,
     ): String {
         val proposal = parseObj(proposalJson) ?: return GuardDecision("unavailable", "Malformed proposal JSON.").toJson().toString()
-        return evaluate(proposal, observationJson?.let(::parseObj), supportedActions, grantJson?.let(::parseObj), searchRefs, allowLocalNetwork).toJson().toString()
+        val grant = if (grantJson == null) null else parseObj(grantJson)
+            ?: return GuardDecision("needs_approval", "Malformed grant JSON.").toJson().toString()
+        return evaluate(proposal, observationJson?.let(::parseObj), supportedActions, grant, searchRefs, allowLocalNetwork).toJson().toString()
     }
 
     private fun needed(action: String, proposal: ProposalMessage, obs: ObservationMessage): Set<String> = when (action) {
