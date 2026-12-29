@@ -1,17 +1,29 @@
 # peach-agent
 
-Shared Kotlin Multiplatform agent library and standalone host-side safety policy (`JVM` for Android/desktop JVM and `macOS` native `PeachAgent.framework` for Swift). Zero browser handles, zero committed compiled JS bundles, zero offline benchmark dumps.
+Shared Kotlin Multiplatform v2.1 agent core and standalone host-side safety policy (`JVM` for Android/desktop JVM and `macOS` native `PeachAgent.framework` for Swift). Zero browser handles, zero committed compiled JS bundles, zero offline benchmark dumps.
 
-## What Lives Here
+## Frozen Public Contract & Agent R&D Proof
 
-* **`peach.agent.HostGuard`** (`Guard.kt`) — Standalone host-side policy engine enforcing stale-observation rejection, secret/card/OTP field protection, form-submit grants, grant expiry and allowed-action scopes, exact-origin local-network SSRF checks (`HostGuard.isNamedIn`), grave Account/Money/Access gating (including across `batch`, `press`, and `invoke_tool`), and non-repetition after `outcome_unknown` sends.
-* **`peach.agent.Agent`** (`Agent.kt`) — Event-driven v2 state machine implementing [messages-v2.schema.json](../peach-code/messages-v2.schema.json) and [model-v2.schema.json](../peach-code/model-v2.schema.json) (see [ADR-0003](../docs/decisions/ADR-0003-owned-agent-loop-and-host-guard.md) for the planned refactor to typed sealed states + pluggable Local/Remote `ModelRouter`).
-* **`peach.agent.Format`** (`Format.kt`) & **`peach.agent.Memory`** (`Memory.kt`) — Prompt formatting, untrusted-text sanitization, JSON answer parsing, and cross-page read memory.
-* **`peach.agent.PageContext`** (`PageContext.kt`) — Legacy v1 heading-only observation validator kept for existing Swift (`smoke/Consumer.swift`) and Android (`smoke/android`) smoke consumers.
+- See [API_CONTRACT.md](API_CONTRACT.md) for the exact frozen Kotlin + Swift (`PeachAgent.framework`) public surface used by Stage 2 hosts (`peach-desktop`, `peach-mobile`).
+- See [AGENT_RD.md](AGENT_RD.md) for the 7 empirical failure modes, architectural invariants, and live `Qwen3VL-4B` before/after A/B benchmark results.
 
-## Host Integration
+## Architecture (All Core Files `< 350 LOC`)
 
-* **Android / JVM:** Use Gradle `includeBuild` and depend on `org.peach:peach-agent` (see [smoke/android](smoke/android/build.gradle.kts)). Enforce every incoming proposal on the host boundary with `HostGuard`.
-* **macOS / Swift:** Import `PeachAgent.framework` (see [smoke/Consumer.swift](smoke/Consumer.swift)).
+* **`PeachHostBridge`** (`HostBridge.kt`) — Idiomatic Kotlin/Android & Swift facade integrating `AgentEngine`, `HostGuard`, `ModelRouter`, and checkpoint persistence without hand-assembled JSON.
+* **`HostGuard` & `GuardRules`** (`Guard.kt`, `GuardRules.kt`) — Standalone single-source host-boundary policy engine enforcing stale observations, secret/card/OTP denial, form-submit grants, grant expiry/scopes, exact-origin `HostGuard.isNamedIn`, grave Account/Money/Access gating, and unclear-send non-repetition.
+* **`AgentEngine`, `ActionPlanner`, `ExecutionTransitions`, `AgentGates`** (`AgentEngine.kt`, `ActionPlanner.kt`, `ExecutionTransitions.kt`, `AgentGates.kt`) — Explicit sealed FSM (`Idle`..`Finished`) with `AgentCheckpoint` persistence, pre-ask overlay/parrot gate, pre-finish completeness & number-grounding gate, and strict judge verdict validation.
+* **`PromptBuilder`, `ObservationDiff`, `WorkingMemory`, `MemoryExtractor`** — Capability-filtered rules & JSON Schema, KV-cache prefix-stable multi-turn messages with `<untrusted_page>` sandwich, partitioned long-page budgeting, provenanced `(sourceUrl, key)` facts, hub-candidate coverage, and 2-cycle oscillation detection.
+* **`ModelRouter` & `RemoteCodecs`** (`ModelRouter.kt`, `RemoteCodecs.kt`) — Pluggable `Local` (LiteRT-LM / llama.cpp), `Remote` (OpenAI-compatible / Gemini / Anthropic with fail-closed `RemoteEgressConsent`), and `Hybrid` sticky-escalation router.
+* **`Protocol` & `ProtocolCodec`** (`Protocol.kt`, `ProtocolCodec.kt`) — Typed `@Serializable` v2 wire & model-adapter models matching `peach-code/messages-v2.schema.json` and `model-v2.schema.json`.
+* **`PageContext`** (`PageContext.kt`) & **`Agent`** (`Agent.kt`) — Legacy backward-compatible entrypoints.
 
-CI runs JVM unit & security regression tests (`AgentTest`, `GuardTest`, `Pr7ReviewTest`, `FormatTest`, `ExamplesTest`), Android consumer assembly, and Intel/Apple Silicon macOS framework builds on GitHub Actions (`test.yml`). Never run test suites locally on the owner's Mac (see [AGENTS.md](../AGENTS.md)).
+## Local Apple Silicon Verification
+
+Run Kotlin JVM tests, macOS ARM64 native tests, framework linking, and Swift consumer smoke directly on Apple Silicon (never launch Chrome, overlay, or `pytest` locally — see [AGENTS.md](../AGENTS.md)):
+
+```bash
+gradle -p peach-agent jvmTest macosArm64Test linkDebugFrameworkMacosArm64 --no-daemon
+frameworks="$PWD/peach-agent/build/bin/macosArm64/debugFramework"
+swiftc -F "$frameworks" -framework PeachAgent -Xlinker -rpath -Xlinker "$frameworks" \
+  peach-agent/smoke/Consumer.swift -o peach-agent/build/consumer && peach-agent/build/consumer
+```
