@@ -20,8 +20,11 @@ class IntelligenceComponentsTest {
         val r = PromptBuilder.rules(readOnlyProfile, hasTools = false, maySend = false)
         assertFalse(""""action": "type"""" in r, r)
         assertFalse(""""action": "select"""" in r, r)
-        assertTrue(""""action": "scroll", "ref": "t69"""" in r, r)
-        assertTrue("Never invent personal info" in r, r)
+        assertFalse(""""ref": "e3"""" in r, r)
+        assertTrue(""""ref": "e999"""" in r && "This browser cannot type" in r && "Scroll only" in r, r)
+        val fullRules = PromptBuilder.rules(HostProfile(actions = setOf("click", "type", "select", "scroll")))
+        assertTrue("use \"type\" directly" in fullRules && "use \"select\"" in fullRules, fullRules)
+        assertTrue("Never invent personal info" in r && "CAPTCHA" in r && "123456" !in r, r)
         assertTrue("cookie notice" in r, r)
 
         val schema = PromptBuilder.actionJsonSchema(readOnlyProfile, picture = true).toString()
@@ -48,7 +51,7 @@ class IntelligenceComponentsTest {
             complete = CompleteInfo(text = true, elements = true, frames = true),
         )
         val rendered = PromptBuilder.writeSmartPage(longTerms, null, "How many days do I have for returns?", limit = 6000)
-        assertTrue("t69 # Returns" in rendered, rendered)
+        assertTrue("# Returns" in rendered && "t69 # Returns" !in rendered, rendered)
         assertTrue("45 days" in rendered, rendered)
         assertTrue("Matching text further down:" in rendered, rendered)
         assertTrue("(none — use \"back\", \"scroll\", \"finish\", or \"ask\")" in rendered, rendered)
@@ -141,7 +144,8 @@ class IntelligenceComponentsTest {
         mem.registerHub(orders)
         assertTrue(mem.hubRecords().isEmpty())
         val renderedOrders = PromptBuilder.writeSmartPage(orders, null, "Status of Order 1006", 6000)
-        assertTrue("Order 1006: delivered." in renderedOrders, renderedOrders)
+        assertTrue("Order 1006: delivered." in renderedOrders && "Headings outline:" !in renderedOrders, renderedOrders)
+        assertTrue("Do not scroll again" in (ObservationDiff.recoveryHint("NO_OP", orders, "scroll") ?: ""))
 
         val plans = ObservationMessage(
             id = "o-pl", surface = "s-1", url = "https://shop.example/plans", title = "Plans",

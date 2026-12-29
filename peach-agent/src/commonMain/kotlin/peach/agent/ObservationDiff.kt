@@ -56,9 +56,10 @@ object ObservationDiff {
         return if (receipt.result == "applied") "DOM_CHANGED" else "NO_OP"
     }
 
-    fun recoveryHint(outcome: String?, curr: ObservationMessage): String? = when {
+    fun recoveryHint(outcome: String?, curr: ObservationMessage, lastAction: String? = null): String? = when {
         curr.barrier.kind == "missing" -> "Dead link (HTTP ${curr.barrier.status ?: 404}). Use \"back\" to return and try another link."
         outcome == "INPUT_MISMATCH" -> "The field did not keep the typed text. Retry with \"clear\": true, choose an option with \"select\", or ask if the format is unclear."
+        outcome == "NO_OP" && lastAction == "scroll" -> "Scrolling did not move the page (already at the edge). Do not scroll again; click a link/button (such as Next page), go back, finish, or ask."
         outcome == "NO_OP" -> "The last step caused no page change. Check if a modal/overlay blocks the page, scroll to reveal controls, or pick a different control."
         outcome == "STALE" -> "The page changed before the step ran. Re-read the current refs below and try again."
         outcome == "DENIED" -> "The previous step was not allowed or was declined by the person. Do not repeat it; continue the original task."

@@ -31,8 +31,8 @@ data class ActionLogEntry(
     val group: String? = null,
     var note: String? = null,
     val fromPage: String? = null,
-    val toPage: String? = null,
-    val outcome: String? = null,
+    var toPage: String? = null,
+    var outcome: String? = null,
 ) {
     /** Compact wire-compatible line; never leaks `expecting:` on denied/failed steps. */
     fun line(withExpectation: Boolean = false): String {
