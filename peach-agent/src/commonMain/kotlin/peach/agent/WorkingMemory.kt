@@ -3,17 +3,13 @@ package peach.agent
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
-/**
- * Backward-compatible view of one page read and left during a task.
- * Kept for [writeJudge] and existing callers/tests.
- */
+/** Backward-compatible view of one page read and left during a task (used by [writeJudge]). */
 @Serializable
 data class PageRead(val url: String, val title: String, val text: String) {
-    /** The lines of the page that bear on the task, or its first lines, short enough to show every step. */
     fun line(task: String, most: Int = 300): String {
-        val wanted = meaningfulWords(task)
+        val wanted = taskTokens(task)
         val blocks = text.split('\n').filter { it.isNotBlank() }
-        val bearing = blocks.filter { block -> meaningfulWords(block).any { it in wanted } }
+        val bearing = blocks.filter { block -> taskTokens(block).any { it in wanted } }
         return quoted(title) + ": " + oneLine((bearing.ifEmpty { blocks }).joinToString(" "), most)
     }
 }
@@ -25,7 +21,7 @@ fun pageRead(page: JsonObject): PageRead = PageRead(
     objects(page["text"]).mapNotNull { it.text("text") }.joinToString("\n") { oneLine(it) }.take(8000),
 )
 
-/** One step recorded in the task's bounded action log. */
+/** One step recorded in the task's bounded action log, with optional page provenance and verified outcome. */
 @Serializable
 data class ActionLogEntry(
     val action: String,
@@ -34,160 +30,242 @@ data class ActionLogEntry(
     val expect: String? = null,
     val group: String? = null,
     var note: String? = null,
+    val fromPage: String? = null,
+    val toPage: String? = null,
+    val outcome: String? = null,
 ) {
-    fun line(withExpectation: Boolean = false): String =
-        writeStep(action, target, value, note, expect.takeIf { withExpectation }, group)
+    /** Compact wire-compatible line; never leaks `expecting:` on denied/failed steps. */
+    fun line(withExpectation: Boolean = false): String {
+        val showExpect = withExpectation && note == null && outcome !in FAILED_OUTCOMES
+        return writeStep(action, target, value, note, expect.takeIf { showExpect }, group)
+    }
+
+    /** Append-only history line with page provenance for multi-turn prompts (never mutates prior lines). */
+    fun historyLine(): String {
+        val base = writeStep(action, target, value, note, null, group)
+        val prefix = fromPage?.takeIf { it.isNotBlank() }?.let { "[${oneLine(it, 60)}] " } ?: ""
+        val suffix = toPage?.takeIf { it.isNotBlank() && it != fromPage }?.let { " -> ${oneLine(it, 60)}" } ?: ""
+        return "$prefix$base$suffix"
+    }
+
+    companion object {
+        private val FAILED_OUTCOMES = setOf("DENIED", "NO_OP", "STALE", "INPUT_MISMATCH")
+    }
 }
 
-/** Structured record for a page visited or fetched during a task. */
 @Serializable
-data class VisitedPage(
-    val url: String,
-    val title: String,
-    val domFingerprint: String,
-    val visitCount: Int = 1,
-    val text: String = "",
-    val facts: Map<String, String> = emptyMap(),
-) {
-    fun toPageRead(): PageRead = PageRead(url, title, text)
+data class HubCandidate(val label: String, val group: String? = null, val visited: Boolean = false, val visitedUrl: String? = null, val summary: String? = null) {
+    val displayName: String get() = if (group.isNullOrBlank()) label else "$label ($group)"
 }
 
-/** Result of checking whether a proposed move repeats a previous move without progress. */
+@Serializable
+data class HubRecord(val url: String, val title: String, val candidates: MutableList<HubCandidate> = mutableListOf()) {
+    fun unvisited(): List<HubCandidate> = candidates.filter { !it.visited }
+    fun visitedList(): List<HubCandidate> = candidates.filter { it.visited }
+}
+
+@Serializable
+data class VisitedPage(val url: String, val title: String, val domFingerprint: String, val visitCount: Int = 1, val text: String = "", val facts: Map<String, String> = emptyMap())
+
 sealed class LoopDecision {
     data object Proceed : LoopDecision()
     data class WarnOnce(val message: String) : LoopDecision()
     data class Stuck(val reason: String, val question: String) : LoopDecision()
 }
 
+@Serializable
+data class OscillationAlert(val pageA: String, val pageB: String, val message: String)
+
+@Serializable
+data class PageTransition(val fromUrl: String, val fromTitle: String, val toUrl: String, val toTitle: String, val label: String)
+
 /**
  * Structured per-task working memory:
- * - Visited URLs with DOM fingerprints and visit counts
- * - Cross-page extracted key-value facts + bounded model notes
- * - Bounded action log (`ActionLogEntry`)
- * - Deterministic loop detection across single-step and multi-step revisits
+ * - Visited URLs with rich DOM fingerprints and fact-preserving eviction
+ * - Source-provenanced cross-page facts (never overwritten across URLs) + bounded notes
+ * - Hub-candidate coverage tracker for comparative/multi-item tasks
+ * - Lightweight explicit `currentPlan` scratchpad persisted across checkpoints
+ * - Bounded action log + single-step & 2-cycle oscillation detection
  */
 @Serializable
 class WorkingMemory(
     private val visited: MutableList<VisitedPage> = mutableListOf(),
     private val fetched: MutableList<PageRead> = mutableListOf(),
     private val facts: MutableMap<String, String> = linkedMapOf(),
+    private val provenanced: MutableList<ProvenancedFact> = mutableListOf(),
+    private val hubs: MutableList<HubRecord> = mutableListOf(),
+    var currentPlan: String? = null,
     private val notes: MutableList<String> = mutableListOf(),
     private val actionLog: MutableList<ActionLogEntry> = mutableListOf(),
     private var lastMove: String? = null,
     private var circled: Boolean = false,
     private val tried: MutableMap<String, Int> = linkedMapOf(),
+    private val transitions: MutableList<PageTransition> = mutableListOf(),
 ) {
     fun clear() {
-        visited.clear()
-        fetched.clear()
-        facts.clear()
-        notes.clear()
-        actionLog.clear()
-        lastMove = null
-        circled = false
-        tried.clear()
+        visited.clear(); fetched.clear(); facts.clear(); provenanced.clear()
+        hubs.clear(); currentPlan = null; notes.clear(); actionLog.clear()
+        lastMove = null; circled = false; tried.clear(); transitions.clear()
     }
 
-    /** Record a page that is being left on navigation (bounded to 6 newest distinct URLs). */
+    internal fun copyInto(target: WorkingMemory) {
+        target.clear()
+        target.visited.addAll(visited); target.fetched.addAll(fetched)
+        target.facts.putAll(facts); target.provenanced.addAll(provenanced)
+        target.hubs.addAll(hubs.map { HubRecord(it.url, it.title, it.candidates.toMutableList()) })
+        target.currentPlan = currentPlan; target.notes.addAll(notes)
+        target.actionLog.addAll(actionLog.map { it.copy() })
+        target.lastMove = lastMove; target.circled = circled
+        target.tried.putAll(tried); target.transitions.addAll(transitions)
+    }
+
+    fun updatePlan(raw: String?) {
+        val clean = raw?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() } ?: return
+        currentPlan = clean
+    }
+
+    /** Record a page being left on navigation, preserving hubs & fact-bearing pages under eviction. */
     fun recordLeftPage(page: ObservationMessage) {
         val text = page.text.joinToString("\n") { oneLine(it.text) }.take(8000)
         val fp = domFingerprint(page)
         val existingCount = visited.firstOrNull { it.url == page.url }?.visitCount ?: 0
-        val extracted = extractKeyValueFacts(text)
-        extracted.forEach { (k, v) -> putFact(k, v) }
+        val extracted = MemoryExtractor.extract(text, page.url, page.title)
+        extracted.forEach(::addProvenancedFact)
+        val flat = extracted.associate { it.key to it.value }
         visited.removeAll { it.url == page.url }
-        visited += VisitedPage(page.url, oneLine(page.title, 120), fp, existingCount + 1, text, extracted)
-        while (visited.size > MAX_VISITED_PAGES) visited.removeAt(0)
-
+        visited += VisitedPage(page.url, oneLine(page.title, 120), fp, existingCount + 1, text, flat)
+        evictVisited(MAX_VISITED_PAGES)
         fetched.removeAll { it.url == page.url }
         fetched += PageRead(page.url, page.title, text)
-        while (fetched.size > MAX_NAV_READS) fetched.removeAt(0)
+        evictFetched(MAX_NAV_READS)
     }
 
-    /** Record the currently visible URL (removes any stale older copy from `read` summary). */
-    fun onCurrentUrl(url: String) {
-        fetched.removeAll { it.url == url }
-    }
+    fun onCurrentUrl(url: String) { fetched.removeAll { it.url == url } }
 
-    /** Record a background `get` result or tool output (bounded to 8 entries). */
+    /** Record a background `get` result or tool output. */
     fun recordFetched(url: String, title: String, text: String, maxChars: Int = 8000) {
         val clipped = text.take(maxChars)
         val cleanTitle = oneLine(title, 120)
-        extractKeyValueFacts(clipped).forEach { (k, v) -> putFact(k, v) }
+        MemoryExtractor.extract(clipped, url, cleanTitle).forEach(::addProvenancedFact)
         fetched.removeAll { it.url == url }
         fetched += PageRead(url, cleanTitle, clipped)
-        while (fetched.size > MAX_FETCH_READS) fetched.removeAt(0)
+        evictFetched(MAX_FETCH_READS)
     }
 
-    /** Store one sanitized cross-page key-value fact (bounded to 24 entries). */
+    fun addProvenancedFact(fact: ProvenancedFact) {
+        val k = oneLine(fact.key, 60)
+        val v = oneLine(fact.value, 140)
+        if (k.isEmpty() || v.isEmpty()) return
+        provenanced.removeAll { it.sourceUrl == fact.sourceUrl && it.key.equals(k, ignoreCase = true) }
+        provenanced += fact.copy(key = k, value = v)
+        while (provenanced.size > MAX_PROVENANCED) provenanced.removeAt(0)
+        putFact(k, v)
+    }
+
     fun putFact(key: String, value: String) {
         val cleanKey = oneLine(key, 80)
         val cleanVal = oneLine(value, 160)
         if (cleanKey.isEmpty() || cleanVal.isEmpty()) return
         facts[cleanKey] = cleanVal
-        if (facts.size > MAX_FACTS) {
-            val oldest = facts.keys.firstOrNull()
-            if (oldest != null) facts.remove(oldest)
-        }
+        while (facts.size > MAX_FACTS) { facts.keys.firstOrNull()?.let { facts.remove(it) } ?: break }
     }
 
-    /** Keep a model-authored note once (bounded to 8 entries). */
     fun keepNote(rawNote: String?) {
         val note = rawNote?.let { oneLine(it, 200) }?.takeIf { it.isNotEmpty() } ?: return
         if (note in notes) return
         notes += note
-        if (notes.size > MAX_NOTES) notes.removeAt(0)
+        while (notes.size > MAX_NOTES) notes.removeAt(0)
     }
 
-    /** Append a step to the bounded action log. */
     fun appendAction(entry: ActionLogEntry) {
         actionLog += entry
-        if (actionLog.size > MAX_ACTION_LOG) actionLog.removeAt(0)
+        while (actionLog.size > MAX_ACTION_LOG) actionLog.removeAt(0)
+    }
+
+    /** Register navigational candidates on a hub/catalog page (>= 2 candidate links). */
+    fun registerHub(obs: ObservationMessage) {
+        val links = obs.elements.filter { el ->
+            el.enabled && el.role == "link" && el.submits != "yes" && el.name.isNotBlank() &&
+                !needsThePerson(el.name, false) && el.name.lowercase() !in GENERIC_NAV_LABELS
+        }
+        if (links.size !in 2..12) return
+        val existing = hubs.firstOrNull { it.url == obs.url }
+        if (existing == null) {
+            val candidates = links.map { HubCandidate(oneLine(it.name, 80), it.group?.let { g -> oneLine(g, 80) }) }.toMutableList()
+            hubs += HubRecord(obs.url, oneLine(obs.title, 100), candidates)
+            while (hubs.size > MAX_HUBS) hubs.removeAt(0)
+        } else {
+            for (el in links) {
+                val label = oneLine(el.name, 80)
+                val grp = el.group?.let { oneLine(it, 80) }
+                if (existing.candidates.none { it.label == label && it.group == grp }) {
+                    existing.candidates += HubCandidate(label, grp)
+                }
+            }
+        }
+    }
+
+    /** Mark a hub candidate visited ONLY after a verified navigation or usable `get_result`. */
+    fun markCandidateVisited(label: String?, group: String?, visitedUrl: String? = null, summary: String? = null) {
+        val cleanLabel = label?.let { oneLine(it, 80) }?.takeIf { it.isNotEmpty() }
+        val cleanGroup = group?.let { oneLine(it, 80) }?.takeIf { it.isNotEmpty() }
+        for (hub in hubs) {
+            for (i in hub.candidates.indices) {
+                val c = hub.candidates[i]
+                val matchesUrl = visitedUrl != null && c.visitedUrl == visitedUrl
+                val matchesTarget = cleanLabel != null && c.label.equals(cleanLabel, ignoreCase = true) &&
+                    (cleanGroup == null || c.group.equals(cleanGroup, ignoreCase = true))
+                val matchesGroupOnly = cleanGroup != null && c.group.equals(cleanGroup, ignoreCase = true)
+                if (matchesUrl || matchesTarget || (cleanLabel == null && matchesGroupOnly)) {
+                    hub.candidates[i] = c.copy(visited = true, visitedUrl = visitedUrl ?: c.visitedUrl, summary = summary ?: c.summary)
+                }
+            }
+        }
+    }
+
+    fun recordTransition(fromUrl: String, fromTitle: String, toUrl: String, toTitle: String, label: String) {
+        if (fromUrl == toUrl) return
+        transitions += PageTransition(fromUrl, oneLine(fromTitle, 60), toUrl, oneLine(toTitle, 60), oneLine(label, 80))
+        while (transitions.size > MAX_TRANSITIONS) transitions.removeAt(0)
+    }
+
+    /** Detect 2-cycle oscillation `A -> B -> A -> B` across the last 4 page transitions. */
+    fun detectOscillation(): OscillationAlert? {
+        if (transitions.size < 4) return null
+        val t = transitions.takeLast(4)
+        val a = t[0].fromUrl; val b = t[0].toUrl
+        if (a != b && t[1].fromUrl == b && t[1].toUrl == a && t[2].fromUrl == a && t[2].toUrl == b && t[3].fromUrl == b && t[3].toUrl == a) {
+            val titleA = t[0].fromTitle.ifEmpty { site(a) }
+            val titleB = t[0].toTitle.ifEmpty { site(b) }
+            return OscillationAlert(
+                titleA, titleB,
+                "Oscillating between \"$titleA\" and \"$titleB\" twice already (${t[2].label} / ${t[3].label}). Try a different path, finish, or ask.",
+            )
+        }
+        return null
     }
 
     fun recentPagesRead(): List<PageRead> = fetched.toList()
     fun visitedPages(): List<VisitedPage> = visited.toList()
     fun allFacts(): Map<String, String> = facts.toMap()
+    fun provenancedFacts(): List<ProvenancedFact> = provenanced.toList()
+    fun hubRecords(): List<HubRecord> = hubs.map { HubRecord(it.url, it.title, it.candidates.toMutableList()) }
     fun allNotes(): List<String> = notes.toList()
     fun allActions(): List<ActionLogEntry> = actionLog.toList()
     fun lastAction(): ActionLogEntry? = actionLog.lastOrNull()
-
-    fun doneLines(withLastExpectation: Boolean): List<String> =
-        actionLog.mapIndexed { idx, entry -> entry.line(withExpectation = withLastExpectation && idx == actionLog.lastIndex) }
-
+    fun doneLines(withLastExpectation: Boolean): List<String> = actionLog.mapIndexed { i, e -> e.line(withLastExpectation && i == actionLog.lastIndex) }
     fun readLines(task: String): List<String> = fetched.map { it.line(task) }
-
     fun visitCount(url: String): Int = visited.firstOrNull { it.url == url }?.visitCount ?: 0
 
-    /** Clear loop state after user intervention, reply, or page scroll/stale reset. */
-    fun clearLoopTracking(clearTried: Boolean = true) {
-        lastMove = null
-        circled = false
-        if (clearTried) tried.clear()
-    }
+    fun clearLoopTracking(clearTried: Boolean = true) { lastMove = null; circled = false; if (clearTried) tried.clear() }
+    fun clearLastMove() { lastMove = null }
 
-    fun clearLastMove() {
-        lastMove = null
-    }
-
-    /** Check and record a single-action move against immediate & multi-step loops. */
-    fun checkAndRecordSingleMove(
-        fingerprint: String,
-        action: String,
-        key: String,
-        group: String?,
-        stillLoading: Boolean,
-    ): LoopDecision {
+    fun checkAndRecordSingleMove(fingerprint: String, action: String, key: String, group: String?, stillLoading: Boolean): LoopDecision {
         val move = "$fingerprint$key|${oneLine(group ?: "", 120)}"
         val times = if (action == "scroll" || action == "wait") 0 else tried[move] ?: 0
         val often = times >= 2
         if ((move == lastMove && !stillLoading) || often) {
-            if (circled || times > 2) {
-                return LoopDecision.Stuck(
-                    reason = "Repeating the same step without progress.",
-                    question = "I keep taking the same step and it gets me no further. What should I do?",
-                )
-            }
+            if (circled || times > 2) return LoopDecision.Stuck("Repeating the same step without progress.", "I keep taking the same step and it gets me no further. What should I do?")
             circled = true
             if (often) tried[move] = times + 1
             return LoopDecision.WarnOnce(
@@ -195,33 +273,35 @@ class WorkingMemory(
                 else "You tried that step and the page did not change. Try something else.",
             )
         }
-        circled = false
-        lastMove = move
-        tried[move] = (tried[move] ?: 0) + 1
+        circled = false; lastMove = move; tried[move] = (tried[move] ?: 0) + 1
         return LoopDecision.Proceed
     }
 
-    /** Check and record a batch or tool move against immediate repetition loops. */
-    fun checkAndRecordCompoundMove(
-        fingerprint: String,
-        key: String,
-        kindLabel: String,
-        stuckQuestion: String,
-    ): LoopDecision {
+    fun checkAndRecordCompoundMove(fingerprint: String, key: String, kindLabel: String, stuckQuestion: String): LoopDecision {
         val move = fingerprint + key
         if (move == lastMove) {
-            if (circled) {
-                return LoopDecision.Stuck(
-                    reason = "Repeating the same $kindLabel without progress.",
-                    question = stuckQuestion,
-                )
-            }
+            if (circled) return LoopDecision.Stuck("Repeating the same $kindLabel without progress.", stuckQuestion)
             circled = true
             return LoopDecision.WarnOnce("You tried that same $kindLabel and the page did not change. Try something else.")
         }
-        circled = false
-        lastMove = move
+        circled = false; lastMove = move
         return LoopDecision.Proceed
+    }
+
+    private fun evictVisited(max: Int) {
+        val protectedUrls = hubs.map { it.url }.toSet()
+        while (visited.size > max) {
+            val idx = visited.indexOfFirst { it.url !in protectedUrls && it.facts.isEmpty() }.takeIf { it >= 0 } ?: 0
+            visited.removeAt(idx)
+        }
+    }
+
+    private fun evictFetched(max: Int) {
+        val protectedUrls = hubs.map { it.url }.toSet() + provenanced.map { it.sourceUrl }.toSet()
+        while (fetched.size > max) {
+            val idx = fetched.indexOfFirst { it.url !in protectedUrls }.takeIf { it >= 0 } ?: 0
+            fetched.removeAt(idx)
+        }
     }
 
     companion object {
@@ -229,49 +309,29 @@ class WorkingMemory(
         private const val MAX_NAV_READS = 6
         private const val MAX_FETCH_READS = 8
         private const val MAX_FACTS = 24
+        private const val MAX_PROVENANCED = 32
+        private const val MAX_HUBS = 6
         private const val MAX_NOTES = 8
         private const val MAX_ACTION_LOG = 64
+        private const val MAX_TRANSITIONS = 12
+        private val GENERIC_NAV_LABELS = setOf("back", "home", "close", "cancel", "skip", "privacy", "terms", "help", "back to the shop")
 
-        /** Deterministic structural DOM fingerprint for loop and change detection. */
+        /** Rich DOM fingerprint covering URL, barrier, dialogs, control states, scroll box buckets, and text. */
         fun domFingerprint(page: ObservationMessage): String = buildString {
-            append(page.url).append('|')
+            append(page.url).append('|').append(page.barrier.kind).append('|')
+            page.dialogs?.joinTo(this, ",") { "${it.kind}:${it.text}" }
+            append('|')
             page.elements.joinTo(this, ",") { el ->
-                "${el.role}:${el.name}:${el.enabled}:${el.filled}"
+                "${el.role}:${el.name}:${el.enabled}:${el.filled}:${el.checked}:${el.selected}"
+            }
+            append('|')
+            page.boxes?.entries?.sortedBy { it.key }?.take(12)?.joinTo(this, ",") { (ref, box) ->
+                val bucket = box.getOrNull(1)?.let { (it / 100.0).toInt() } ?: 0
+                "$ref:$bucket"
             }
             append('|')
             page.text.joinTo(this, ",") { it.text }
             append('|')
         }
-
-        /** Extract conservative `Label: Value` pairs from short page lines (never treats whole paragraphs as keys). */
-        fun extractKeyValueFacts(text: String): Map<String, String> {
-            val out = linkedMapOf<String, String>()
-            for (rawLine in text.split('\n')) {
-                val idx = rawLine.indexOf(':')
-                if (idx !in 2..40) continue
-                val key = oneLine(rawLine.substring(0, idx), 60)
-                val value = oneLine(rawLine.substring(idx + 1), 120)
-                if (key.isNotEmpty() && value.isNotEmpty() && !key.contains("http", ignoreCase = true) && key.split(' ').size <= 5) {
-                    out[key] = value
-                }
-            }
-            return out
-        }
     }
-}
-
-/** Portable word tokenizer (4+ letter/digit tokens) that avoids platform-specific Unicode regex classes. */
-private fun meaningfulWords(text: String): Set<String> {
-    val result = mutableSetOf<String>()
-    val current = StringBuilder()
-    for (c in text.lowercase()) {
-        if (c.isLetterOrDigit()) {
-            current.append(c)
-        } else {
-            if (current.length >= 4) result += current.toString()
-            current.clear()
-        }
-    }
-    if (current.length >= 4) result += current.toString()
-    return result
 }
