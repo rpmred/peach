@@ -175,27 +175,35 @@ fun control(element: JsonObject): String {
         if (options.isNotEmpty()) "options: ${options.joinToString(", ")}" else null,
     )
     val group = element.text("group")?.takeIf { it.isNotEmpty() }?.let { " in ${quoted(it)}" } ?: ""
-    return "${element.text("ref") ?: ""} ${element.text("role") ?: ""} ${quoted(element.text("name") ?: "")}$group" +
+    val frame = element.text("frame")?.takeIf { it.isNotEmpty() }?.let { " [frame:${oneLine(it, 32)}]" } ?: ""
+    return "${element.text("ref") ?: ""} ${element.text("role") ?: ""} ${quoted(element.text("name") ?: "")}$group$frame" +
         if (notes.isEmpty()) "" else " (${notes.joinToString(", ")})"
 }
 
-/** The model's answer as an action, or null. Thinking and code fences around it are allowed. */
+/** The model's answer as an action, or null. Thinking (closed or truncated), code fences, and trailing commas are tolerated. */
 fun readAnswer(text: String, key: String = "action"): JsonObject? {
-    val words = Regex("<think>[\\s\\S]*?</think>").replace(text, "")
+    val closedThink = Regex("<think>[\\s\\S]*?</think>").replace(text, "")
+    val words = Regex("<think>[\\s\\S]*$").replace(closedThink, "")
+    var lastValid: JsonObject? = null
     var start = words.indexOf('{')
     while (start >= 0) {
         val end = closing(words, start)
         if (end > start) {
+            val candidate = words.substring(start, end + 1)
             val value = try {
-                Json.parseToJsonElement(words.substring(start, end + 1))
+                Json.parseToJsonElement(candidate)
             } catch (_: IllegalArgumentException) {
-                null
+                try { Json.parseToJsonElement(Regex(",\\s*([}\\]])").replace(candidate, "$1")) } catch (_: IllegalArgumentException) { null }
             }
-            if (value is JsonObject && key in value) return value
+            if (value is JsonObject && key in value) {
+                lastValid = value
+                start = words.indexOf('{', end + 1)
+                continue
+            }
         }
         start = words.indexOf('{', start + 1)
     }
-    return null
+    return lastValid
 }
 
 // These are only ever clicked. An "option" said about one of them does not make it a list.
