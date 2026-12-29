@@ -1,0 +1,51 @@
+name: desktop-macos
+
+on:
+  push:
+    paths:
+      - 'peach-desktop/macos/**'
+      - 'peach-agent/**'
+      - 'peach-code/**'
+      - '.github/workflows/desktop-macos.yml'
+  pull_request:
+    paths:
+      - 'peach-desktop/macos/**'
+      - 'peach-agent/**'
+      - 'peach-code/**'
+      - '.github/workflows/desktop-macos.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Provision Python schema validation environment
+        run: uv sync --managed-python --python 3.13 --extra test
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      - name: Build PeachAgent macOS framework
+        run: |
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            gradle -p peach-agent linkDebugFrameworkMacosArm64
+          else
+            gradle -p peach-agent linkDebugFrameworkMacosX64
+          fi
+      - name: Build and test native macOS Peach browser
+        run: |
+          swift build --package-path peach-desktop/macos
+          swift test --package-path peach-desktop/macos
