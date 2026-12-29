@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-CODE = Path(__file__).parents[1] / "peach-code"
+CODE = Path(__file__).parents[1]
 SCHEMA = json.loads((CODE / "messages-v2.schema.json").read_text())
 MODEL_SCHEMA = json.loads((CODE / "model-v2.schema.json").read_text())
 CASES = json.loads((CODE / "messages-v2.examples.json").read_text())

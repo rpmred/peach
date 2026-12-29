@@ -32,14 +32,14 @@ jobs:
         run: |
           docker run -d -p 5000:5000 --name registry registry:2
           docker pull -q "$VV8_BASE"
-          docker build -q -f docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
+          docker build -q -f peach-scan/docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
           docker push -q localhost:5000/peach-vv8:test
           image=$(docker image inspect localhost:5000/peach-vv8:test --format '{{index .RepoDigests 0}}')
           echo "PEACH_VV8_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Scan
         run: |
           read -r -a sites <<< "$SITES"
-          uv run --managed-python --python 3.13 python loader/scan-sites.py "$PEACH_VV8_IMAGE" "$DWELL" "${sites[@]}"
+          uv run --managed-python --python 3.13 python peach-scan/scripts/scan-sites.py "$PEACH_VV8_IMAGE" "$DWELL" "${sites[@]}"
       # Kept for a day, so the visit need not be repeated to analyze it again.
       - uses: actions/upload-artifact@v7
         if: always()

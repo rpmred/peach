@@ -19,7 +19,7 @@ body:
           required: true
         - label: Added valid and invalid examples in `messages-v2.examples.json`
           required: true
-        - label: Updated `spec-v2-draft.md` so `tests/test_spec_messages.py` passes
+        - label: Updated `spec-v2-draft.md` so `peach-code/tests/test_spec_messages.py` passes
           required: true
         - label: Identified impacted hosts (`peach-agent`, `peach-desktop`, `peach-mobile`)
           required: true

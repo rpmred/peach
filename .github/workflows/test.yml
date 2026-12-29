@@ -37,9 +37,9 @@ jobs:
       - name: Inspect the Apple Silicon archive on Intel
         if: runner.os == 'macOS'
         run: |
-          loader/build-stage2.sh 0.00 Darwin-arm64
-          loader/build-stage1.sh 0.00 "$GITHUB_REPOSITORY"
-          loader/verify-apple-archive.sh dist
+          peach-release/build-stage2.sh 0.00 Darwin-arm64
+          peach-release/build-stage1.sh 0.00 "$GITHUB_REPOSITORY"
+          peach-release/verify-apple-archive.sh dist
       - name: Exercise the unpacked panel in Chrome for Testing
         if: runner.os == 'macOS'
         run: |
@@ -48,7 +48,7 @@ jobs:
           curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/mac-x64/chrome-mac-x64.zip" -o "$RUNNER_TEMP/chrome.zip"
           ditto -x -k "$RUNNER_TEMP/chrome.zip" "$RUNNER_TEMP/chrome"
           export PEACH_TEST_EXTENSION="$RUNNER_TEMP/chrome/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-          uv run --managed-python --python 3.13 --extra test pytest tests/test_companion.py -k unpacked
+          uv run --managed-python --python 3.13 --extra test pytest peach-scan/tests/test_companion.py -k unpacked
       - run: uv run --managed-python --python 3.13 --extra test pytest -rs
 
   # The one path that needs a real VisibleV8 engine: build the scanner image on the base
@@ -68,11 +68,11 @@ jobs:
           docker run -d -p 5000:5000 --name registry registry:2
           docker pull -q "$VV8_BASE"
           docker run --rm --entrypoint sh "$VV8_BASE" -c 'grep PRETTY /etc/os-release; python3 --version; id; ls /opt/chromium.org/chromium | head -5' || true
-          docker build -q -f docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
+          docker build -q -f peach-scan/docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
           docker push -q localhost:5000/peach-vv8:test
           image=$(docker image inspect localhost:5000/peach-vv8:test --format '{{index .RepoDigests 0}}')
           echo "PEACH_VV8_IMAGE=$image" >> "$GITHUB_ENV"
-      - run: uv run --managed-python --python 3.13 --extra test pytest tests/test_scan_native.py -x
+      - run: uv run --managed-python --python 3.13 --extra test pytest peach-scan/tests/test_scan_native.py -x
 
 
   agent:

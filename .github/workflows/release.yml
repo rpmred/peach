@@ -23,13 +23,13 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - id: next
         run: |
-          version=$(loader/next-version.sh)
+          version=$(peach-release/next-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: |
           for platform in Darwin-arm64 Darwin-x86_64 Linux-x86_64; do
-            loader/build-stage2.sh "${{ steps.next.outputs.version }}" "$platform"
+            peach-release/build-stage2.sh "${{ steps.next.outputs.version }}" "$platform"
           done
-          loader/build-stage1.sh "${{ steps.next.outputs.version }}" "$GITHUB_REPOSITORY"
+          peach-release/build-stage1.sh "${{ steps.next.outputs.version }}" "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@v7
         with:
           name: release
@@ -55,7 +55,7 @@ jobs:
           path: dist
       - name: Verify the Apple Silicon archive without executing it
         if: runner.os == 'macOS'
-        run: loader/verify-apple-archive.sh dist
+        run: peach-release/verify-apple-archive.sh dist
       - if: runner.os == 'Linux'
         run: |
           Xvfb :99 -screen 0 1280x800x24 &
@@ -68,9 +68,9 @@ jobs:
       - run: |
           chmod +x dist/peach
           export PEACH_URL="file://$PWD/dist"
-          python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
+          python3 peach-release/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}"
           # As idle-check.sh runs it. With no display, opening a window would fail on Linux.
-          env -u DISPLAY python3 loader/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}" --no-overlay
+          env -u DISPLAY python3 peach-release/smoke.py "$PWD/dist/peach" "${{ needs.build.outputs.version }}" --no-overlay
 
   # A release is not published unless a real VisibleV8 engine has scanned the lab with it.
   verify-scan:
@@ -86,11 +86,11 @@ jobs:
         run: |
           docker run -d -p 5000:5000 --name registry registry:2
           docker pull -q "$VV8_BASE"
-          docker build -q -f docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
+          docker build -q -f peach-scan/docker/Dockerfile --build-arg "VV8_IMAGE=$VV8_BASE" -t localhost:5000/peach-vv8:test .
           docker push -q localhost:5000/peach-vv8:test
           image=$(docker image inspect localhost:5000/peach-vv8:test --format '{{index .RepoDigests 0}}')
           echo "PEACH_VV8_IMAGE=$image" >> "$GITHUB_ENV"
-      - run: uv run --managed-python --python 3.13 --extra test pytest tests/test_scan_native.py -x
+      - run: uv run --managed-python --python 3.13 --extra test pytest peach-scan/tests/test_scan_native.py -x
 
   # A prerelease until verify-release has run what GitHub serves.
   publish:
@@ -137,5 +137,5 @@ jobs:
             cmp "$asset" "dist/$asset"
           done
           chmod +x peach
-          DISPLAY=:99 PEACH_CHROMIUM=/usr/bin/google-chrome python3 loader/smoke.py "$PWD/peach" "$version"
+          DISPLAY=:99 PEACH_CHROMIUM=/usr/bin/google-chrome python3 peach-release/smoke.py "$PWD/peach" "$version"
           gh release edit "v$version" --prerelease=false --latest

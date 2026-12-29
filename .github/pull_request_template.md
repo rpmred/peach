@@ -6,7 +6,7 @@
 
 ## Verification
 
-- [ ] `ruff check src` adds no new findings
-- [ ] Contract checks pass (`tests/test_spec_messages.py`, `messages-v2.examples.json`)
+- [ ] `ruff check peach-scan/src` adds no new findings
+- [ ] Contract checks pass (`peach-code/tests/test_spec_messages.py`, `messages-v2.examples.json`)
 - [ ] Zero committed build artifacts (`*.mjs`, APKs, lockfile spikes) or unrelated cruft
 - [ ] GitHub Actions `test.yml` green on Linux and Intel Mac (no tests/Chrome run locally on owner's Mac)

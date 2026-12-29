@@ -21,13 +21,15 @@ uv python install --no-bin --install-dir "$work/python" "cpython-3.13.18-$python
 cp -R "$work/python/cpython-3.13.18-$python" "$work/stage2"
 lib=$work/stage2/lib/python3.13
 
-# Keep peach in its repository layout: the lab pages are found relative to src/peach.
+# Keep peach-scan and peach-desktop in their repository layout so lab pages and the
+# unpacked extension resolve cleanly relative to peach-scan/src/peach.
 app=$work/stage2/app
-mkdir -p "$app/src" "$app/tests/fixtures"
-cp -R src/peach "$app/src/peach"
-cp -R lab "$app/lab"
-cp -R tests/fixtures/lab_inband_tamper "$app/tests/fixtures/"
-sed "s/^__version__ = .*/__version__ = \"$version\"/" src/peach/__init__.py >"$app/src/peach/__init__.py"
+mkdir -p "$app/peach-scan/src" "$app/peach-scan/tests/fixtures" "$app/peach-desktop"
+cp -R peach-scan/src/peach "$app/peach-scan/src/peach"
+cp -R peach-scan/lab "$app/peach-scan/lab"
+cp -R peach-scan/tests/fixtures/lab_inband_tamper "$app/peach-scan/tests/fixtures/"
+cp -R peach-desktop/extension "$app/peach-desktop/extension"
+sed "s/^__version__ = .*/__version__ = \"$version\"/" peach-scan/src/peach/__init__.py >"$app/peach-scan/src/peach/__init__.py"
 
 rm -rf "$lib/site-packages" "$lib/test" "$lib/idlelib" "$lib/ensurepip" "$lib/turtledemo" \
     "$lib/pydoc_data" "$lib"/config-3.13* "$work/stage2/include" "$work/stage2/share"
@@ -39,7 +41,7 @@ rm -rf "$work/stage2"/lib/libpython3* "$work/stage2/lib/pkgconfig" "$work/stage2
     "$work/stage2"/bin/idle* "$work/stage2"/bin/pydoc*
 uv pip install --managed-python --python-version 3.13 --python-platform "$target" \
     --only-binary :all: --target "$lib/site-packages" -r requirements.lock
-echo ../../../app/src >"$lib/site-packages/peach.pth"
+echo ../../../app/peach-scan/src >"$lib/site-packages/peach.pth"
 find "$work/stage2" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 mkdir -p dist

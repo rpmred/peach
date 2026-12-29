@@ -50,4 +50,4 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           SHA: ${{ github.event.workflow_run.head_sha }}
-        run: loader/retry-apple-silicon.sh "$RUN" "$ATTEMPT" "$SHA"
+        run: peach-release/retry-apple-silicon.sh "$RUN" "$ATTEMPT" "$SHA"

@@ -45,6 +45,6 @@ async def test_bidi_client_protocol():
 
 
 def test_no_other_browser_driver_dependency():
-    package = Path(__file__).parents[1] / "pyproject.toml"
+    package = Path(__file__).parents[2] / "pyproject.toml"
     assert "Selenium" not in package.read_text()
     assert "Puppeteer" not in package.read_text()

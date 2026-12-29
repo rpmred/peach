@@ -8,15 +8,18 @@
 
 Peach has a Chrome companion for reading alongside a user and a separate research recorder for authorized browser measurements. The companion can outline a tab, flag scripts for review and read public pages in a separate browser. The recorder saves network traffic and page content for offline analysis. Peach does not bypass access checks, solve CAPTCHAs or disguise automation.
 
-## Co-browsing components
+## Repository layout (by responsibility)
 
-| Area | Responsibility |
+| Module | Responsibility |
 | --- | --- |
-| [peach-code](peach-code/README.md) | Versioned browser observations and shared examples |
-| [peach-agent](peach-agent/README.md) | Optional Kotlin Multiplatform library for checking proposed actions on Android and macOS |
-| [peach-desktop](peach-desktop/README.md) | Chrome integration, local controls and isolated reading |
+| [peach-code](peach-code/README.md) | Single contract source of truth: v2.1 host/agent/model schemas, spec, examples, and contract tests |
+| [peach-agent](peach-agent/README.md) | Shared Kotlin Multiplatform agent library & standalone `HostGuard` (`JVM` + `macOS` native `PeachAgent.framework`) |
+| [peach-desktop](peach-desktop/README.md) | Desktop browser host & unpacked Chrome Companion extension (`extension/`) |
+| [peach-mobile](peach-mobile/README.md) | Mobile browser host boundary (Android & iOS) behind the `peach-code` adapter seam |
+| [peach-scan](peach-scan/README.md) | Authorized browser measurement, VisibleV8 scanner, replay, overlay, loopback lab, Docker & `peach` CLI |
+| [peach-release](peach-release/README.md) | Self-updating stage1/stage2 release loader, platform archive builder & Apple Silicon verification |
 
-The desktop release runs independently. The library currently checks heading references. There is no model connection or autonomous agent loop.
+The desktop release runs independently. See [docs/PM.md](docs/PM.md) and [docs/decisions/](docs/decisions/README.md) for active architecture decisions.
 
 ## Install
 
@@ -47,11 +50,11 @@ The extension is distributed unpacked. Repeat setup after changing installation 
 
 ```sh
 peach lab --port 8765                         # a local test page; leave it running
-peach client examples/lab.yaml --thumbnail    # in another terminal
+peach client peach-scan/examples/lab.yaml --thumbnail    # in another terminal
 peach analyze captures/<run-id> --output reports/lab
 ```
 
-`examples/lab.yaml` points at port 8765. If that port is taken, `peach lab` says so: pick another port and change `target` in the recipe to match.
+`peach-scan/examples/lab.yaml` points at port 8765. If that port is taken, `peach lab` says so: pick another port and change `target` in the recipe to match.
 
 `--thumbnail` floats a live view of the page above your other windows while it loads. Drag it by the strip. The three buttons close it, collapse it to the strip, and pause the picture. None of them stops the capture.
 
@@ -168,7 +171,7 @@ Each site is loaded once. A site whose `robots.txt` disallows the address is not
 ## Limits
 
 - Live targets need `authorized: true` and an exact host allowlist. `scan` also reads the site's `robots.txt` and stops if it disallows the URL.
-- `scan` needs a VisibleV8 image pinned by `@sha256:` digest on a native linux/amd64 Docker daemon. Emulation is refused. No image is bundled: build [`docker/Dockerfile`](docker/Dockerfile) on a base the VisibleV8 project publishes, as [`test.yml`](.github/workflows/test.yml) does. Every release is scanned this way against the lab before it is published.
+- `scan` needs a VisibleV8 image pinned by `@sha256:` digest on a native linux/amd64 Docker daemon. Emulation is refused. No image is bundled: build [`peach-scan/docker/Dockerfile`](peach-scan/docker/Dockerfile) on a base the VisibleV8 project publishes, as [`test.yml`](.github/workflows/test.yml) does. Every release is scanned this way against the lab before it is published.
 - A script that reads an automation-only property is looking for automation. What it concluded, and what the site did about it, is not in a capture.
 - `client` drives Chrome headless over the DevTools protocol, which a page can detect. After the dwell it reads `navigator.webdriver` with one `Runtime.evaluate`, and that command appears in `cdp-commands.json`. `scan` never sends `Runtime` or `Debugger` commands.
 - Firefox captures have the DOM, and a screenshot if the recipe asks for one, but no network records.
@@ -193,11 +196,11 @@ After publication, [the native check](.github/workflows/check-apple-silicon.yml)
 To run the same check on your own Apple Silicon Mac (it starts Chrome and shows the overlay for a few seconds):
 
 ```sh
-loader/check-apple-silicon.sh $(loader/unchecked-apple-silicon.sh)
+peach-release/check-apple-silicon.sh $(peach-release/unchecked-apple-silicon.sh)
 ```
 
 Or have the Mac check each new release by itself. Every ten minutes it asks GitHub for an unchecked release, and runs the check only if nobody has touched the Mac for ten minutes. Nothing appears on screen: Chrome is headless and the overlay is not opened, which the release notes say. It is not a GitHub runner, so pull requests cannot reach it. `uninstall` removes it.
 
 ```sh
-loader/idle-check.sh install
+peach-release/idle-check.sh install
 ```
