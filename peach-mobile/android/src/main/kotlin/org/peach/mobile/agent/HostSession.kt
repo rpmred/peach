@@ -108,6 +108,10 @@ class HostSession(
     fun approveGate(presenceVerified: Boolean) {
         val gate = pendingGate ?: return
         pendingGate = null
+        if (gate.decision == "needs_presence" && !presenceVerified) {
+            processOutputs(bridge.submitDecision(gate.proposal.id, "denied"))
+            return
+        }
         if (gate.decision == "needs_approval") bridge.recordSiteApproval()
         launchWork { executeProposal(gate.proposal, gate.look, if (presenceVerified) presenceMode else null) }
     }
@@ -143,7 +147,15 @@ class HostSession(
             out.observe != null -> launchWork { handleObserve(out.observe!!.surface) }
             out.proposal != null -> launchWork { handleProposal(out.proposal!!) }
             out.get != null -> launchWork { handleGet(out.get!!) }
-            out.askModel != null -> launchWork { processOutputs(withContext(modelDispatcher) { bridge.stepModel(router) }) }
+            out.askModel != null -> launchWork {
+                val req = bridge.currentModelRequest() ?: return@launchWork
+                val origin = lastLook?.observation?.url?.let(::originOfUrl).orEmpty()
+                val ctx = RouteContext(bridge.engine.lastRoute.reason, bridge.routerState, origin, grant?.account == true)
+                when (val res = withContext(modelDispatcher) { router.route(req, ctx) }) {
+                    is ModelResult.Success -> if (!finished && !personHolds) processOutputs(bridge.submitModelAnswer(req.observationId, res.response.text))
+                    is ModelResult.Failure -> if (!finished && !personHolds) { end(); onUpdate(SessionUpdate.Failed("${res.code.name.lowercase()}: ${res.reason}")) }
+                }
+            }
             out.ask != null -> { syncClockPause(); out.ask!!.let { onUpdate(SessionUpdate.Ask(it.id, it.text, it.wants)) } }
             out.status != null -> out.status!!.let { onUpdate(SessionUpdate.Status(it.state, it.reason)) }
             out.say != null -> onUpdate(SessionUpdate.Step(out.say!!.text))
@@ -339,6 +351,12 @@ class HostSession(
     private fun runHostTool(name: String, look: SurfaceLook): String = if (name != "read_page_summary") "{}" else
         "Title: ${look.observation.title}\nHeadings: ${look.observation.text.filter { it.role == "heading" }.joinToString(" | ") { it.text }}\n" +
             "Prices: ${look.observation.text.map { it.text }.filter { "$" in it }.joinToString(" | ")}"
+
+    private fun originOfUrl(url: String): String = runCatching {
+        val u = java.net.URI(url); val sc = u.scheme?.lowercase() ?: return@runCatching ""; val h = u.host?.lowercase() ?: return@runCatching ""
+        val p = if (u.port > 0 && !((sc == "http" && u.port == 80) || (sc == "https" && u.port == 443))) ":${u.port}" else ""
+        "$sc://$h$p"
+    }.getOrDefault("")
 
     private fun describeProposal(p: ProposalMessage, look: SurfaceLook): String =
         p.ref?.let { look.observation.findElement(it)?.name }?.let { "${p.action} \"$it\"" } ?: p.url?.let { "${p.action} $it" } ?: p.tool?.let { "${p.action} $it" } ?: p.action

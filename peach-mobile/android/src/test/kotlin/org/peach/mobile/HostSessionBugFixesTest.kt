@@ -205,6 +205,39 @@ class HostSessionBugFixesTest {
         } finally { server.close(); worker.join(2_000) }
     }
 
+    /** Verifies approveGate fails closed when needs_presence lacks biometric verification. */
+    @Test
+    fun approveGateFailsClosedWhenPresenceNotVerified() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val updates = mutableListOf<SessionUpdate>()
+        var tapped = false
+        val router = ModelRouter(RoutingPolicy.LocalOnly, local = LocalModelBackend(ReplayModelAdapter { """{"action":"click","ref":"e0"}""" }))
+        val fake = FakeSurface(
+            url = "https://acct.test/profile",
+            lookFactory = { id ->
+                SurfaceLook(
+                    ObservationMessage(
+                        id = id, surface = "s-1", url = "https://acct.test/profile", title = "Account", load = "settled",
+                        barrier = BarrierInfo("none"), text = listOf(TextItem("t0", "heading", "Account")),
+                        elements = listOf(ElementItem("e0", "button", "Close my account", enabled = true, submits = "yes")),
+                        complete = CompleteInfo(true, true, true),
+                    ),
+                    emptySet(), 400.0, 800.0,
+                )
+            },
+            onTap = { _, _ -> tapped = true },
+        )
+        val grant = GrantMessage("g-1", "k-1", listOf("https://acct.test"), listOf("read", "interact", "submit"), true, "2099-01-01T00:00:00Z")
+        val session = HostSession("Close account on https://acct.test/profile", router, this, { _, _ -> fake }, { updates += it }, fake, grant, nowMs = { testScheduler.currentTime }, sleepMs = { delay(it) }, modelDispatcher = dispatcher)
+        session.start(); runCurrent()
+        val ask = updates.filterIsInstance<SessionUpdate.Ask>().last()
+        session.reply(ask.questionId, "yes"); runCurrent()
+        assertEquals("needs_presence", session.pendingGate?.decision)
+        session.approveGate(presenceVerified = false); runCurrent()
+        assertFalse("Must never tap when presenceVerified == false", tapped)
+        assertTrue(session.finished)
+    }
+
     companion object {
         private fun defaultLook(obsId: String, url: String) = SurfaceLook(
             ObservationMessage(
