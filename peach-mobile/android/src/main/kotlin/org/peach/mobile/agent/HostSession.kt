@@ -75,7 +75,7 @@ class HostSession(
             host = "peach-mobile, Android WebView", actions = SUPPORTED_ACTIONS, background = true,
             handoff = "live", get = true, parallelGet = 3, scan = "none", picture = false,
             adaptation = false, presence = presenceMode, passkeys = false,
-            helper = router.remote != null && router.consent.granted, status = true, follow = true,
+            helper = router.remote != null && router.consent.granted, status = true, follow = false,
         ))
         grant?.let(bridge::applyGrant)
         surface?.let { it.onUserTouch = { takeControl("input") }; it.onMayOpen = ::mayOpen }
@@ -288,6 +288,7 @@ class HostSession(
             when (step.action) {
                 "click" -> { sent = true; active.tap(spot!!.x, spot.y, look.width) }
                 "type" -> {
+                    active.focusControl(obsId, step.ref!!)
                     sent = true; active.tap(spot!!.x, spot.y, look.width); sleepMs(200)
                     val wanted = step.text.orEmpty()
                     if (!active.typeText(wanted, step.clear == true)) return StepResult("failed", "none", why = "field took no text")
