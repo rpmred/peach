@@ -82,8 +82,17 @@ public final class OffscreenBrowserWindow {
               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: winPt, modifierFlags: [], timestamp: now + 0.01, windowNumber: window.windowNumber, context: nil, eventNumber: eventSeq, clickCount: 1, pressure: 0.0) else {
             return false
         }
-        window.sendEvent(down)
-        window.sendEvent(up)
+        if let hitBtn = hostingView.hitTest(pt) as? NSButton, hitBtn.isEnabled {
+            hitBtn.performClick(nil)
+        } else {
+            // Queue leftMouseUp before sending leftMouseDown so any modal NSCell.trackMouse /
+            // NSWindow.trackEvents loop immediately dequeues it instead of hanging on macOS 26.
+            NSApp.postEvent(up, atStart: true)
+            window.sendEvent(down)
+            if let leftover = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+                window.sendEvent(leftover)
+            }
+        }
         await pumpLayout()
         return true
     }
