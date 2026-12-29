@@ -47,6 +47,8 @@ class WebViewSurface(
     private var httpStatus = 0
     private var challenge = false
     private var loadError: String? = null
+    private val isolatedWorld = WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)
+    private val extractorScript = script
     @Volatile private var documentProxy: JavaScriptReplyProxy? = null
     private var proxyReady = CompletableDeferred<Unit>()
     private var loading = CompletableDeferred<Unit>().apply { complete(Unit) }
@@ -55,9 +57,6 @@ class WebViewSurface(
     private val pendingToolCalls = ConcurrentHashMap<String, CancellableContinuation<String>>()
 
     init {
-        check(WebViewFeature.isFeatureSupported(WebViewFeature.JS_INJECTION_IN_FRAME_AND_WORLD)) {
-            "WebView lacks JS_INJECTION_IN_FRAME_AND_WORLD isolation."
-        }
         if (signedOut && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             ProfileStore.getInstance().getOrCreateProfile("peach-signed-out")
             WebViewCompat.setProfile(webView, "peach-signed-out")
@@ -65,21 +64,27 @@ class WebViewSurface(
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-        val world = WebViewCompat.getExecutionWorld(webView, "peach")
         val allOrigins = setOf("*")
-        WebViewCompat.addWebMessageListener(webView, "peachPort", allOrigins, world) { _, _: WebMessageCompat, _: Uri, isMainFrame, reply ->
-            if (isMainFrame) { documentProxy = reply; proxyReady.complete(Unit) }
+        if (isolatedWorld) {
+            val world = WebViewCompat.getExecutionWorld(webView, "peach")
+            WebViewCompat.addWebMessageListener(webView, "peachPort", allOrigins, world) { _, _: WebMessageCompat, _: Uri, isMainFrame, reply ->
+                if (isMainFrame) { documentProxy = reply; proxyReady.complete(Unit) }
+            }
+            WebViewCompat.addJavaScriptOnEvent(
+                webView, "$script\npeachPort.postMessage('ready');",
+                WebViewCompat.INJECTION_EVENT_DOCUMENT_START, allOrigins, world,
+            )
+        } else if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(webView, script, allOrigins)
         }
-        WebViewCompat.addWebMessageListener(webView, "peachToolBridge", allOrigins) { _, msg: WebMessageCompat, _: Uri, isMainFrame, _ ->
-            if (!isMainFrame) return@addWebMessageListener
-            val obj = runCatching { Json.parseToJsonElement(msg.data.orEmpty()).jsonObject }.getOrNull() ?: return@addWebMessageListener
-            val id = obj.str("id") ?: return@addWebMessageListener
-            pendingToolCalls.remove(id)?.let { cont -> if (cont.isActive) cont.resume(obj.str("res").orEmpty()) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "peachToolBridge", allOrigins) { _, msg: WebMessageCompat, _: Uri, isMainFrame, _ ->
+                if (!isMainFrame) return@addWebMessageListener
+                val obj = runCatching { Json.parseToJsonElement(msg.data.orEmpty()).jsonObject }.getOrNull() ?: return@addWebMessageListener
+                val id = obj.str("id") ?: return@addWebMessageListener
+                pendingToolCalls.remove(id)?.let { cont -> if (cont.isActive) cont.resume(obj.str("res").orEmpty()) }
+            }
         }
-        WebViewCompat.addJavaScriptOnEvent(
-            webView, "$script\npeachPort.postMessage('ready');",
-            WebViewCompat.INJECTION_EVENT_DOCUMENT_START, allOrigins, world,
-        )
         webView.webViewClient = Client()
         webView.webChromeClient = Chrome()
         webView.setOnTouchListener { _, event ->
@@ -238,16 +243,25 @@ class WebViewSurface(
     }
 
     private suspend fun runIsolated(expression: String): JsonElement = withContext(Dispatchers.Main.immediate) {
-        if (documentProxy == null) withTimeoutOrNull(3_000) { proxyReady.await() }
-        val proxy = documentProxy ?: throw PageGoneException("No active document proxy.")
-        val raw = withTimeout(5_000) {
-            suspendCancellableCoroutine<String?> { cont ->
-                proxy.executeJavaScript("JSON.stringify($expression ?? null)", object : WebViewOutcomeReceiver<String, JavaScriptExecutionException> {
-                    override fun onResult(result: String?) { if (cont.isActive) cont.resume(result) }
-                    override fun onError(error: JavaScriptExecutionException) {
-                        if (cont.isActive) cont.resumeWithException(PageGoneException(error.message ?: "JS execution failed."))
-                    }
-                })
+        val raw = if (isolatedWorld) {
+            if (documentProxy == null) withTimeoutOrNull(3_000) { proxyReady.await() }
+            val proxy = documentProxy ?: throw PageGoneException("No active document proxy.")
+            withTimeout(5_000) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    proxy.executeJavaScript("JSON.stringify($expression ?? null)", object : WebViewOutcomeReceiver<String, JavaScriptExecutionException> {
+                        override fun onResult(result: String?) { if (cont.isActive) cont.resume(result) }
+                        override fun onError(error: JavaScriptExecutionException) {
+                            if (cont.isActive) cont.resumeWithException(PageGoneException(error.message ?: "JS execution failed."))
+                        }
+                    })
+                }
+            }
+        } else {
+            val wrapped = "(() => { if (!globalThis.peachScript) { $extractorScript } return JSON.stringify($expression ?? null); })()"
+            withTimeout(5_000) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    webView.evaluateJavascript(wrapped) { result -> if (cont.isActive) cont.resume(result) }
+                }
             }
         } ?: return@withContext JsonPrimitive(null as String?)
         val el = Json.parseToJsonElement(raw)
