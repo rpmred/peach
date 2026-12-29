@@ -1,0 +1,103 @@
+import Foundation
+import PeachAgent
+
+/// Configuration for real local (`llama-server` / Ollama) and consented remote HTTP model backends.
+public struct PeachModelConfiguration: Equatable, Sendable {
+    public var localEndpointURL: String
+    public var localModelName: String
+    public var remoteProvider: String
+    public var remoteEndpointURL: String
+    public var remoteModelName: String
+    public var remoteApiKey: String
+    public var remoteConsentId: String
+    public var remoteAllowedOrigins: [String]
+    public var remoteAllowAccountPages: Bool
+
+    public init(localEndpointURL: String = "", localModelName: String = "", remoteProvider: String = "openai_compatible", remoteEndpointURL: String = "", remoteModelName: String = "", remoteApiKey: String = "", remoteConsentId: String = "", remoteAllowedOrigins: [String] = [], remoteAllowAccountPages: Bool = false) {
+        self.localEndpointURL = localEndpointURL; self.localModelName = localModelName
+        self.remoteProvider = remoteProvider; self.remoteEndpointURL = remoteEndpointURL
+        self.remoteModelName = remoteModelName; self.remoteApiKey = remoteApiKey
+        self.remoteConsentId = remoteConsentId; self.remoteAllowedOrigins = remoteAllowedOrigins
+        self.remoteAllowAccountPages = remoteAllowAccountPages
+    }
+
+    public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> PeachModelConfiguration {
+        let origins = (env["PEACH_REMOTE_ALLOWED_ORIGINS"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return PeachModelConfiguration(
+            localEndpointURL: env["PEACH_LOCAL_MODEL_URL"] ?? "", localModelName: env["PEACH_LOCAL_MODEL_NAME"] ?? "",
+            remoteProvider: env["PEACH_REMOTE_PROVIDER"] ?? "openai_compatible", remoteEndpointURL: env["PEACH_REMOTE_URL"] ?? "",
+            remoteModelName: env["PEACH_REMOTE_MODEL"] ?? "", remoteApiKey: env["PEACH_REMOTE_API_KEY"] ?? "",
+            remoteConsentId: env["PEACH_REMOTE_CONSENT_ID"] ?? "", remoteAllowedOrigins: origins,
+            remoteAllowAccountPages: env["PEACH_REMOTE_ALLOW_ACCOUNT"] == "1"
+        )
+    }
+
+    public func makeRouter(transport: RemoteModelTransport = URLSessionRemoteTransport()) -> ModelRouter {
+        let local: ModelBackend? = (!localEndpointURL.isEmpty && !localModelName.isEmpty)
+            ? LocalModelBackend(adapter: LocalHTTPModelAdapter(endpointURL: localEndpointURL, modelName: localModelName, transport: transport)) : nil
+        let consent = RemoteEgressConsent(granted: !remoteConsentId.isEmpty, consentId: remoteConsentId, allowedOrigins: remoteAllowedOrigins, allowAccountPages: remoteAllowAccountPages)
+        let prov: RemoteProvider = remoteProvider.lowercased() == "gemini" ? .gemini : (remoteProvider.lowercased() == "anthropic" ? .anthropic : .openaiCompatible)
+        let remote: ModelBackend? = (!remoteEndpointURL.isEmpty && !remoteModelName.isEmpty)
+            ? RemoteModelBackend(config: RemoteBackendConfig(provider: prov, endpointUrl: remoteEndpointURL, model: remoteModelName, apiKey: remoteApiKey, extraHeaders: [:]), consent: consent, transport: transport) : nil
+        let policy: RoutingPolicy = (local != nil && remote != nil && consent.granted)
+            ? RoutingPolicy.Hybrid(escalateOnJudge: true, escalateOnStallOrRetry: true)
+            : ((local == nil && remote != nil && consent.granted) ? RoutingPolicy.RemoteOnly.shared : RoutingPolicy.LocalOnly.shared)
+        return ModelRouter(policy: policy, local: local, remote: remote, consent: consent)
+    }
+}
+
+/// Real `URLSession` HTTP JSON transport backing OpenAI-compatible, Gemini, Anthropic, Ollama & `llama-server`.
+public final class URLSessionRemoteTransport: NSObject, RemoteModelTransport {
+    private let session: URLSession
+    private let timeoutSeconds: TimeInterval
+
+    public init(session: URLSession = .shared, timeoutSeconds: TimeInterval = 30) {
+        self.session = session; self.timeoutSeconds = timeoutSeconds
+    }
+
+    public func postJson(endpointUrl: String, headers: [String: String], bodyJson: String) -> String {
+        guard let url = URL(string: endpointUrl) else { return "" }
+        var req = URLRequest(url: url, timeoutInterval: timeoutSeconds)
+        req.httpMethod = "POST"; req.httpBody = bodyJson.data(using: .utf8)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        final class Box: @unchecked Sendable { var text = "" }
+        let box = Box(); let sem = DispatchSemaphore(value: 0)
+        session.dataTask(with: req) { data, _, _ in
+            if let data, let s = String(data: data, encoding: .utf8) { box.text = s }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + timeoutSeconds + 2)
+        return box.text
+    }
+}
+
+/// Local HTTP adapter for `llama-server` / Ollama OpenAI-compatible chat completions endpoints.
+public final class LocalHTTPModelAdapter: NSObject, LocalModelAdapter {
+    public let modelName: String
+    public let supportsVision: Bool = false
+    private let endpointURL: String
+    private let transport: RemoteModelTransport
+
+    public init(endpointURL: String, modelName: String, transport: RemoteModelTransport = URLSessionRemoteTransport()) {
+        self.endpointURL = endpointURL; self.modelName = modelName; self.transport = transport
+    }
+    public func isAvailable() -> Bool { !endpointURL.isEmpty && !modelName.isEmpty }
+    public func complete(request: ModelRequest) -> String {
+        let cfg = RemoteBackendConfig(provider: .openaiCompatible, endpointUrl: endpointURL, model: modelName, apiKey: "", extraHeaders: [:])
+        let raw = transport.postJson(endpointUrl: endpointURL, headers: RemoteCodecs.shared.buildHeaders(config: cfg), bodyJson: RemoteCodecs.shared.buildRequestBody(config: cfg, request: request))
+        return RemoteCodecs.shared.extractResponseText(provider: .openaiCompatible, rawJson: raw) ?? ""
+    }
+}
+
+/// Deterministic offline replay model strictly for CI and deterministic test harnesses.
+public final class ReplayScriptedModelAdapter: NSObject, LocalModelAdapter {
+    public let modelName: String
+    public let supportsVision: Bool = false
+    private let handler: (ModelRequest) -> String
+
+    public init(modelName: String = "replay-scripted-ci", handler: @escaping (ModelRequest) -> String) {
+        self.modelName = modelName; self.handler = handler
+    }
+    public func isAvailable() -> Bool { true }
+    public func complete(request: ModelRequest) -> String { handler(request) }
+}
