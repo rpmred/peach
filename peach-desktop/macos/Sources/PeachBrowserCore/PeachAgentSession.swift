@@ -146,7 +146,14 @@ public final class PeachAgentSession {
                     let res = await Task.detached(priority: .userInitiated) { rtr.route(request: req, context: ctx) }.value
                     guard activeTaskId == callTid, !userHasControl else { break }
                     if let ok = res as? ModelResult.Success { queue.append(contentsOf: bridge.submitModelAnswer(observationId: req.observationId, text: ok.response.text)) }
-                    else if let fail = res as? ModelResult.Failure { log("error", "\(fail.code.name.lowercased()): \(fail.reason)") }
+                    else if let fail = res as? ModelResult.Failure {
+                        log("error", "\(fail.code.name.lowercased()): \(fail.reason)")
+                        _ = bridge.stopTask(taskId: callTid, reason: "limit")
+                        finishedOutcome = "failed"
+                        finishedText = "Model error (\(fail.code.name.lowercased())): \(fail.reason)"
+                        activeTaskId = nil
+                        pauseTimer()
+                    }
                 } else if let prop = out.proposal {
                     let url = prop.url ?? lastSurfaceObservation?.message.url ?? ""
                     let dec = bridge.guardProposal(proposal: prop, searchRefs: lastSurfaceObservation?.searchRefs ?? [], allowLocalNetwork: bridge.isLocalOriginNamedIn(url: url))
