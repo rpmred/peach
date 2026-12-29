@@ -40,8 +40,21 @@ class FoundationTest {
             status = true,
             follow = true,
         )
-        val decodedHello = assertIs<HelloMessage>(ProtocolCodec.decodeJson(ProtocolCodec.encodeJson(hello)))
+        val helloJson = ProtocolCodec.encodeJson(hello)
+        assertTrue(""""spec":2""" in helloJson, helloJson)
+        val decodedHello = assertIs<HelloMessage>(ProtocolCodec.decodeJson(helloJson))
         assertEquals(hello, decodedHello)
+
+        val iconObs = ObservationMessage(
+            id = "o-icon", surface = "s-1", url = "https://shop.example/",
+            elements = listOf(ElementItem(ref = "e0", role = "button", name = "", enabled = true)),
+            dialogs = listOf(DialogInfo()),
+        )
+        val iconJson = ProtocolCodec.encodeJson(iconObs)
+        assertTrue(""""name":""""" in iconJson && """"kind":"alert"""" in iconJson, iconJson)
+        val receiptJson = ProtocolCodec.encodeJson(ReceiptMessage(proposal = "p-1", result = "applied", steps = listOf(StepReceipt(0, "applied"))))
+        assertTrue(""""effect":"none"""" in receiptJson, receiptJson)
+        assertTrue(""""text":""""" in ProtocolCodec.encodeJson(ModelAnswerMessage("o-1", "")))
 
         val pointProposal = ProposalMessage(id = "p-1", observation = "o-1", action = "click", at = listOf(250.0, 20.0))
         val encodedJson = ProtocolCodec.encodeJson(pointProposal)
@@ -85,13 +98,17 @@ class FoundationTest {
                 mayHaveBeenSent = setOf("shop.example|click|button|Buy now|"),
                 memory = mem,
             )
-            val restored = assertNotNull(AgentCheckpoint.decode(cp.encode()))
+            val encoded = cp.encode()
+            assertTrue(""""version":1""" in encoded, encoded)
+            val restored = assertNotNull(AgentCheckpoint.decode(encoded))
             assertEquals(st, restored.state)
             assertEquals(st.phase, restored.state.phase)
             assertEquals("Blue Kettle (\$29.99)", restored.memory.allFacts()["cheapest"])
             assertEquals(1, restored.memory.visitCount("https://shop.example/kettles"))
         }
-        assertNull(AgentCheckpoint.decode("""{"version":999}"""))
+        assertNull(AgentCheckpoint.decode("{}"))
+        assertNull(AgentCheckpoint.decode("""{"version":1}"""))
+        assertNull(AgentCheckpoint.decode("""{"version":999,"state":{"type":"idle"}}"""))
     }
 
     @Test
@@ -109,5 +126,9 @@ class FoundationTest {
 
         mem.clearLoopTracking()
         assertIs<LoopDecision.Proceed>(mem.checkAndRecordSingleMove(fp, "click", "k|click|e2", "Blue", stillLoading = false))
+        repeat(8) { i -> mem.recordFetched("https://shop.example/p$i", "P$i", "Item $i") }
+        assertEquals(8, mem.recentPagesRead().size)
+        mem.recordLeftPage(sampleObs.copy(url = "https://shop.example/next"))
+        assertEquals(6, mem.recentPagesRead().size)
     }
 }

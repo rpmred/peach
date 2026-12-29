@@ -1,9 +1,17 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package peach.agent
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.EncodeDefault.Mode.ALWAYS
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 
 /** Flat enum projection of [AgentState] for exhaustive `switch` statements in Swift and Kotlin. */
 @Serializable
@@ -171,11 +179,11 @@ data class InFlightStep(
  */
 @Serializable
 data class AgentCheckpoint(
-    val version: Int = CHECKPOINT_VERSION,
+    @EncodeDefault(ALWAYS) val version: Int = CHECKPOINT_VERSION,
     val limit: Int = 6000,
     val modelLooks: Boolean = false,
     val host: HostProfile = HostProfile(),
-    val state: AgentState = AgentState.Idle,
+    @EncodeDefault(ALWAYS) val state: AgentState = AgentState.Idle,
     val taskId: String? = null,
     val taskText: String = "",
     val written: String = "",
@@ -218,8 +226,10 @@ data class AgentCheckpoint(
         const val CHECKPOINT_VERSION: Int = 1
 
         fun decode(raw: String): AgentCheckpoint? = try {
-            val decoded = PeachJson.decodeFromString(serializer(), raw)
-            decoded.takeIf { it.version == CHECKPOINT_VERSION }
+            val obj = PeachJson.parseToJsonElement(raw).jsonObject
+            val ver = (obj["version"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+            if (ver != CHECKPOINT_VERSION || "state" !in obj) null
+            else PeachJson.decodeFromJsonElement(serializer(), obj)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {

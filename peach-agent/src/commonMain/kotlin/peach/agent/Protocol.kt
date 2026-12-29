@@ -17,9 +17,9 @@ sealed interface PeachMessage {
 
 @Serializable
 data class HelloMessage(
-    val spec: Int = 2,
-    val host: String = "",
-    val actions: List<String> = emptyList(),
+    @EncodeDefault(ALWAYS) val spec: Int = 2,
+    @EncodeDefault(ALWAYS) val host: String = "",
+    @EncodeDefault(ALWAYS) val actions: List<String> = emptyList(),
     @EncodeDefault(ALWAYS) val background: Boolean = false,
     @EncodeDefault(ALWAYS) val handoff: String = "none",
     @EncodeDefault(ALWAYS) val get: Boolean = false,
@@ -36,12 +36,12 @@ data class HelloMessage(
 ) : PeachMessage
 
 @Serializable
-data class TaskLimits(val steps: Int = 0, val minutes: Double = 0.0)
+data class TaskLimits(@EncodeDefault(ALWAYS) val steps: Int = 0, @EncodeDefault(ALWAYS) val minutes: Double = 0.0)
 
 @Serializable
 data class TaskMessage(
-    val id: String = "",
-    val text: String = "",
+    @EncodeDefault(ALWAYS) val id: String = "",
+    @EncodeDefault(ALWAYS) val text: String = "",
     val surface: String? = null,
     val limits: TaskLimits? = null,
     @EncodeDefault(ALWAYS) override val type: String = "task",
@@ -62,7 +62,7 @@ data class OpenMessage(val id: String, val task: String, val url: String, @Encod
 data class CloseMessage(val id: String, val surface: String, @EncodeDefault(ALWAYS) override val type: String = "close") : PeachMessage
 
 @Serializable
-data class StopMessage(val task: String = "", val reason: String = "person", @EncodeDefault(ALWAYS) override val type: String = "stop") : PeachMessage
+data class StopMessage(@EncodeDefault(ALWAYS) val task: String = "", @EncodeDefault(ALWAYS) val reason: String = "person", @EncodeDefault(ALWAYS) override val type: String = "stop") : PeachMessage
 
 @Serializable
 data class FinishedMessage(
@@ -75,8 +75,8 @@ data class FinishedMessage(
 
 @Serializable
 data class SurfaceMessage(
-    val surface: String = "",
-    val owner: String = "",
+    @EncodeDefault(ALWAYS) val surface: String = "",
+    @EncodeDefault(ALWAYS) val owner: String = "",
     @EncodeDefault(ALWAYS) val visible: Boolean = false,
     val grant: String? = null,
     val state: String? = null,
@@ -87,13 +87,13 @@ data class SurfaceMessage(
 data class BarrierInfo(@EncodeDefault(ALWAYS) val kind: String = "unknown", val status: Int? = null)
 
 @Serializable
-data class TextItem(val ref: String = "", val role: String = "", val text: String = "", val level: Int? = null)
+data class TextItem(@EncodeDefault(ALWAYS) val ref: String = "", @EncodeDefault(ALWAYS) val role: String = "", @EncodeDefault(ALWAYS) val text: String = "", val level: Int? = null)
 
 @Serializable
 data class ElementItem(
-    val ref: String = "",
-    val role: String = "",
-    val name: String = "",
+    @EncodeDefault(ALWAYS) val ref: String = "",
+    @EncodeDefault(ALWAYS) val role: String = "",
+    @EncodeDefault(ALWAYS) val name: String = "",
     @EncodeDefault(ALWAYS) val enabled: Boolean = false,
     val filled: Boolean? = null,
     val secret: Boolean? = null,
@@ -109,19 +109,19 @@ data class ElementItem(
 }
 
 @Serializable
-data class FrameInfo(val id: String = "", val origin: String = "", @EncodeDefault(ALWAYS) val readable: Boolean = false)
+data class FrameInfo(@EncodeDefault(ALWAYS) val id: String = "", @EncodeDefault(ALWAYS) val origin: String = "", @EncodeDefault(ALWAYS) val readable: Boolean = false)
 
 @Serializable
 data class ToolSpec(
-    val name: String = "",
-    val description: String = "",
+    @EncodeDefault(ALWAYS) val name: String = "",
+    @EncodeDefault(ALWAYS) val description: String = "",
     val submits: String? = null,
     val parameters: JsonObject? = null,
     val source: String? = null,
 )
 
 @Serializable
-data class DialogInfo(val kind: String = "alert", val text: String = "")
+data class DialogInfo(@EncodeDefault(ALWAYS) val kind: String = "alert", @EncodeDefault(ALWAYS) val text: String = "")
 
 @Serializable
 data class CompleteInfo(
@@ -131,14 +131,14 @@ data class CompleteInfo(
 )
 
 @Serializable
-data class PictureInfo(val id: String = "", val width: Int = 0, val height: Int = 0)
+data class PictureInfo(@EncodeDefault(ALWAYS) val id: String = "", @EncodeDefault(ALWAYS) val width: Int = 0, @EncodeDefault(ALWAYS) val height: Int = 0)
 
 @Serializable
 data class ObservationMessage(
     @EncodeDefault(ALWAYS) val spec: Int = 2,
-    val id: String = "",
-    val surface: String = "",
-    val url: String = "",
+    @EncodeDefault(ALWAYS) val id: String = "",
+    @EncodeDefault(ALWAYS) val surface: String = "",
+    @EncodeDefault(ALWAYS) val url: String = "",
     @EncodeDefault(ALWAYS) val title: String = "",
     @EncodeDefault(ALWAYS) val load: String = "settled",
     @EncodeDefault(ALWAYS) val barrier: BarrierInfo = BarrierInfo("none"),
@@ -159,7 +159,7 @@ data class ObservationMessage(
 
 @Serializable
 data class BatchStep(
-    val action: String = "",
+    @EncodeDefault(ALWAYS) val action: String = "",
     val ref: String? = null,
     @Serializable(with = CoordinateListSerializer::class) val at: List<Double>? = null,
     val text: String? = null,
@@ -171,10 +171,10 @@ data class BatchStep(
 
 @Serializable
 data class ProposalMessage(
-    val id: String = "",
-    val observation: String = "",
+    @EncodeDefault(ALWAYS) val id: String = "",
+    @EncodeDefault(ALWAYS) val observation: String = "",
     val surface: String? = null,
-    val action: String = "",
+    @EncodeDefault(ALWAYS) val action: String = "",
     val ref: String? = null,
     val by: String? = null,
     @SerialName("for") val waitFor: JsonPrimitive? = null,
@@ -196,12 +196,12 @@ data class ProposalMessage(
 data class SayMessage(val text: String, @EncodeDefault(ALWAYS) override val type: String = "say") : PeachMessage
 
 @Serializable
-data class SpendLimit(val max: String = "", val currency: String = "", val payments: Int? = null)
+data class SpendLimit(@EncodeDefault(ALWAYS) val max: String = "", @EncodeDefault(ALWAYS) val currency: String = "", val payments: Int? = null)
 
 @Serializable
 data class GrantSpec(
-    val origins: List<String> = emptyList(),
-    val allows: List<String> = emptyList(),
+    @EncodeDefault(ALWAYS) val origins: List<String> = emptyList(),
+    @EncodeDefault(ALWAYS) val allows: List<String> = emptyList(),
     @EncodeDefault(ALWAYS) val account: Boolean = false,
     val spend: SpendLimit? = null,
 )
@@ -216,18 +216,18 @@ data class AskMessage(
 ) : PeachMessage
 
 @Serializable
-data class ReplyMessage(val to: String = "", val answer: String = "", val text: String? = null, @EncodeDefault(ALWAYS) override val type: String = "reply") : PeachMessage
+data class ReplyMessage(@EncodeDefault(ALWAYS) val to: String = "", @EncodeDefault(ALWAYS) val answer: String = "", val text: String? = null, @EncodeDefault(ALWAYS) override val type: String = "reply") : PeachMessage
 
 @Serializable
-data class DecisionMessage(val proposal: String = "", val decision: String = "", @EncodeDefault(ALWAYS) override val type: String = "decision") : PeachMessage
+data class DecisionMessage(@EncodeDefault(ALWAYS) val proposal: String = "", @EncodeDefault(ALWAYS) val decision: String = "", @EncodeDefault(ALWAYS) override val type: String = "decision") : PeachMessage
 
 @Serializable
-data class StepReceipt(val index: Int = -1, val result: String = "", val effect: String = "none", val matches: Boolean? = null)
+data class StepReceipt(@EncodeDefault(ALWAYS) val index: Int = -1, @EncodeDefault(ALWAYS) val result: String = "", @EncodeDefault(ALWAYS) val effect: String = "none", val matches: Boolean? = null)
 
 @Serializable
 data class ReceiptMessage(
-    val proposal: String = "",
-    val result: String = "",
+    @EncodeDefault(ALWAYS) val proposal: String = "",
+    @EncodeDefault(ALWAYS) val result: String = "",
     @EncodeDefault(ALWAYS) val effect: String = "none",
     val observation: String? = null,
     val matches: Boolean? = null,
@@ -241,10 +241,10 @@ data class ReceiptMessage(
 
 @Serializable
 data class GrantMessage(
-    val id: String = "",
-    val task: String = "",
-    val origins: List<String> = emptyList(),
-    val allows: List<String> = emptyList(),
+    @EncodeDefault(ALWAYS) val id: String = "",
+    @EncodeDefault(ALWAYS) val task: String = "",
+    @EncodeDefault(ALWAYS) val origins: List<String> = emptyList(),
+    @EncodeDefault(ALWAYS) val allows: List<String> = emptyList(),
     @EncodeDefault(ALWAYS) val account: Boolean = false,
     val expires: String? = null,
     val surface: String? = null,
@@ -254,10 +254,10 @@ data class GrantMessage(
 ) : PeachMessage
 
 @Serializable
-data class ControlMessage(val surface: String = "", val holder: String = "", val reason: String = "", @EncodeDefault(ALWAYS) override val type: String = "control") : PeachMessage
+data class ControlMessage(@EncodeDefault(ALWAYS) val surface: String = "", @EncodeDefault(ALWAYS) val holder: String = "", @EncodeDefault(ALWAYS) val reason: String = "", @EncodeDefault(ALWAYS) override val type: String = "control") : PeachMessage
 
 @Serializable
-data class HandoffMessage(val surface: String = "", val to: String = "", val result: String = "", @EncodeDefault(ALWAYS) override val type: String = "handoff") : PeachMessage
+data class HandoffMessage(@EncodeDefault(ALWAYS) val surface: String = "", @EncodeDefault(ALWAYS) val to: String = "", @EncodeDefault(ALWAYS) val result: String = "", @EncodeDefault(ALWAYS) override val type: String = "handoff") : PeachMessage
 
 @Serializable
 data class GetMessage(
@@ -274,9 +274,9 @@ data class GetTransport(val status: Int? = null)
 
 @Serializable
 data class GetResultMessage(
-    val id: String = "",
-    val url: String = "",
-    val outcome: String = "unknown",
+    @EncodeDefault(ALWAYS) val id: String = "",
+    @EncodeDefault(ALWAYS) val url: String = "",
+    @EncodeDefault(ALWAYS) val outcome: String = "unknown",
     val observation: String? = null,
     val transport: GetTransport? = null,
     @EncodeDefault(ALWAYS) val adjustments: List<String> = emptyList(),
@@ -296,8 +296,8 @@ data class StatusMessage(
 
 @Serializable
 data class UserActionMessage(
-    val surface: String = "",
-    val action: String = "",
+    @EncodeDefault(ALWAYS) val surface: String = "",
+    @EncodeDefault(ALWAYS) val action: String = "",
     val role: String? = null,
     val name: String? = null,
     val group: String? = null,
@@ -326,4 +326,4 @@ data class AskModelMessage(
 ) : PeachMessage
 
 @Serializable
-data class ModelAnswerMessage(val observation: String = "", val text: String = "", @EncodeDefault(ALWAYS) override val type: String = "modelAnswer") : PeachMessage
+data class ModelAnswerMessage(@EncodeDefault(ALWAYS) val observation: String = "", @EncodeDefault(ALWAYS) val text: String = "", @EncodeDefault(ALWAYS) override val type: String = "modelAnswer") : PeachMessage

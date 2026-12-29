@@ -97,11 +97,11 @@ class WorkingMemory(
         extracted.forEach { (k, v) -> putFact(k, v) }
         visited.removeAll { it.url == page.url }
         visited += VisitedPage(page.url, oneLine(page.title, 120), fp, existingCount + 1, text, extracted)
-        if (visited.size > MAX_VISITED_PAGES) visited.removeAt(0)
+        while (visited.size > MAX_VISITED_PAGES) visited.removeAt(0)
 
         fetched.removeAll { it.url == page.url }
         fetched += PageRead(page.url, page.title, text)
-        if (fetched.size > MAX_NAV_READS) fetched.removeAt(0)
+        while (fetched.size > MAX_NAV_READS) fetched.removeAt(0)
     }
 
     /** Record the currently visible URL (removes any stale older copy from `read` summary). */
@@ -116,7 +116,7 @@ class WorkingMemory(
         extractKeyValueFacts(clipped).forEach { (k, v) -> putFact(k, v) }
         fetched.removeAll { it.url == url }
         fetched += PageRead(url, cleanTitle, clipped)
-        if (fetched.size > MAX_FETCH_READS) fetched.removeAt(0)
+        while (fetched.size > MAX_FETCH_READS) fetched.removeAt(0)
     }
 
     /** Store one sanitized cross-page key-value fact (bounded to 24 entries). */
