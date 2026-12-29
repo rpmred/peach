@@ -136,7 +136,8 @@ class PeachHostBridge(
     /** Record [receipt] in both standalone [HostGuard] (ambiguous-send lock) and [AgentEngine]. */
     fun submitReceipt(proposal: ProposalMessage?, receipt: ReceiptMessage): List<BridgeOutput> {
         val obs = lastObservation
-        val resolved = proposal ?: pendingProposals.remove(receipt.proposal)
+        val tracked = pendingProposals.remove(receipt.proposal)
+        val resolved = proposal ?: tracked
         if (resolved != null && obs != null) guard.recordReceipt(resolved, obs, receipt, activeGrant)
         return wrap(engine.onMessage(receipt))
     }

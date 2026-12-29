@@ -87,10 +87,10 @@ object RemoteCodecs {
             putJsonObject("system_instruction") { putJsonArray("parts") { add(buildJsonObject { put("text", sys) }) } }
         }
         putJsonArray("contents") {
-            req.messages.filter { it.role != ModelRole.SYSTEM }.forEach { m ->
+            coalesceByRole(req.messages.filter { it.role != ModelRole.SYSTEM }).forEach { (role, group) ->
                 add(buildJsonObject {
-                    put("role", if (m.role == ModelRole.ASSISTANT) "model" else "user")
-                    putJsonArray("parts") { add(buildJsonObject { put("text", m.content) }) }
+                    put("role", if (role == ModelRole.ASSISTANT) "model" else "user")
+                    putJsonArray("parts") { group.forEach { m -> add(buildJsonObject { put("text", m.content) }) } }
                 })
             }
         }
@@ -138,18 +138,29 @@ object RemoteCodecs {
             }
         }
         putJsonArray("messages") {
-            req.messages.filter { it.role != ModelRole.SYSTEM }.forEach { m ->
+            coalesceByRole(req.messages.filter { it.role != ModelRole.SYSTEM }).forEach { (role, group) ->
                 add(buildJsonObject {
-                    put("role", if (m.role == ModelRole.ASSISTANT) "assistant" else "user")
+                    put("role", if (role == ModelRole.ASSISTANT) "assistant" else "user")
                     putJsonArray("content") {
-                        add(buildJsonObject {
-                            put("type", "text"); put("text", m.content)
-                            if (m.cacheable) putJsonObject("cache_control") { put("type", "ephemeral") }
-                        })
+                        group.forEach { m ->
+                            add(buildJsonObject {
+                                put("type", "text"); put("text", m.content)
+                                if (m.cacheable) putJsonObject("cache_control") { put("type", "ephemeral") }
+                            })
+                        }
                     }
                 })
             }
         }
+    }
+
+    private fun coalesceByRole(messages: List<ChatMessage>): List<Pair<ModelRole, List<ChatMessage>>> {
+        val grouped = mutableListOf<Pair<ModelRole, MutableList<ChatMessage>>>()
+        for (m in messages) {
+            val last = grouped.lastOrNull()
+            if (last != null && last.first == m.role) last.second += m else grouped += m.role to mutableListOf(m)
+        }
+        return grouped
     }
 
     private fun extractOpenAi(root: JsonObject): String? {
