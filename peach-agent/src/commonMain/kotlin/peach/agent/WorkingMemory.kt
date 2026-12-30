@@ -59,7 +59,7 @@ data class HubCandidate(val label: String, val group: String? = null, val visite
 }
 
 @Serializable
-data class HubRecord(val url: String, val title: String, val candidates: MutableList<HubCandidate> = mutableListOf()) {
+data class HubRecord(val url: String, val title: String, val candidates: List<HubCandidate> = emptyList()) {
     fun unvisited(): List<HubCandidate> = candidates.filter { !it.visited }
     fun visitedList(): List<HubCandidate> = candidates.filter { it.visited }
 }
@@ -88,7 +88,7 @@ data class PageTransition(val fromUrl: String, val fromTitle: String, val toUrl:
  * - Bounded action log + single-step & 2-cycle oscillation detection
  */
 @Serializable
-class WorkingMemory(
+class WorkingMemory internal constructor(
     private val visited: MutableList<VisitedPage> = mutableListOf(),
     private val fetched: MutableList<PageRead> = mutableListOf(),
     private val facts: MutableMap<String, String> = linkedMapOf(),
@@ -102,6 +102,8 @@ class WorkingMemory(
     private val tried: MutableMap<String, Int> = linkedMapOf(),
     private val transitions: MutableList<PageTransition> = mutableListOf(),
 ) {
+    constructor() : this(visited = mutableListOf())
+
     fun clear() {
         visited.clear(); fetched.clear(); facts.clear(); provenanced.clear()
         hubs.clear(); currentPlan = null; notes.clear(); actionLog.clear()
@@ -112,7 +114,7 @@ class WorkingMemory(
         target.clear()
         target.visited.addAll(visited); target.fetched.addAll(fetched)
         target.facts.putAll(facts); target.provenanced.addAll(provenanced)
-        target.hubs.addAll(hubs.map { HubRecord(it.url, it.title, it.candidates.toMutableList()) })
+        target.hubs.addAll(hubs.map { it.copy(candidates = it.candidates.toList()) })
         target.currentPlan = currentPlan; target.notes.addAll(notes)
         target.actionLog.addAll(actionLog.map { it.copy() })
         target.lastMove = lastMove; target.circled = circled
@@ -189,19 +191,22 @@ class WorkingMemory(
                 !needsThePerson(el.name, false) && el.name.lowercase() !in GENERIC_NAV_LABELS
         }
         if (links.size !in 2..12) return
-        val existing = hubs.firstOrNull { it.url == obs.url }
-        if (existing == null) {
-            val candidates = links.map { HubCandidate(oneLine(it.name, 80), it.group?.let { g -> oneLine(g, 80) }) }.toMutableList()
+        val existingIdx = hubs.indexOfFirst { it.url == obs.url }
+        if (existingIdx < 0) {
+            val candidates = links.map { HubCandidate(oneLine(it.name, 80), it.group?.let { g -> oneLine(g, 80) }) }
             hubs += HubRecord(obs.url, oneLine(obs.title, 100), candidates)
             while (hubs.size > MAX_HUBS) hubs.removeAt(0)
         } else {
+            val existing = hubs[existingIdx]
+            val updated = existing.candidates.toMutableList()
             for (el in links) {
                 val label = oneLine(el.name, 80)
                 val grp = el.group?.let { oneLine(it, 80) }
-                if (existing.candidates.none { it.label == label && it.group == grp }) {
-                    existing.candidates += HubCandidate(label, grp)
+                if (updated.none { it.label == label && it.group == grp }) {
+                    updated += HubCandidate(label, grp)
                 }
             }
+            hubs[existingIdx] = existing.copy(candidates = updated)
         }
     }
 
@@ -209,17 +214,18 @@ class WorkingMemory(
     fun markCandidateVisited(label: String?, group: String?, visitedUrl: String? = null, summary: String? = null) {
         val cleanLabel = label?.let { oneLine(it, 80) }?.takeIf { it.isNotEmpty() }
         val cleanGroup = group?.let { oneLine(it, 80) }?.takeIf { it.isNotEmpty() }
-        for (hub in hubs) {
-            for (i in hub.candidates.indices) {
-                val c = hub.candidates[i]
+        for (h in hubs.indices) {
+            val hub = hubs[h]
+            val updated = hub.candidates.map { c ->
                 val matchesUrl = visitedUrl != null && c.visitedUrl == visitedUrl
                 val matchesGroup = if (cleanGroup == null) c.group == null else c.group.equals(cleanGroup, ignoreCase = true)
                 val matchesTarget = cleanLabel != null && c.label.equals(cleanLabel, ignoreCase = true) && matchesGroup
                 val matchesGroupOnly = cleanLabel == null && cleanGroup != null && c.group.equals(cleanGroup, ignoreCase = true)
                 if (matchesUrl || matchesTarget || matchesGroupOnly) {
-                    hub.candidates[i] = c.copy(visited = true, visitedUrl = visitedUrl ?: c.visitedUrl, summary = summary ?: c.summary)
-                }
+                    c.copy(visited = true, visitedUrl = visitedUrl ?: c.visitedUrl, summary = summary ?: c.summary)
+                } else c
             }
+            hubs[h] = hub.copy(candidates = updated)
         }
     }
 
@@ -249,7 +255,7 @@ class WorkingMemory(
     fun visitedPages(): List<VisitedPage> = visited.toList()
     fun allFacts(): Map<String, String> = facts.toMap()
     fun provenancedFacts(): List<ProvenancedFact> = provenanced.toList()
-    fun hubRecords(): List<HubRecord> = hubs.map { HubRecord(it.url, it.title, it.candidates.toMutableList()) }
+    fun hubRecords(): List<HubRecord> = hubs.map { it.copy(candidates = it.candidates.toList()) }
     fun allNotes(): List<String> = notes.toList()
     fun allActions(): List<ActionLogEntry> = actionLog.toList()
     fun lastAction(): ActionLogEntry? = actionLog.lastOrNull()

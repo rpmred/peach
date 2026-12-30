@@ -19,11 +19,9 @@ Shared Kotlin Multiplatform v2.1 agent core and standalone host-side safety poli
 
 ## Local Apple Silicon Verification
 
-Run Kotlin JVM tests, macOS ARM64 native tests, framework linking, and Swift consumer smoke directly on Apple Silicon (never launch Chrome, overlay, or `pytest` locally — see [AGENTS.md](../AGENTS.md)):
+Run Kotlin `2.5.0` JVM tests, macOS ARM64 native tests, Swift Export package generation, and Swift consumer smoke directly on Apple Silicon (never launch Chrome, overlay, or `pytest` locally — see [AGENTS.md](../AGENTS.md)):
 
 ```bash
-gradle -p peach-agent jvmTest macosArm64Test linkDebugFrameworkMacosArm64 --no-daemon
-frameworks="$PWD/peach-agent/build/bin/macosArm64/debugFramework"
-swiftc -F "$frameworks" -framework PeachAgent -Xlinker -rpath -Xlinker "$frameworks" \
-  peach-agent/smoke/Consumer.swift -o peach-agent/build/consumer && peach-agent/build/consumer
+gradle -p peach-agent jvmTest macosArm64Test exportDebugSwiftPackage --no-daemon
+swift run --package-path peach-agent/smoke
 ```

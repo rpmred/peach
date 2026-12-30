@@ -118,7 +118,9 @@ data class ToolSpec(
     val submits: String? = null,
     val parameters: JsonObject? = null,
     val source: String? = null,
-)
+) {
+    fun toolDescription(): String = description
+}
 
 @Serializable
 data class DialogInfo(@EncodeDefault(ALWAYS) val kind: String = "alert", @EncodeDefault(ALWAYS) val text: String = "")
@@ -190,7 +192,10 @@ data class ProposalMessage(
     val steps: List<BatchStep>? = null,
     @Serializable(with = CoordinateListSerializer::class) val at: List<Double>? = null,
     @EncodeDefault(ALWAYS) override val type: String = "proposal",
-) : PeachMessage
+) : PeachMessage {
+    fun argumentsJson(): String? = arguments?.toString()
+    fun waitForText(): String? = waitFor?.content
+}
 
 @Serializable
 data class SayMessage(val text: String, @EncodeDefault(ALWAYS) override val type: String = "say") : PeachMessage

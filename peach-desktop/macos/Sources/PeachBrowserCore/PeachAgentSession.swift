@@ -29,7 +29,7 @@ public final class PeachAgentSession {
     private var timerStartedAt: Date?, obsSeq = 0, taskSeq = 0, onChange: (() -> Void)?
 
     public var phase: AgentPhase { bridge.phase }
-    public var isTimerPaused: Bool { [.awaitingPerson, .awaitingApproval, .awaitingPresence, .idle, .finished].contains(phase) }
+    public var isTimerPaused: Bool { [.AWAITING_PERSON, .AWAITING_APPROVAL, .AWAITING_PRESENCE, .IDLE, .FINISHED].contains(phase) }
 
     public init(surface: BrowserSurface, router: ModelRouter, limit: Int = 6000, hostTools: [ToolSpec] = PeachHostTools.defaultHostTools(), onChange: (() -> Void)? = nil) {
         self.bridge = PeachHostBridge(limit: Int32(limit), modelLooks: false)
@@ -129,7 +129,7 @@ public final class PeachAgentSession {
                         let r = ReceiptMessage(proposal: open.id, result: "applied", effect: "navigated", observation: nil, matches: nil, presence: nil, adjustments: nil, newSurface: surface.surfaceId, output: nil, steps: nil, type: "receipt")
                         queue.append(contentsOf: bridge.submitReceipt(proposal: nil, receipt: r))
                     } catch {
-                        queue.append(contentsOf: bridge.submitReceipt(proposal: nil, receipt: PeachHostBridge.companion.receipt(proposalId: open.id, result: "failed", effect: "none")))
+                        queue.append(contentsOf: bridge.submitReceipt(proposal: nil, receipt: PeachHostBridge.Companion.shared.receipt(proposalId: open.id, result: "failed", effect: "none")))
                     }
                 } else if let obsReq = out.observe {
                     obsSeq += 1
@@ -145,12 +145,16 @@ public final class PeachAgentSession {
                     let ctx = RouteContext(trigger: bridge.engine.lastRoute.reason, routerState: bridge.routerState, pageOrigin: originOf(lastSurfaceObservation?.message.url), hasAccount: activeGrant?.account == true)
                     let res = await Task.detached(priority: .userInitiated) { rtr.route(request: req, context: ctx) }.value
                     guard activeTaskId == callTid, !userHasControl else { break }
-                    if let ok = res as? ModelResult.Success { queue.append(contentsOf: bridge.submitModelAnswer(observationId: req.observationId, text: ok.response.text)) }
-                    else if let fail = res as? ModelResult.Failure {
-                        log("error", "\(fail.code.name.lowercased()): \(fail.reason)")
+                    switch res.sealedType() {
+                    case .success(let ok):
+                        queue.append(contentsOf: bridge.submitModelAnswer(observationId: req.observationId, text: ok.value.response.text))
+                    case .failure(let fail):
+                        let f = fail.value
+                        let codeLabel = String(describing: f.code).lowercased()
+                        log("error", "\(codeLabel): \(f.reason)")
                         _ = bridge.stopTask(taskId: callTid, reason: "limit")
                         finishedOutcome = "failed"
-                        finishedText = "Model error (\(fail.code.name.lowercased())): \(fail.reason)"
+                        finishedText = "Model error (\(codeLabel)): \(f.reason)"
                         activeTaskId = nil
                         pauseTimer()
                     }
@@ -174,7 +178,7 @@ public final class PeachAgentSession {
 
     private func executeApproved(_ prop: ProposalMessage, presenceProofId: String?, appendTo queue: inout [BridgeOutput]) async {
         guard let obs = lastSurfaceObservation?.message else {
-            queue.append(contentsOf: bridge.submitReceipt(proposal: prop, receipt: PeachHostBridge.companion.receipt(proposalId: prop.id, result: "failed", effect: "none")))
+            queue.append(contentsOf: bridge.submitReceipt(proposal: prop, receipt: PeachHostBridge.Companion.shared.receipt(proposalId: prop.id, result: "failed", effect: "none")))
             return
         }
         let maySend = activeGrant?.account == true || activeGrant?.spend != nil || (activeGrant?.allows.contains("submit") == true)

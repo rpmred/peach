@@ -9,7 +9,7 @@ precondition(page.checkHeading(id: "a", ref: "h") == "ready")
 page.invalidate()
 precondition(page.checkHeading(id: "a", ref: "h") == "stale")
 
-// 2. Frozen v2.1 PeachHostBridge + HostGuard + Checkpoint smoke (zero raw JSON assembly!)
+// 2. Frozen v2.1 PeachHostBridge + HostGuard + Checkpoint smoke via Kotlin 2.5.0 Swift Export
 let bridge = PeachHostBridge(limit: 6000, modelLooks: false)
 let caps = HostCapabilities(
     host: "macos-smoke",
@@ -29,7 +29,7 @@ let caps = HostCapabilities(
 )
 bridge.configureHost(capabilities: caps)
 
-let grant = PeachHostBridge.companion.grant(
+let grant = PeachHostBridge.Companion.shared.grant(
     id: "g-1",
     task: "k-1",
     origins: ["https://shop.example"],
@@ -49,22 +49,22 @@ let startOut = bridge.startTask(
     maxMinutes: 5.0
 )
 precondition(startOut.first?.observe?.surface == "s-1")
-precondition(bridge.phase == AgentPhase.observing)
+precondition(bridge.phase == AgentPhase.OBSERVING)
 precondition(bridge.isLocalOriginNamedIn(url: "http://127.0.0.1:8080/store/cart"))
 precondition(!bridge.isLocalOriginNamedIn(url: "http://127.0.0.1:80/admin"))
 
-let obs = PeachHostBridge.companion.observation(
+let obs = PeachHostBridge.Companion.shared.observation(
     id: "o-1",
     surface: "s-1",
     url: "https://shop.example/checkout",
     title: "Checkout",
     load: "settled",
     barrierKind: "none",
-    text: [PeachHostBridge.companion.textItem(ref: "t0", role: "paragraph", text: "Price: $29.00")],
+    text: [PeachHostBridge.Companion.shared.textItem(ref: "t0", role: "paragraph", text: "Price: $29.00")],
     elements: [
-        PeachHostBridge.companion.element(ref: "e0", role: "textbox", name: "Password", enabled: true, submits: nil, secret: true, filled: false, group: nil),
-        PeachHostBridge.companion.element(ref: "e1", role: "button", name: "Pay now", enabled: true, submits: "yes", secret: false, filled: false, group: nil),
-        PeachHostBridge.companion.element(ref: "e2", role: "link", name: "Details", enabled: true, submits: "no", secret: false, filled: false, group: nil),
+        PeachHostBridge.Companion.shared.element(ref: "e0", role: "textbox", name: "Password", enabled: true, submits: nil, secret: true, filled: false, group: nil),
+        PeachHostBridge.Companion.shared.element(ref: "e1", role: "button", name: "Pay now", enabled: true, submits: "yes", secret: false, filled: false, group: nil),
+        PeachHostBridge.Companion.shared.element(ref: "e2", role: "link", name: "Details", enabled: true, submits: "no", secret: false, filled: false, group: nil),
     ],
     complete: true
 )
@@ -74,7 +74,7 @@ precondition(bridge.currentModelRequest()?.messages.first?.cacheable == true)
 
 // HostGuard enforces secret denial, payment biometric confirmation, and clean link readiness
 let secretDecision = bridge.guardProposal(
-    proposal: PeachHostBridge.companion.typeProposal(id: "p-s", observationId: "o-1", ref: "e0", text: "pw"),
+    proposal: PeachHostBridge.Companion.shared.typeProposal(id: "p-s", observationId: "o-1", ref: "e0", text: "pw"),
     searchRefs: Set<String>(),
     allowLocalNetwork: false
 )
@@ -89,4 +89,4 @@ precondition(payDecision.decision == "needs_presence")
 let checkpoint = bridge.encodeCheckpoint()
 let restored = PeachHostBridge()
 precondition(restored.restoreCheckpoint(checkpointJson: checkpoint))
-precondition(restored.phase == AgentPhase.executing)
+precondition(restored.phase == AgentPhase.EXECUTING)

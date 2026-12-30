@@ -120,6 +120,19 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(selectedFirst); XCTAssertEqual(controller.activeTabId, firstTabId)
         let closedSecond = await win.clickControl("close-tab-\(secondTabId)")
         XCTAssertTrue(closedSecond); XCTAssertEqual(controller.tabs.count, 1)
+
+        // 4. Verify Model configuration wiring (local + remote provider/key/consent) updates active router cleanly.
+        var cfg = controller.modelConfig
+        cfg.localEndpointURL = "http://127.0.0.1:18080/v1/chat/completions"
+        cfg.localModelName = "local-model"
+        cfg.remoteEndpointURL = "https://api.example/v1/chat/completions"
+        cfg.remoteModelName = "remote-model"
+        cfg.remoteApiKey = "sk-test-key"
+        cfg.remoteConsentId = "consent-1"
+        controller.applyModelConfiguration(cfg)
+        XCTAssertTrue(controller.activeTab.session.router.local?.isAvailable() == true)
+        XCTAssertNotNil(controller.activeTab.session.router.remote)
+        XCTAssertTrue(controller.activeTab.session.router.consent.granted)
     }
 
     func testAgentRailLiveTapThroughRunStopTakeOverApproveDenyAndPresence() async throws {
@@ -162,7 +175,7 @@ final class BrowserUITests: XCTestCase {
         try await controller.activeTab.surface.load(url: URL(string: "\(Self.server.origin)/store/product/kettle-gooseneck")!)
         let prodObs = try await controller.activeTab.surface.observe(observationId: "o-ui-1", limit: 6000, includePicture: false, hostTools: [])
         let addRef = try XCTUnwrap(prodObs.message.elements.first { $0.name == "Add to cart" }?.ref)
-        _ = await controller.activeTab.surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-add", observationId: "o-ui-1", ref: addRef), observation: prodObs.message, presenceProofId: nil, maySend: true)
+        _ = await controller.activeTab.surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-add", observationId: "o-ui-1", ref: addRef), observation: prodObs.message, presenceProofId: nil, maySend: true)
         controller.syncAddressBar()
 
         var payStep = 0
@@ -171,11 +184,11 @@ final class BrowserUITests: XCTestCase {
             payStep += 1
             return payStep == 1 ? "{\"action\":\"click\",\"ref\":\"Pay now\"}" : "{\"action\":\"finish\",\"text\":\"Order confirmed.\"}"
         }
-        let spendGrant = PeachHostBridge.companion.grant(id: "g-ui-pay", task: "k-2", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: "50.00", spendCurrency: "USD")
+        let spendGrant = PeachHostBridge.Companion.shared.grant(id: "g-ui-pay", task: "k-2", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: "50.00", spendCurrency: "USD")
         controller.taskDraft = "Pay for kettle on \(Self.server.origin)/store/cart"
         await controller.runTask(maxSteps: 8, maxMinutes: 5, grant: spendGrant)
         await win.pumpLayout()
-        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingPresence)
+        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.AWAITING_PRESENCE)
         XCTAssertEqual(controller.activeTab.session.pendingGate?.kind, "presence")
         try await saveScreenshotIfConfigured(win, name: "macos_approval_takeover.png")
 
@@ -194,11 +207,11 @@ final class BrowserUITests: XCTestCase {
             if req.isJudge { return Self.judgePass }
             return "{\"action\":\"invoke_tool\",\"tool\":\"lookup_shipping_quote\",\"arguments\":{\"postal_code\":\"94107\"}}"
         }
-        let acctRead3 = PeachHostBridge.companion.grant(id: "g-ui-t3", task: "k-3", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
+        let acctRead3 = PeachHostBridge.Companion.shared.grant(id: "g-ui-t3", task: "k-3", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
         controller.taskDraft = "Look up shipping quote on \(Self.server.origin)/tools/"
         await controller.runTask(maxSteps: 8, maxMinutes: 5, grant: acctRead3)
         await win.pumpLayout()
-        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingApproval)
+        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.AWAITING_APPROVAL)
         XCTAssertEqual(controller.activeTab.session.pendingGate?.kind, "approval")
         let clickedDeny = await win.clickControl("agent-deny-button")
         XCTAssertTrue(clickedDeny)
@@ -206,7 +219,7 @@ final class BrowserUITests: XCTestCase {
         XCTAssertNil(controller.activeTab.session.pendingGate)
         if controller.activeTab.session.activeTaskId != nil { await controller.stopTask() }
 
-        let acctRead4 = PeachHostBridge.companion.grant(id: "g-ui-t4", task: "k-4", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
+        let acctRead4 = PeachHostBridge.Companion.shared.grant(id: "g-ui-t4", task: "k-4", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
         var t4Step = 0
         controller.activeTab.session.router = makeRouter { req in
             if req.isJudge { return Self.judgePass }
@@ -228,7 +241,7 @@ final class BrowserUITests: XCTestCase {
         XCTAssertTrue(clickedTakeOver)
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(controller.activeTab.session.userHasControl)
-        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.awaitingPerson)
+        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.AWAITING_PERSON)
 
         let clickedReturn = await win.clickControl("agent-takeover-button")
         XCTAssertTrue(clickedReturn)
@@ -241,6 +254,6 @@ final class BrowserUITests: XCTestCase {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTAssertEqual(controller.activeTab.session.finishedOutcome, "stopped")
-        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.finished)
+        XCTAssertEqual(controller.activeTab.session.phase, AgentPhase.FINISHED)
     }
 }

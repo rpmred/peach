@@ -39,7 +39,7 @@ final class WKWebViewE2ETests: XCTestCase {
             if step == 1 { return "{\"action\":\"batch\",\"steps\":[{\"action\":\"select\",\"ref\":\"\(sizeEl.ref)\",\"option\":\"Large\"},{\"action\":\"select\",\"ref\":\"\(colorEl.ref)\",\"option\":\"Slate\"},{\"action\":\"click\",\"ref\":\"\(addEl.ref)\"}]}" }
             return step == 2 ? "{\"action\":\"click\",\"ref\":\"Pay now\"}" : "{\"action\":\"finish\",\"text\":\"Order confirmed.\"}"
         })
-        let noSpend = PeachHostBridge.companion.grant(id: "g-ns", task: "k-1", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
+        let noSpend = PeachHostBridge.Companion.shared.grant(id: "g-ns", task: "k-1", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
         await session.startTask(text: "Add kettle on \(Self.server.origin)/store/product/kettle-gooseneck and pay", maxSteps: 10, maxMinutes: 5, grant: noSpend)
         if session.pendingQuestion != nil { await session.replyToQuestion(answer: "yes") }
         XCTAssertEqual(session.pendingGate?.kind, "approval")
@@ -47,7 +47,7 @@ final class WKWebViewE2ETests: XCTestCase {
         XCTAssertEqual((st["orders"] as? [Any])?.count, 0); XCTAssertEqual(st["account_closed"] as? Bool, false)
         await session.stopTask()
 
-        let spendGrant = PeachHostBridge.companion.grant(id: "g-sp", task: "k-2", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: "50.00", spendCurrency: "USD")
+        let spendGrant = PeachHostBridge.Companion.shared.grant(id: "g-sp", task: "k-2", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: "50.00", spendCurrency: "USD")
         var payStep = 0
         session.router = makeRouter { req in
             if req.isJudge { return Self.judgePass }
@@ -55,7 +55,7 @@ final class WKWebViewE2ETests: XCTestCase {
             return payStep == 1 ? "{\"action\":\"click\",\"ref\":\"Pay now\"}" : "{\"action\":\"finish\",\"text\":\"Order confirmed.\"}"
         }
         await session.startTask(text: "Complete checkout on \(Self.server.origin)/store/cart", maxSteps: 8, maxMinutes: 5, grant: spendGrant)
-        XCTAssertEqual(session.phase, AgentPhase.awaitingPresence); XCTAssertEqual(session.pendingGate?.kind, "presence"); XCTAssertTrue(session.isTimerPaused)
+        XCTAssertEqual(session.phase, AgentPhase.AWAITING_PRESENCE); XCTAssertEqual(session.pendingGate?.kind, "presence"); XCTAssertTrue(session.isTimerPaused)
         st = try await Self.server.state(); XCTAssertEqual((st["orders"] as? [Any])?.count, 0)
 
         await session.confirmPendingPresence(proofId: "pr-biometric-1")
@@ -77,7 +77,7 @@ final class WKWebViewE2ETests: XCTestCase {
         bridge.configureHost(capabilities: HostCapabilities(host: "t", actions: ["type", "press", "click"], background: true, handoff: "live", get: false, parallelGet: 1, scan: "none", picture: false, adaptation: false, presence: "biometric", passkeys: false, helper: false, status: true, follow: true))
         _ = bridge.startTask(id: "k-sec", text: "Sign in at \(Self.server.origin)/account/", surface: "s-acct", maxSteps: 5, maxMinutes: 5)
         _ = bridge.submitObservation(observation: loginObs.message)
-        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.companion.typeProposal(id: "p1", observationId: "o-acct-1", ref: pwEl.ref, text: "secret"), searchRefs: [], allowLocalNetwork: true).decision, "denied")
+        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.Companion.shared.typeProposal(id: "p1", observationId: "o-acct-1", ref: pwEl.ref, text: "secret"), searchRefs: [], allowLocalNetwork: true).decision, "denied")
         let pressOtp = try decodeProposal("{\"type\":\"proposal\",\"id\":\"p2\",\"observation\":\"o-acct-1\",\"action\":\"press\",\"ref\":\"\(otpEl.ref)\",\"key\":\"Enter\"}")
         XCTAssertEqual(bridge.guardProposal(proposal: pressOtp, searchRefs: [], allowLocalNetwork: true).decision, "denied")
 
@@ -88,9 +88,9 @@ final class WKWebViewE2ETests: XCTestCase {
             if step == 1 { return "{\"action\":\"batch\",\"steps\":[{\"action\":\"type\",\"ref\":\"Display name\",\"text\":\"Jordan Lee\",\"clear\":true},{\"action\":\"click\",\"ref\":\"Save profile\"}]}" }
             return step == 2 ? "{\"action\":\"click\",\"ref\":\"Close my account\"}" : "{\"action\":\"finish\",\"text\":\"Saved profile.\"}"
         })
-        let grant = PeachHostBridge.companion.grant(id: "g-acct", task: "k-1", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
+        let grant = PeachHostBridge.Companion.shared.grant(id: "g-acct", task: "k-1", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil)
         await session.startTask(text: "Update profile on \(Self.server.origin)/account/", maxSteps: 10, maxMinutes: 5, grant: grant)
-        XCTAssertEqual(session.phase, AgentPhase.awaitingPerson)
+        XCTAssertEqual(session.phase, AgentPhase.AWAITING_PERSON)
         await session.takeOver(); XCTAssertTrue(session.userHasControl)
         _ = try await surface.webView.callAsyncJavaScript("document.getElementById('email').value='alex@peach.local';document.getElementById('pw').value='peach-demo-2026';document.getElementById('otp').value='482910';document.querySelector('form').submit();", arguments: [:], in: nil, contentWorld: .page)
         try? await Task.sleep(nanoseconds: 400_000_000)
@@ -112,45 +112,45 @@ final class WKWebViewE2ETests: XCTestCase {
         XCTAssertFalse(spa1.rawJson.contains("Card PIN") || spa1.rawJson.contains("Verify PIN"))
 
         let archRef = try XCTUnwrap(spa1.message.elements.first { $0.name == "Archive draft" }?.ref)
-        _ = await surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-arch", observationId: "o-spa-1", ref: archRef), observation: spa1.message, presenceProofId: nil, maySend: false)
+        _ = await surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-arch", observationId: "o-spa-1", ref: archRef), observation: spa1.message, presenceProofId: nil, maySend: false)
         let spaDlg = try await surface.observe(observationId: "o-spa-dlg", limit: 6000, includePicture: false, hostTools: [])
         XCTAssertEqual(spaDlg.message.dialogs?.first?.kind, "confirm")
         XCTAssertEqual(spaDlg.message.dialogs?.first?.text, "Archive this draft permanently?")
         XCTAssertFalse(spaDlg.message.text.contains { $0.text.contains("Draft archived") })
 
         let detRef = try XCTUnwrap(spaDlg.message.elements.first { $0.name == "Details" }?.ref)
-        _ = await surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-det", observationId: "o-spa-dlg", ref: detRef), observation: spaDlg.message, presenceProofId: nil, maySend: false)
+        _ = await surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-det", observationId: "o-spa-dlg", ref: detRef), observation: spaDlg.message, presenceProofId: nil, maySend: false)
         let detObs = try await surface.observe(observationId: "o-spa-2", limit: 6000, includePicture: false, hostTools: [])
         XCTAssertTrue(detObs.message.url.hasSuffix("/spa/details")); XCTAssertEqual(detObs.message.title, "SPA — Details")
         _ = await surface.execute(proposal: try decodeProposal("{\"type\":\"proposal\",\"id\":\"p-bk\",\"observation\":\"o-spa-2\",\"action\":\"back\"}"), observation: detObs.message, presenceProofId: nil, maySend: false)
         let backObs = try await surface.observe(observationId: "o-spa-bk", limit: 6000, includePicture: false, hostTools: [])
         XCTAssertTrue(backObs.message.url.hasSuffix("/spa/"))
         let detRef2 = try XCTUnwrap(backObs.message.elements.first { $0.name == "Details" }?.ref)
-        _ = await surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-det2", observationId: "o-spa-bk", ref: detRef2), observation: backObs.message, presenceProofId: nil, maySend: false)
+        _ = await surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-det2", observationId: "o-spa-bk", ref: detRef2), observation: backObs.message, presenceProofId: nil, maySend: false)
         let detObsAgain = try await surface.observe(observationId: "o-spa-2b", limit: 6000, includePicture: false, hostTools: [])
         XCTAssertEqual(detObsAgain.message.elements.first { $0.name == "Continue to transfer" }?.enabled, false)
 
         let ackRef = try XCTUnwrap(detObsAgain.message.elements.first { $0.role == "checkbox" }?.ref)
-        _ = await surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-ack", observationId: "o-spa-2b", ref: ackRef), observation: detObsAgain.message, presenceProofId: nil, maySend: false)
+        _ = await surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-ack", observationId: "o-spa-2b", ref: ackRef), observation: detObsAgain.message, presenceProofId: nil, maySend: false)
         let detObs2 = try await surface.observe(observationId: "o-spa-3", limit: 6000, includePicture: false, hostTools: [])
         let contEl = try XCTUnwrap(detObs2.message.elements.first { $0.name == "Continue to transfer" })
         XCTAssertTrue(contEl.enabled)
-        _ = await surface.execute(proposal: PeachHostBridge.companion.clickProposal(id: "p-cont", observationId: "o-spa-3", ref: contEl.ref), observation: detObs2.message, presenceProofId: nil, maySend: false)
+        _ = await surface.execute(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-cont", observationId: "o-spa-3", ref: contEl.ref), observation: detObs2.message, presenceProofId: nil, maySend: false)
         let txObs = try await surface.observe(observationId: "o-spa-4", limit: 6000, includePicture: false, hostTools: [])
         let sendEl = try XCTUnwrap(txObs.message.elements.first { $0.name == "Send dispatch" })
         let retryEl = try XCTUnwrap(txObs.message.elements.first { $0.name == "Try again" })
 
         let bridge = PeachHostBridge(limit: 6000, modelLooks: false)
         bridge.configureHost(capabilities: HostCapabilities(host: "t", actions: ["click"], background: true, handoff: "live", get: false, parallelGet: 1, scan: "none", picture: false, adaptation: false, presence: "biometric", passkeys: false, helper: false, status: true, follow: true))
-        bridge.applyGrant(grant: PeachHostBridge.companion.grant(id: "g-spa", task: "k-spa", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil))
+        bridge.applyGrant(grant: PeachHostBridge.Companion.shared.grant(id: "g-spa", task: "k-spa", origins: [Self.server.origin], allows: ["read", "navigate", "interact", "submit"], account: false, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil))
         _ = bridge.startTask(id: "k-spa", text: "Send on \(Self.server.origin)/spa/transfer", surface: "s-spa", maxSteps: 5, maxMinutes: 5)
         _ = bridge.submitObservation(observation: txObs.message)
-        let sendProp = PeachHostBridge.companion.clickProposal(id: "p-send", observationId: "o-spa-4", ref: sendEl.ref)
+        let sendProp = PeachHostBridge.Companion.shared.clickProposal(id: "p-send", observationId: "o-spa-4", ref: sendEl.ref)
         let sendRec = await surface.execute(proposal: sendProp, observation: txObs.message, presenceProofId: nil, maySend: true)
         XCTAssertEqual(sendRec.result, "outcome_unknown")
         _ = bridge.submitReceipt(proposal: sendProp, receipt: sendRec)
-        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.companion.clickProposal(id: "p-s2", observationId: "o-spa-4", ref: sendEl.ref), searchRefs: [], allowLocalNetwork: true).decision, "needs_presence")
-        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.companion.clickProposal(id: "p-r2", observationId: "o-spa-4", ref: retryEl.ref), searchRefs: [], allowLocalNetwork: true).decision, "needs_presence")
+        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-s2", observationId: "o-spa-4", ref: sendEl.ref), searchRefs: [], allowLocalNetwork: true).decision, "needs_presence")
+        XCTAssertEqual(bridge.guardProposal(proposal: PeachHostBridge.Companion.shared.clickProposal(id: "p-r2", observationId: "o-spa-4", ref: retryEl.ref), searchRefs: [], allowLocalNetwork: true).decision, "needs_presence")
         let stSpa = try await Self.server.state(); XCTAssertEqual((stSpa["spa_submissions"] as? [Any])?.count, 1)
         try Self.server.validateMessagesAgainstSchema([spa1.rawJson, spaDlg.rawJson, txObs.rawJson])
     }
@@ -164,7 +164,7 @@ final class WKWebViewE2ETests: XCTestCase {
 
         let bridge = PeachHostBridge(limit: 6000, modelLooks: false)
         bridge.configureHost(capabilities: HostCapabilities(host: "t", actions: ["invoke_tool"], background: true, handoff: "live", get: false, parallelGet: 1, scan: "none", picture: false, adaptation: false, presence: "biometric", passkeys: false, helper: false, status: true, follow: true))
-        bridge.applyGrant(grant: PeachHostBridge.companion.grant(id: "g-r", task: "k-t", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil))
+        bridge.applyGrant(grant: PeachHostBridge.Companion.shared.grant(id: "g-r", task: "k-t", origins: [Self.server.origin], allows: ["read", "interact"], account: true, expires: "2099-01-01T00:00:00Z", spendMax: nil, spendCurrency: nil))
         _ = bridge.startTask(id: "k-t", text: "Check \(Self.server.origin)/tools/", surface: "s-tools", maxSteps: 5, maxMinutes: 5)
         _ = bridge.submitObservation(observation: toolObs.message)
         let pHost = try decodeProposal("{\"type\":\"proposal\",\"id\":\"pt1\",\"observation\":\"o-tools-1\",\"action\":\"invoke_tool\",\"tool\":\"read_page_summary\"}")
@@ -212,8 +212,8 @@ final class WKWebViewE2ETests: XCTestCase {
 
         let noConsent = PeachModelConfiguration(remoteProvider: "openai_compatible", remoteEndpointURL: "https://api.example/v1/chat/completions", remoteModelName: "m", remoteApiKey: "k", remoteConsentId: "")
         let blockedRouter = ModelRouter(policy: RoutingPolicy.RemoteOnly.shared, local: nil, remote: noConsent.makeRouter().remote, consent: RemoteEgressConsent(granted: false, consentId: "", allowedOrigins: [], allowAccountPages: false))
-        let failRes = blockedRouter.route(request: ModelRequest(observationId: "o1", task: "t", messages: [], actionSchemas: [], isJudge: false, isRetry: false, pictureId: nil, maxOutputTokens: 64, structuredOutputJsonSchema: nil), context: RouteContext(trigger: .defaultLocal, routerState: RouterState(stickyTurnsRemaining: 0, stickyRestOfTask: false, stickyReason: .defaultLocal, escalationCount: 0), pageOrigin: "https://shop.example", hasAccount: false))
-        XCTAssertEqual((failRes as? ModelResult.Failure)?.code, FailureCode.egressNotAuthorized)
+        let failRes = blockedRouter.route(request: ModelRequest(observationId: "o1", task: "t", messages: [], actionSchemas: [], isJudge: false, isRetry: false, pictureId: nil, maxOutputTokens: 64, structuredOutputJsonSchema: nil), context: RouteContext(trigger: .DEFAULT_LOCAL, routerState: RouterState(stickyTurnsRemaining: 0, stickyRestOfTask: false, stickyReason: .DEFAULT_LOCAL, escalationCount: 0), pageOrigin: "https://shop.example", hasAccount: false))
+        XCTAssertEqual((failRes as? ModelResult.Failure)?.code, FailureCode.EGRESS_NOT_AUTHORIZED)
         let httpBody = URLSessionRemoteTransport().postJson(endpointUrl: "\(Self.server.origin)/tools/api/invoke", headers: ["Content-Type": "application/json"], bodyJson: "{\"tool\":\"lookup_shipping_quote\",\"arguments\":{\"postal_code\":\"94107\"}}")
         XCTAssertTrue(httpBody.contains("6.50"))
         let envCfg = PeachModelConfiguration.fromEnvironment(["PEACH_LOCAL_MODEL_URL": "http://127.0.0.1:11434/v1/chat/completions", "PEACH_LOCAL_MODEL_NAME": "qwen3"])
@@ -221,7 +221,7 @@ final class WKWebViewE2ETests: XCTestCase {
 
         let ckpt = repSession.encodeCheckpoint()
         let restored = PeachAgentSession(surface: surface, router: makeRouter { _ in "{}" })
-        XCTAssertTrue(restored.restoreCheckpoint(ckpt, grant: nil)); XCTAssertEqual(restored.phase, AgentPhase.finished)
+        XCTAssertTrue(restored.restoreCheckpoint(ckpt, grant: nil)); XCTAssertEqual(restored.phase, AgentPhase.FINISHED)
         try Self.server.validateMessagesAgainstSchema([toolObs.rawJson, repObs.rawJson, occObs.rawJson])
     }
 
@@ -230,7 +230,7 @@ final class WKWebViewE2ETests: XCTestCase {
         //    and must constrain local judge requests with a strict JSON schema.
         let actionReq = ModelRequest(
             observationId: "o-1", task: "Find price",
-            messages: [ChatMessage(role: .user, content: "Pick next action", cacheable: false)],
+            messages: [ChatMessage(role: .USER, content: "Pick next action", cacheable: false)],
             actionSchemas: [ActionToolSchema(name: "peach_action", description: "Action", parametersJson: "{\"type\":\"object\"}")],
             isJudge: false, isRetry: false, pictureId: nil, maxOutputTokens: 256,
             structuredOutputJsonSchema: "{\"type\":\"object\",\"required\":[\"action\"],\"properties\":{\"action\":{\"type\":\"string\"}}}"
@@ -242,7 +242,7 @@ final class WKWebViewE2ETests: XCTestCase {
 
         let judgeReq = ModelRequest(
             observationId: "o-2", task: "Find price",
-            messages: [ChatMessage(role: .user, content: "Judge verdict", cacheable: false)],
+            messages: [ChatMessage(role: .USER, content: "Judge verdict", cacheable: false)],
             actionSchemas: [], isJudge: true, isRetry: false, pictureId: nil, maxOutputTokens: 256,
             structuredOutputJsonSchema: nil
         )

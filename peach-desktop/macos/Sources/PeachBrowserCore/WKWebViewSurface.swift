@@ -126,7 +126,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
         }
         // Page-declared tools are ALWAYS forced to source="site"; only host-registered tools carry source="host".
         var tools: [[String: Any]] = hostTools.map { t in
-            var d: [String: Any] = ["name": t.name, "description": t.description_, "source": "host"]
+            var d: [String: Any] = ["name": t.name, "description": t.toolDescription(), "source": "host"]
             if let s = t.submits { d["submits"] = s }; return d
         }
         let hostNames = Set(hostTools.map { $0.name })
@@ -174,16 +174,16 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
             let moved = await goBack()
             return receipt(proposal.id, "applied", moved ? "navigated" : "none", obs: nextPostObs(), presence: presenceProofId)
         case "wait":
-            let ms = Int(proposal.waitFor?.content ?? "") ?? 250
+            let ms = Int(proposal.waitForText() ?? "") ?? 250
             try? await Task.sleep(nanoseconds: UInt64(min(max(ms, 50), 2000)) * 1_000_000)
             return receipt(proposal.id, "applied", "none", obs: nextPostObs(), presence: presenceProofId)
         case "invoke_tool": return await executeTool(proposal, observation, presenceProofId)
         case "batch": return await executeBatch(proposal, observation, presenceProofId, maySend)
         default:
             var step: [String: Any] = ["action": proposal.action]
-            if let v = proposal.ref { step["ref"] = v }; if let v = proposal.at { step["at"] = v.map { $0.doubleValue } }
+            if let v = proposal.ref { step["ref"] = v }; if let v = proposal.at { step["at"] = v }
             if let v = proposal.by { step["by"] = v }; if let v = proposal.text { step["text"] = v }
-            if let v = proposal.clear { step["clear"] = v.boolValue }; if let v = proposal.option { step["option"] = v }
+            if let v = proposal.clear { step["clear"] = v }; if let v = proposal.option { step["option"] = v }
             if let v = proposal.key { step["key"] = v }; if let v = proposal.modifiers { step["modifiers"] = v }
             let r = await runDOMStep(step, ref: proposal.ref, action: proposal.action, obs: observation, maySend: maySend)
             return receipt(proposal.id, r.0, r.1, obs: nextPostObs(), matches: r.2, presence: presenceProofId, output: r.3)
@@ -199,7 +199,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
             let obs = try await eph.observe(observationId: "go-\(getId)", limit: limit, includePicture: false, hostTools: [])
             let text = String(obs.message.text.map { $0.text }.joined(separator: "\n").prefix(limit))
             let outcome = ["denied", "login", "captcha", "challenge"].contains(obs.message.barrier.kind) ? obs.message.barrier.kind : (status >= 400 ? "failed" : "usable")
-            return GetResultMessage(id: getId, url: obs.message.url, outcome: outcome, observation: obs.message.id, transport: GetTransport(status: KotlinInt(int: Int32(status))), adjustments: [], title: obs.message.title, text: text, type: "get_result")
+            return GetResultMessage(id: getId, url: obs.message.url, outcome: outcome, observation: obs.message.id, transport: GetTransport(status: Int32(status)), adjustments: [], title: obs.message.title, text: text, type: "get_result")
         } catch {
             return GetResultMessage(id: getId, url: url.absoluteString, outcome: "failed", observation: nil, transport: nil, adjustments: [], title: nil, text: nil, type: "get_result")
         }
@@ -217,7 +217,10 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
             return receipt(p.id, "applied", "none", obs: obs.id, presence: presence, output: PeachHostTools.executeReadPageSummary(observation: obs))
         }
         var args: [String: Any] = [:]
-        for (k, v) in p.arguments ?? [:] { args[k] = (v as? Kotlinx_serialization_jsonJsonPrimitive)?.content ?? String(describing: v) }
+        if let rawArgs = p.argumentsJson(), let data = rawArgs.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            args = parsed
+        }
         do {
             let out = try await webView.callAsyncJavaScript("if (typeof window.peachInvokeSiteTool !== 'function') return null; return JSON.stringify(await window.peachInvokeSiteTool(n, a));", arguments: ["n": name, "a": args], in: nil, contentWorld: .page) as? String
             guard let out else { return receipt(p.id, "failed", "none", presence: presence) }
@@ -230,10 +233,10 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
         var stepRecs: [StepReceipt] = []; var overallRes = "applied"; var overallEff = "none"
         for (i, st) in steps.enumerated() {
             var d: [String: Any] = ["action": st.action]
-            if let v = st.ref { d["ref"] = v }; if let v = st.at { d["at"] = v.map { $0.doubleValue } }; if let v = st.text { d["text"] = v }; if let v = st.clear { d["clear"] = v.boolValue }
+            if let v = st.ref { d["ref"] = v }; if let v = st.at { d["at"] = v }; if let v = st.text { d["text"] = v }; if let v = st.clear { d["clear"] = v }
             if let v = st.option { d["option"] = v }; if let v = st.key { d["key"] = v }; if let v = st.modifiers { d["modifiers"] = v }
             let r = await runDOMStep(d, ref: st.ref, action: st.action, obs: obs, maySend: maySend)
-            stepRecs.append(StepReceipt(index: Int32(i), result: r.0, effect: r.1, matches: r.2.map { KotlinBoolean(bool: $0) }))
+            stepRecs.append(StepReceipt(index: Int32(i), result: r.0, effect: r.1, matches: r.2))
             if r.1 == "navigated" { overallEff = "navigated" } else if r.1 == "changed" && overallEff == "none" { overallEff = "changed" }
             if r.0 != "applied" { overallRes = r.0; break }
         }
@@ -263,7 +266,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
 
     private func nextPostObs() -> String { postObsSeq += 1; return "o-post-\(postObsSeq)" }
     private func receipt(_ pid: String, _ res: String, _ eff: String, obs: String? = nil, matches: Bool? = nil, presence: String? = nil, output: String? = nil) -> ReceiptMessage {
-        ReceiptMessage(proposal: pid, result: res, effect: eff, observation: obs, matches: matches.map { KotlinBoolean(bool: $0) }, presence: presence, adjustments: nil, newSurface: nil, output: output, steps: nil, type: "receipt")
+        ReceiptMessage(proposal: pid, result: res, effect: eff, observation: obs, matches: matches, presence: presence, adjustments: nil, newSurface: nil, output: output, steps: nil, type: "receipt")
     }
     private func injectExtractor() async throws {
         guard let u = Bundle.module.url(forResource: "extractor", withExtension: "js"), let src = try? String(contentsOf: u, encoding: .utf8) else { throw SurfaceError.extractorUnavailable }
@@ -287,7 +290,7 @@ public final class WKWebViewSurface: NSObject, BrowserSurface, WKNavigationDeleg
     public func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) { pendingDialogs.append(DialogInfo(kind: "prompt", text: String(prompt.prefix(500)))); completionHandler(nil) }
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "peachUserAction", let b = message.body as? [String: Any] else { return }
-        userActionHandler?(UserActionMessage(surface: surfaceId, action: (b["action"] as? String) ?? "click", role: b["role"] as? String, name: b["name"] as? String, group: nil, submitted: (b["submitted"] as? Bool).map { KotlinBoolean(bool: $0) }, type: "user_action"))
+        userActionHandler?(UserActionMessage(surface: surfaceId, action: (b["action"] as? String) ?? "click", role: b["role"] as? String, name: b["name"] as? String, group: nil, submitted: b["submitted"] as? Bool, type: "user_action"))
     }
     private static let userActionJS = """
     (() => { document.addEventListener('click', (e) => {

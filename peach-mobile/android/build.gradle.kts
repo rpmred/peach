@@ -6,10 +6,10 @@ buildscript {
 }
 
 plugins {
-    id("com.android.application") version "8.7.3"
-    kotlin("android") version "2.1.20"
-    kotlin("plugin.serialization") version "2.1.20"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("com.android.application") version "8.9.2"
+    kotlin("android") version "2.5.0"
+    kotlin("plugin.serialization") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
 }
 
 repositories { google(); mavenCentral() }
@@ -46,7 +46,7 @@ kotlin {
 
 dependencies {
     implementation("org.peach:peach-agent")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
