@@ -149,6 +149,13 @@ public struct AgentRailView: View {
                         .textFieldStyle(.roundedBorder)
                     TextField("Local model name", text: $controller.modelConfig.localModelName)
                         .textFieldStyle(.roundedBorder)
+                    Divider()
+                    TextField("Remote endpoint URL", text: $controller.modelConfig.remoteEndpointURL)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Remote model name", text: $controller.modelConfig.remoteModelName)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Remote API key", text: $controller.modelConfig.remoteApiKey)
+                        .textFieldStyle(.roundedBorder)
                     TextField("Remote consent ID", text: $controller.modelConfig.remoteConsentId)
                         .textFieldStyle(.roundedBorder)
                     Button("Apply") {
@@ -166,16 +173,15 @@ public struct AgentRailView: View {
 
     private func phaseDescription(_ phase: AgentPhase) -> String {
         switch phase {
-        case .idle: "Ready"
-        case .observing: "Observing"
-        case .deciding: "Thinking"
-        case .awaitingApproval: "Approval Needed"
-        case .awaitingPresence: "Confirm Presence"
-        case .awaitingPerson: "Waiting on You"
-        case .executing: "Acting"
-        case .verifying: "Verifying"
-        case .finished: "Finished"
-        default: "Ready"
+        case .IDLE: "Ready"
+        case .OBSERVING: "Observing"
+        case .DECIDING: "Thinking"
+        case .AWAITING_APPROVAL: "Approval Needed"
+        case .AWAITING_PRESENCE: "Confirm Presence"
+        case .AWAITING_PERSON: "Waiting on You"
+        case .EXECUTING: "Acting"
+        case .VERIFYING: "Verifying"
+        case .FINISHED: "Finished"
         }
     }
 }

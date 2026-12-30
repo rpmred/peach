@@ -1,8 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application") version "8.7.3"
-    kotlin("android") version "2.1.20"
+    id("com.android.application") version "8.9.2"
+    kotlin("android") version "2.5.0"
 }
 
 repositories { google(); mavenCentral() }

@@ -30,8 +30,8 @@ The ban above covers Chrome, `pytest`, overlays, `smoke.py`, and `peach client`.
 `arm64` native builds and headless unit/UI tests (~10–20s, zero Chrome or overlay) are
 authorized before pushing:
 
-- **`peach-agent`**: `gradle -p peach-agent jvmTest macosArm64Test linkDebugFrameworkMacosArm64 --no-daemon`
-  plus `swiftc` verification against `peach-agent/smoke/Consumer.swift`.
+- **`peach-agent`**: `gradle -p peach-agent jvmTest macosArm64Test exportDebugSwiftPackage --no-daemon`
+  plus `swift run --package-path peach-agent/smoke` (Kotlin `2.5.0` Swift Export Beta).
 - **`peach-desktop/macos`**: `swift build` and `swift test` (`PeachBrowserCoreTests`,
   `PeachBrowserUITests` — headless offscreen `WKWebView`/`NSWindow`, zero Chrome).
 - **`peach-mobile/android`**: `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools gradle -p peach-mobile/android testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon`

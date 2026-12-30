@@ -1,4 +1,5 @@
 import Foundation
+import KotlinRuntime
 import PeachAgent
 
 /// Configuration for real local (`llama-server` / Ollama) and consented remote HTTP model backends.
@@ -32,12 +33,12 @@ public struct PeachModelConfiguration: Equatable, Sendable {
         )
     }
 
-    public func makeRouter(transport: RemoteModelTransport = URLSessionRemoteTransport()) -> ModelRouter {
-        let local: ModelBackend? = (!localEndpointURL.isEmpty && !localModelName.isEmpty)
+    public func makeRouter(transport: any RemoteModelTransport = URLSessionRemoteTransport()) -> ModelRouter {
+        let local: (any ModelBackend)? = (!localEndpointURL.isEmpty && !localModelName.isEmpty)
             ? LocalModelBackend(adapter: LocalHTTPModelAdapter(endpointURL: localEndpointURL, modelName: localModelName, transport: transport)) : nil
         let consent = RemoteEgressConsent(granted: !remoteConsentId.isEmpty, consentId: remoteConsentId, allowedOrigins: remoteAllowedOrigins, allowAccountPages: remoteAllowAccountPages)
-        let prov: RemoteProvider = remoteProvider.lowercased() == "gemini" ? .gemini : (remoteProvider.lowercased() == "anthropic" ? .anthropic : .openaiCompatible)
-        let remote: ModelBackend? = (!remoteEndpointURL.isEmpty && !remoteModelName.isEmpty)
+        let prov: RemoteProvider = remoteProvider.lowercased() == "gemini" ? .GEMINI : (remoteProvider.lowercased() == "anthropic" ? .ANTHROPIC : .OPENAI_COMPATIBLE)
+        let remote: (any ModelBackend)? = (!remoteEndpointURL.isEmpty && !remoteModelName.isEmpty)
             ? RemoteModelBackend(config: RemoteBackendConfig(provider: prov, endpointUrl: remoteEndpointURL, model: remoteModelName, apiKey: remoteApiKey, extraHeaders: [:]), consent: consent, transport: transport) : nil
         let policy: RoutingPolicy = (local != nil && remote != nil && consent.granted)
             ? RoutingPolicy.Hybrid(escalateOnJudge: true, escalateOnStallOrRetry: true)
@@ -47,12 +48,13 @@ public struct PeachModelConfiguration: Equatable, Sendable {
 }
 
 /// Real `URLSession` HTTP JSON transport backing OpenAI-compatible, Gemini, Anthropic, Ollama & `llama-server`.
-public final class URLSessionRemoteTransport: NSObject, RemoteModelTransport {
+public final class URLSessionRemoteTransport: KotlinBase, RemoteModelTransport {
     private let session: URLSession
     private let timeoutSeconds: TimeInterval
 
     public init(session: URLSession = .shared, timeoutSeconds: TimeInterval = 60) {
         self.session = session; self.timeoutSeconds = timeoutSeconds
+        super.init()
     }
 
     public func postJson(endpointUrl: String, headers: [String: String], bodyJson: String) -> String {
@@ -60,10 +62,13 @@ public final class URLSessionRemoteTransport: NSObject, RemoteModelTransport {
         var req = URLRequest(url: url, timeoutInterval: timeoutSeconds)
         req.httpMethod = "POST"; req.httpBody = bodyJson.data(using: .utf8)
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        final class Box: @unchecked Sendable { var text = "" }
+        final class Box: @unchecked Sendable { var text = ""; var statusCode = 0 }
         let box = Box(); let sem = DispatchSemaphore(value: 0)
-        session.dataTask(with: req) { data, _, _ in
-            if let data, let s = String(data: data, encoding: .utf8) { box.text = s }
+        session.dataTask(with: req) { data, resp, err in
+            box.statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if err == nil, (200...299).contains(box.statusCode), let data, let s = String(data: data, encoding: .utf8) {
+                box.text = s
+            }
             sem.signal()
         }.resume()
         _ = sem.wait(timeout: .now() + timeoutSeconds + 2)
@@ -72,14 +77,15 @@ public final class URLSessionRemoteTransport: NSObject, RemoteModelTransport {
 }
 
 /// Local HTTP adapter for `llama-server` / Ollama OpenAI-compatible chat completions endpoints.
-public final class LocalHTTPModelAdapter: NSObject, LocalModelAdapter {
+public final class LocalHTTPModelAdapter: KotlinBase, LocalModelAdapter {
     public let modelName: String
     public let supportsVision: Bool = false
     private let endpointURL: String
-    private let transport: RemoteModelTransport
+    private let transport: any RemoteModelTransport
 
-    public init(endpointURL: String, modelName: String, transport: RemoteModelTransport = URLSessionRemoteTransport()) {
+    public init(endpointURL: String, modelName: String, transport: any RemoteModelTransport = URLSessionRemoteTransport()) {
         self.endpointURL = endpointURL; self.modelName = modelName; self.transport = transport
+        super.init()
     }
     public func isAvailable() -> Bool { !endpointURL.isEmpty && !modelName.isEmpty }
 
@@ -90,7 +96,7 @@ public final class LocalHTTPModelAdapter: NSObject, LocalModelAdapter {
     /// Build a local OpenAI-compatible chat-completions payload that never combines
     /// `response_format` (`json_schema`) with `tools` (rejected with HTTP 400 by `llama-server`).
     public static func buildRequestBody(modelName: String, request: ModelRequest) -> String {
-        let cfg = RemoteBackendConfig(provider: .openaiCompatible, endpointUrl: "", model: modelName, apiKey: "", extraHeaders: [:])
+        let cfg = RemoteBackendConfig(provider: .OPENAI_COMPATIBLE, endpointUrl: "", model: modelName, apiKey: "", extraHeaders: [:])
         let schema = request.structuredOutputJsonSchema ?? (request.isJudge ? Self.judgeJsonSchema : nil)
         let localReq = (schema != nil && (!request.actionSchemas.isEmpty || request.structuredOutputJsonSchema == nil))
             ? ModelRequest(
@@ -109,24 +115,25 @@ public final class LocalHTTPModelAdapter: NSObject, LocalModelAdapter {
     }
 
     public func complete(request: ModelRequest) -> String {
-        let cfg = RemoteBackendConfig(provider: .openaiCompatible, endpointUrl: endpointURL, model: modelName, apiKey: "", extraHeaders: [:])
+        let cfg = RemoteBackendConfig(provider: .OPENAI_COMPATIBLE, endpointUrl: endpointURL, model: modelName, apiKey: "", extraHeaders: [:])
         let raw = transport.postJson(
             endpointUrl: endpointURL,
             headers: RemoteCodecs.shared.buildHeaders(config: cfg),
             bodyJson: Self.buildRequestBody(modelName: modelName, request: request)
         )
-        return RemoteCodecs.shared.extractResponseText(provider: .openaiCompatible, rawJson: raw) ?? ""
+        return RemoteCodecs.shared.extractResponseText(provider: .OPENAI_COMPATIBLE, rawJson: raw) ?? ""
     }
 }
 
 /// Deterministic offline replay model strictly for CI and deterministic test harnesses.
-public final class ReplayScriptedModelAdapter: NSObject, LocalModelAdapter {
+public final class ReplayScriptedModelAdapter: KotlinBase, LocalModelAdapter {
     public let modelName: String
     public let supportsVision: Bool = false
     private let handler: (ModelRequest) -> String
 
     public init(modelName: String = "replay-scripted-ci", handler: @escaping (ModelRequest) -> String) {
         self.modelName = modelName; self.handler = handler
+        super.init()
     }
     public func isAvailable() -> Bool { true }
     public func complete(request: ModelRequest) -> String { handler(request) }

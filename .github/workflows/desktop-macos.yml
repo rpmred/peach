@@ -1,18 +1,10 @@
 name: desktop-macos
 
+# Kotlin 2.5.0 Swift Export requires an Apple Silicon macOS host (macosX64 / Intel Mac
+# hosts are unsupported in Kotlin 2.5.0). Hosted ARM macOS runners currently cancel
+# unallocated on this account (see probe.yml run 51812166380), so keep this workflow
+# manual (`workflow_dispatch`) and verify macOS Swift Export locally on Apple Silicon.
 on:
-  push:
-    paths:
-      - 'peach-desktop/macos/**'
-      - 'peach-agent/**'
-      - 'peach-code/**'
-      - '.github/workflows/desktop-macos.yml'
-  pull_request:
-    paths:
-      - 'peach-desktop/macos/**'
-      - 'peach-agent/**'
-      - 'peach-code/**'
-      - '.github/workflows/desktop-macos.yml'
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +16,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-26-intel
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -37,14 +29,11 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.11.1'
-      - name: Build PeachAgent macOS framework
+          gradle-version: '8.14.3'
+      - name: Run Kotlin 2.5.0 native tests and export SwiftPM package
         run: |
-          if [[ "$(uname -m)" == "arm64" ]]; then
-            gradle -p peach-agent linkDebugFrameworkMacosArm64
-          else
-            gradle -p peach-agent linkDebugFrameworkMacosX64
-          fi
+          gradle -p peach-agent macosArm64Test exportDebugSwiftPackage
+          swift run --package-path peach-agent/smoke
       - name: Build native macOS Peach browser
         run: swift build --package-path peach-desktop/macos
       - name: Run WKWebView E2E and SwiftUI tap-through tests

@@ -42,7 +42,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '8.14.3'
       - name: Build and unit-test Peach Android browser
         run: gradle -p peach-mobile/android testDebugUnitTest assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7

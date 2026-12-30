@@ -1,8 +1,9 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.swiftexport.ExperimentalSwiftExportDsl
 
 plugins {
-    kotlin("multiplatform") version "2.1.20"
-    kotlin("plugin.serialization") version "2.1.20"
+    kotlin("multiplatform") version "2.5.0"
+    kotlin("plugin.serialization") version "2.5.0"
 }
 
 group = "org.peach"
@@ -14,12 +15,22 @@ kotlin {
     jvm {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
-    listOf(macosArm64(), macosX64()).forEach {
-        it.binaries.framework { baseName = "PeachAgent" }
+    macosArm64()
+
+    export {
+        @OptIn(ExperimentalSwiftExportDsl::class)
+        swift {
+            moduleName = "PeachAgent"
+            rootPackage = "peach.agent"
+            swiftPackageIntegration {
+                outputDirectory.set(layout.buildDirectory.dir("SwiftPackage"))
+            }
+        }
     }
+
     sourceSets {
         commonMain.dependencies {
-            api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
         }
         commonTest.dependencies { implementation(kotlin("test")) }
     }

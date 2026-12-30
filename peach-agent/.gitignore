@@ -1,2 +1,8 @@
 .gradle/
 .kotlin/
+build/
+smoke/.build/
+smoke/.swiftpm/
+smoke/Package.resolved
+smoke/android/.gradle/
+smoke/android/build/
