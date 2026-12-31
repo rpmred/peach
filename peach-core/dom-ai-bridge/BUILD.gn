@@ -1,0 +1,10 @@
+# Peach DOM AI Bridge GN target (rewires //chrome/browser/ai -> Peach Model Mesh).
+source_set("dom_ai_bridge") {
+  sources = [
+    "peach_ai_model_bridge.h",
+  ]
+  deps = [
+    "//base",
+    "//peach/peach-core/service-mesh:mojom",
+  ]
+}

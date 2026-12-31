@@ -1,0 +1,9 @@
+# Shared Chromium 161 GN defaults for all Peach targets.
+enable_glic = true
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_reporting = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""

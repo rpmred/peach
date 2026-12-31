@@ -1,0 +1,8 @@
+import("//peach/peach-core/chromium/args/common.gni")
+
+target_os = "mac"
+target_cpu = "arm64"
+is_debug = false
+dcheck_always_on = true
+symbol_level = 1
+use_system_xcode = true

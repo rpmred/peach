@@ -1,0 +1,40 @@
+module peach.mesh.mojom;
+
+// Single host-boundary policy evaluation contract (backed by peach-agent HostGuard).
+struct GuardResult {
+  string decision_id;
+  // "ready", "stale", "unavailable", "denied", "needs_approval", "needs_presence".
+  string decision;
+  string reason;
+};
+
+interface GuardService {
+  EvaluateProposal(string proposal_v2_json, string observation_v2_json)
+      => (GuardResult result);
+  EvaluateAddress(string url, bool allow_local_network)
+      => (GuardResult result);
+};
+
+// Unified inference plane shared by peach-agent and DOM window.LanguageModel.
+interface ModelMeshService {
+  GetLocalAvailability() => (string status, string model_name);
+  Complete(string model_request_json,
+           string page_origin,
+           bool has_account,
+           string consent_id) => (string response_text, bool used_remote);
+};
+
+// SKILL.md catalog + AgentCheckpoint persistence plane.
+struct SkillEntry {
+  string id;
+  string name;
+  string slash_command;
+  string markdown_body;
+};
+
+interface SkillAndStateService {
+  ListSkills() => (array<SkillEntry> skills);
+  ImportSkillMarkdown(string markdown_body) => (bool ok, string error);
+  SaveCheckpoint(string task_id, string checkpoint_v1_json) => (bool ok);
+  LoadCheckpoint(string task_id) => (string? checkpoint_v1_json);
+};

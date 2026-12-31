@@ -1,0 +1,10 @@
+# Peach Actor Adapter GN target (bridges AnnotatedPageContent + actor::ActorKeyedService).
+source_set("actor_adapter") {
+  sources = [
+    "peach_actor_adapter.h",
+  ]
+  deps = [
+    "//base",
+    "//peach/peach-core/service-mesh:mojom",
+  ]
+}

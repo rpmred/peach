@@ -1,0 +1,13 @@
+import("//peach/peach-core/chromium/args/common.gni")
+
+target_os = "ios"
+target_cpu = "arm64"
+target_environment = "device"
+is_debug = false
+is_component_build = false
+# Required: lld ICF breaks Blink compositor presentation on iOS (Release gray paint).
+use_icf = false
+symbol_level = 1
+blink_symbol_level = 1
+v8_symbol_level = 0
+use_system_xcode = true

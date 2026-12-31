@@ -1,0 +1,10 @@
+# Peach Glic Host GN target (mounted into //chrome/browser/glic via source_updates.gni).
+source_set("glic_host") {
+  sources = [
+    "peach_glic_host_config.h",
+  ]
+  deps = [
+    "//base",
+    "//url",
+  ]
+}

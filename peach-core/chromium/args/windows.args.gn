@@ -1,0 +1,7 @@
+import("//peach/peach-core/chromium/args/common.gni")
+
+target_os = "win"
+target_cpu = "x64"
+is_debug = false
+dcheck_always_on = true
+symbol_level = 1
